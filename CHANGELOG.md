@@ -7,6 +7,13 @@ actions within a budget. The existing attack, defense and simulation entry
 points remain available. Review the sampling, ordering and numerical changes
 below before comparing results with 0.8.0.
 
+### Parallel experiments
+
+- Use `n_jobs` for CPU candidate scoring, scenarios and trials, repeated
+  simulations and alternative-path pairs. Joblib is installed with TIGER.
+  Serial execution remains the default. Workers preserve seed and result
+  order, and nested TIGER calls run serially.
+
 ### Measures and reproduction
 
 - Sample distinct endpoint pairs for alternative-path betweenness with `q`.

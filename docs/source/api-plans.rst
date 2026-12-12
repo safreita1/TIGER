@@ -3,6 +3,11 @@ Optimization and evaluation API
 
 See :doc:`plans` for worked examples and limitations.
 
+Pass ``n_jobs`` at the top level for :ref:`parallel-experiments`. Each call
+chooses its own worker count. Replaying a parallel search defaults to one
+worker. Use ``backend='cpu'`` for multiple workers and keep ``n_jobs=1``
+for ``'auto'`` or ``'gpu'``.
+
 Evaluation
 ----------
 

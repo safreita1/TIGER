@@ -8,6 +8,8 @@ from random import Random
 
 import networkx as nx
 
+from graph_tiger._parallel import ordered, workers
+
 
 def _count(value, minimum=1):
     if not isinstance(value, Integral) or isinstance(value, bool) or value < minimum:
@@ -56,7 +58,7 @@ def _sample_pairs(graph, q, seed):
         yield nodes[i], nodes[i + 1 + rank - starts[i]]
 
 
-def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, seed=None, edge=None):
+def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, seed=None, edge=None, n_jobs=1):
     """Score a vertex, an edge or all vertices using up to k shortest simple paths.
 
     Each unordered pair divides one unit equally among its selected paths.
@@ -70,10 +72,12 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
     :param q: positive pair budget, or None for all unordered pairs
     :param seed: local sampling seed, ignored when all pairs are used
     :param edge: optional endpoint pair to score instead of a vertex
+    :param n_jobs: CPU workers over pairs, 1 for serial or -1 for all available CPUs
     :return: scalar, None for a missing asset, or a vertex dictionary
         when neither node nor edge is specified
     """
 
+    jobs = workers(n_jobs)
     _count(k)
     if q is not None:
         _count(q)
@@ -93,23 +97,42 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
     sampled = q is not None and q < total
     pairs = _sample_pairs(graph, q, seed) if sampled else combinations(graph, 2)
     scores = dict.fromkeys(graph, 0.) if node is None and edge is None else None
-    score = 0.
-    for u, v in pairs:
-        if node is not None and node in (u, v):
-            continue
+
+    # Send positions back to the parent so keys retain their original identities.
+    nodes = list(graph) if scores is not None and jobs > 1 else None
+    index = {x: i for i, x in enumerate(nodes)} if nodes else None
+
+    def credit(pair):
+        u, v = pair
+        if node is not None and node in pair:
+            return None
         try:
             paths = list(islice(nx.shortest_simple_paths(graph, u, v), k))
         except nx.NetworkXNoPath:
-            continue
+            return None
         if edge is not None:
-            score += sum(any((x == a and y == b) or (x == b and y == a)
-                             for x, y in zip(path, path[1:])) for path in paths) / len(paths)
-        elif node is not None:
-            score += sum(node in path for path in paths) / len(paths)
+            return sum(any((x == a and y == b) or (x == b and y == a)
+                           for x, y in zip(path, path[1:])) for path in paths) / len(paths)
+        if node is not None:
+            return sum(node in path for path in paths) / len(paths)
+        vertices = [x for path in paths for x in path[1:-1]]
+        if index is not None:
+            vertices = [index[x] for x in vertices]
+        return 1 / len(paths), vertices
+
+    score = 0.
+    # Amortize graph transfer on short routes. Bound long-route buffers
+    # to about one million vertex positions per worker or one pair.
+    batch = 256 if scores is None else max(1, min(256, 1000000 // max(1, n * int(k))))
+    for _, value in ordered(credit, pairs, jobs, batch=batch):
+        if value is None:
+            continue
+        if scores is None:
+            score += value
         else:
-            for path in paths:
-                for x in path[1:-1]:
-                    scores[x] += 1 / len(paths)
+            share, vertices = value
+            for x in vertices:
+                scores[nodes[x] if nodes is not None else x] += share
 
     # Sampling uses all pairs, even those incident to the scored vertex.
     scale = total / q if sampled else 1.

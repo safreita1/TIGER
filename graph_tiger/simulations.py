@@ -1,6 +1,7 @@
 import os
 import random
 import platform
+from copy import copy
 import numpy as np
 import pandas as pd
 import networkx as nx
@@ -10,6 +11,7 @@ from scipy.interpolate import interp1d
 from matplotlib import animation
 from matplotlib.colors import LinearSegmentedColormap
 
+from graph_tiger._parallel import ordered, workers
 from graph_tiger.utils import get_sparse_graph
 
 
@@ -21,6 +23,7 @@ class Simulation:
     :param graph: undirected NetworkX graph
     :param runs: number of times to run the simulation
     :param steps: number of time steps to run each simulation
+    :param n_jobs: default CPU workers for repetitions (1 for serial or -1 for all available CPUs)
     :param kwargs: optional parameters to change visualization settings
     """
     def __init__(self, graph, runs, steps, **kwargs):
@@ -33,6 +36,7 @@ class Simulation:
             'steps': steps,
 
             'seed': 1,
+            'n_jobs': 1,
             'max_val': 1,
 
             'gif_animation': False,
@@ -45,6 +49,7 @@ class Simulation:
         }
 
         self.prm.update(kwargs)
+        workers(self.prm['n_jobs'], self.prm.get('backend', 'cpu'))
 
         if isinstance(runs, bool) or not isinstance(runs, (int, np.integer)) or runs <= 0:
             raise ValueError('runs must be a positive integer')
@@ -346,17 +351,52 @@ class Simulation:
 
         plt.close(fig)
 
-    def run_simulation(self):
+    def _parallel_runs(self, count, jobs):
+        """Use the current realization first, then the serial reset stream."""
+
+        rng = copy(self._reset_rng)
+
+        def states():
+            yield 0, None
+            for i in range(1, count):
+                state = rng.get_state()
+                rng.randint(0, np.iinfo(np.int32).max)
+                yield i, state
+
+        def run(item):
+            index, state = item
+            if state is not None:
+                self._reset_rng.set_state(state)
+                self.reset_simulation()
+            result = self.run_single_sim()
+            return result, self.sim_info if index == count - 1 else None
+
+        results = []
+        for _, (result, history) in ordered(run, states(), jobs):
+            results.append(result)
+        self.sim_info = history
+        self._reset_rng.set_state(rng.get_state())
+        self.reset_simulation()
+        return results
+
+    def run_simulation(self, n_jobs=None):
         """
         Averages the simulation over the number of 'runs'.
 
+        :param n_jobs: override the configured worker count for this call.
         :return: a list containing the average value at each 'step' of the simulation.
         """
         print('Running simulation {} times'.format(self.prm['runs']))
 
-        sim_results = list(range(self.prm['runs']))
-        for r in range(self.prm['runs']):
-            sim_results[r] = self.run_single_sim()
+        jobs = workers(self.prm['n_jobs'] if n_jobs is None else n_jobs, self.prm.get('backend', 'cpu'))
+        runs = self.prm['runs']
+        # Only the first realization writes figures, always in the caller.
+        local = int(self.prm['plot_transition'] or self.prm['gif_animation'])
+        if jobs == 1 or runs - local < 2:
+            local = runs
+        sim_results = []
+        for r in range(local):
+            sim_results.append(self.run_single_sim())
 
             if self.prm['plot_transition'] and r == 0:
                 self.plot_graph_transition(self.sim_info)
@@ -365,6 +405,9 @@ class Simulation:
                 self.create_simulation_gif()
 
             self.reset_simulation()
+
+        if local < runs:
+            sim_results.extend(self._parallel_runs(runs - local, jobs))
 
         result_length = len(sim_results[0])
         if any(len(result) != result_length for result in sim_results):

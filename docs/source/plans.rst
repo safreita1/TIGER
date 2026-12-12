@@ -13,6 +13,61 @@ The returned dictionary can be passed directly to ``evaluate``. The
 :doc:`api-plans` page describes the inputs and result fields.
 See :ref:`structural-scores` for named local, group and population scores.
 
+.. _parallel-experiments:
+
+Parallel experiments
+--------------------
+
+Start with ``n_jobs=1``, the default. For longer CPU experiments try two or
+four workers. Use ``n_jobs=-1`` to use all CPUs available to the process.
+This example checks that serial and parallel replay produce the same
+case records and aggregate score.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.evaluation import evaluate
+   from graph_tiger.optimization import optimize
+
+   graph = nx.path_graph(12)
+   cases = [{'remove_nodes': [v]} for v in (2, 5, 9)]
+   settings = dict(scenarios=cases, aggregate='mean', seed=29)
+   plan = optimize(graph, action='add_edge', budget=2, direction='maximize',
+                   objective='reachable_pairs', n_jobs=2, **settings)
+   report = evaluate(graph, plan, metrics='reachable_pairs', n_jobs=2, **settings)
+   assert report == evaluate(graph, plan, metrics='reachable_pairs', **settings)
+   print(plan['actions'], report['scores'])
+
+Choose the level of work that fits the experiment.
+
+* ``optimize`` scores independent candidates within a ranking or greedy
+  step, a joint search or a beam layer. This includes MIOBI finalists.
+  Dependent decisions, low-rank updates and EdgeRewire's ordered
+  first-improvement checks stay sequential.
+* ``evaluate`` distributes scenario and trial combinations. Within each
+  combination, timeline events run in order. With one case and one trial,
+  alternative-path betweenness can distribute pairs instead.
+* ``simulation.run_simulation(n_jobs=4)`` distributes independent runs of
+  attack, defense, cascade, diffusion and influence models. A constructor
+  setting such as ``Diffusion(graph, runs=20, n_jobs=4)`` applies to later
+  calls unless overridden. The caller renders the first run when requested.
+  See the epidemic example below for repeated stochastic trials.
+* ``alternative_betweenness(graph, k=3, q=40, seed=7, n_jobs=2)`` distributes
+  the selected pairs. Omitting ``q`` distributes all pairs.
+
+Set ``n_jobs`` on each top-level call. Keep the same graph order, software
+environment and seed for comparisons. Workers receive the same seeds and
+the caller reduces results in submission order. Use a single BLAS thread
+for numerical reference runs. Floating-point libraries can differ slightly
+across environments.
+
+Joblib starts CPU processes and limits native thread pools in each worker.
+Use ``backend='cpu'`` for parallel runs. Nested calls inside worker processes
+run serially. Each worker needs memory for a graph and its computation.
+Small tasks can take longer in parallel because the inputs must be copied.
+Use serial execution for callbacks that depend on shared mutable state or
+objects that cannot be serialized.
+
 Using an empirical graph
 ------------------------
 

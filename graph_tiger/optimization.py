@@ -8,6 +8,7 @@ from random import Random
 import networkx as nx
 import numpy as np
 
+from graph_tiger._parallel import ordered, workers
 from graph_tiger.evaluation import evaluate, _apply, _fingerprint, _Infeasible, _metric_name, _snapshot, _validate_graph
 from graph_tiger.edge_manipulation import _verified_swaps, _trial_swap, _fiedler, _swap_filter
 from graph_tiger.utils import get_laplacian
@@ -105,13 +106,14 @@ def _combine(actions):
     return group
 
 
-def _sets(pool, budget, cost, score, sign, exact, width, limit):
+def _sets(pool, budget, cost, scores, sign, exact, width, limit):
     """Enumerate unordered sets by original index, optionally pruning each layer."""
 
     frontier = [((), 0)]
     visited = 0
-    while frontier:
-        pending = []
+
+    def layer():
+        nonlocal visited
         for indices, spent in frontier:
             for i in range(indices[-1] + 1 if indices else 0, len(pool)):
                 visited += 1
@@ -124,11 +126,16 @@ def _sets(pool, budget, cost, score, sign, exact, width, limit):
                 group = _combine([pool[j] for j in subset])
                 if group is None:
                     continue
-                value = score([group]) if width or not exact or total == budget else None
-                if value is not None and (not exact or total == budget):
-                    yield group, total, value
-                if total < budget and i + 1 < len(pool):
-                    pending.append(((subset, total), value))
+                actions = [group] if width or not exact or total == budget else None
+                yield (subset, total, group), actions
+
+    while frontier:
+        pending = []
+        for (subset, total, group), value in scores(layer()):
+            if value is not None and (not exact or total == budget):
+                yield group, total, value
+            if total < budget and subset[-1] + 1 < len(pool):
+                pending.append(((subset, total), value))
         if width:
             pending.sort(key=lambda entry: math.inf if entry[1] is None else -sign * entry[1])
             pending = pending[:width]
@@ -215,7 +222,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
              connectivity='allow', disconnected='by_measure', measure_options=None,
              scenarios=None, aggregate=None, at=None, seed=None, backend='cpu',
              max_evaluations=100000, numerics=None, trials=1, beam_width=10,
-             reducers=None, weight=None, weight_kind='distance', floors=None):
+             reducers=None, weight=None, weight_kind='distance', floors=None, n_jobs=1):
     """Select a replayable plan on a bounded, simple, undirected graph.
 
     :param graph: graph to preserve throughout the search
@@ -245,9 +252,11 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     :param max_evaluations: cap on search evaluations and on candidate pool size
     :param numerics: optional first-order screen or low_rank update with direct verification
     :param trials: matched trials per scenario
+    :param n_jobs: CPU workers for independent candidate scores, 1 for serial or -1 for all available CPUs
     :return: actions, costs, scores, stopping reason and search metadata
     """
 
+    jobs = workers(n_jobs, backend)
     _validate_graph(graph, weight)
     if action not in ['remove_node', 'remove_edge', 'add_edge', 'rewire_edge',
                       'protect_node', 'protect_edge', 'portfolio']:
@@ -338,27 +347,41 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                     measure_options=measure_options or {}, backend=backend,
                     connectivity=connectivity, disconnected=disconnected)
 
-    def score(actions):
-        if actions:
-            if metadata['evaluations'] >= max_evaluations:
-                raise ValueError('search exceeds max_evaluations, restrict candidates or budget')
-            metadata['evaluations'] += 1
+    def assess(item):
+        _, actions = item
+        if actions is None:
+            return None, False, False
         try:
             report = evaluate(graph, {'actions': actions}, **options)
         except _Infeasible:
-            return None
-        if floors:
-            feasible = all(case['scores'][key] is not None and case['scores'][key] >= floor
-                           for case in report['cases'] for key, floor in floors.items())
-            if not actions:
-                metadata['baseline_feasible'] = feasible
-            elif not feasible:
-                return None
+            return None, False, False
+        feasible = all(case['scores'][key] is not None and case['scores'][key] >= floor
+                       for case in report['cases'] for key, floor in (floors or {}).items())
+        if actions and not feasible:
+            return None, False, False
         value = report['scores'][name]
-        if value is None or not math.isfinite(value):
-            metadata['skipped'] += 1
-            return None
-        return value
+        skipped = value is None or not math.isfinite(value)
+        return None if skipped else value, feasible, skipped
+
+    def counted(items):
+        for key, actions in items:
+            if actions:
+                if metadata['evaluations'] >= max_evaluations:
+                    raise ValueError('search exceeds max_evaluations, restrict candidates or budget')
+                metadata['evaluations'] += 1
+            yield key, actions
+
+    def scores(items, count=jobs):
+        # Only the parent owns the search counters and breaks ties.
+        for (key, actions), (value, feasible, skipped) in ordered(assess, counted(items), count):
+            if floors and actions == []:
+                metadata['baseline_feasible'] = feasible
+            if skipped:
+                metadata['skipped'] += 1
+            yield key, value
+
+    def score(actions):
+        return next(scores([(None, actions)], 1))[1]
 
     def pool_for(current):
         moves = _pool(current, action, mode, candidates)
@@ -432,7 +455,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     elif method == 'joint' and (action == 'portfolio' or solver == 'beam'):
         pool = pool_for(graph) if size else []
         width = beam_width if solver == 'beam' else None
-        for group, total, value in _sets(pool, budget, cost, score, sign, spend == 'exact', width, max_evaluations):
+        for group, total, value in _sets(pool, budget, cost, scores, sign, spend == 'exact', width, max_evaluations):
             if (spend == 'exact' and not selected) or sign * (value - best) > 1e-10:
                 selected, best, spent = [group], value, total
         metadata['optimal'] = (width is None and not metadata['skipped'] and math.isfinite(best)
@@ -451,11 +474,8 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
         for k in sizes:
             if k == 0:
                 continue
-            for moves in combinations(pool, k):
-                group = _combine(moves)
-                if group is None:
-                    continue
-                value = score([group])
+            groups = map(_combine, combinations(pool, k))
+            for group, value in scores((group, [group]) for group in groups if group is not None):
                 if value is None:
                     continue
                 if (spend == 'exact' and not selected) or sign * (value - best) > 1e-10:
@@ -497,8 +517,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                         metadata['fallbacks'] += 1
                 if ranking is None:
                     ranking = []
-                    for move in pool:
-                        value = score(selected + [move])
+                    for move, value in scores((move, selected + [move]) for move in pool):
                         if value is not None:
                             ranking.append((move, value))
                     ranking = list(_rank(ranking, sign))

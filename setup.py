@@ -86,6 +86,7 @@ setup(
     keywords=keywords,
     python_requires=">=3.8",
     install_requires=[
+        "joblib>=1.3",
         "matplotlib>=3.4",
         "networkx>=2.6",
         "numpy>=1.20",

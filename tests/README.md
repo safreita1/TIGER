@@ -60,6 +60,11 @@ optimization, simulations, scenarios and scalability. The approximation and
 scalability sweeps also use `tqdm` and `joblib`. Shared graphs and expected
 dataset values live in [fixtures](fixtures/).
 
+Use `python -m pytest tests/integration/test_parallel.py` to compare CPU
+worker counts. The checks compare seeded plans, trial records, simulation
+resets and path credits, including nested calls. The original reproduction
+scripts retain their own worker settings.
+
 ## Reference measurements
 
 Use Python 3.12 with one BLAS thread for reference measurements. The regular test matrix covers Python 3.8–3.14. Commands below use a POSIX shell. In PowerShell, set the same environment variables with `$env:NAME = '1'`.

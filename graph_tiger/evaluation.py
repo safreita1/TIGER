@@ -10,6 +10,7 @@ from random import Random
 
 import networkx as nx
 
+from graph_tiger._parallel import ordered, workers
 from graph_tiger.attacks import get_attack_category, run_attack_method
 from graph_tiger.defenses import get_defense_category, run_defense_method
 from graph_tiger.edge_manipulation import _apply_edge_edit
@@ -654,7 +655,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
 def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=None,
              connectivity=None, disconnected=None, measure_options=None,
              seed=None, backend=None, trace=False, trials=None, reducers=None,
-             weight=None, weight_kind=None):
+             weight=None, weight_kind=None, n_jobs=1):
     """Replay an ordered plan on independent copies and measure final outcomes.
 
     :param graph: simple undirected NetworkX graph
@@ -669,6 +670,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     :param seed: local seed for policy selections and sampled measures
     :param backend: cpu, auto or gpu for supported measures and policies
     :param trace: include ordered event histories
+    :param n_jobs: CPU workers across cases and trials, 1 for serial or -1 for all available CPUs
     :param trials: independent trials per case, defaults to the plan's trial count or one
     :param reducers: named scalar functions of the ordered trial history
     :param weight: optional positive edge attribute. Supply attributes on additions
@@ -686,6 +688,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         disconnected = metadata.get('disconnected', 'by_measure')
     if backend is None:
         backend = metadata.get('backend', 'cpu')
+    jobs = workers(n_jobs, backend)
     weight = metadata.get('weight') if weight is None else weight
     weight_kind = metadata.get('weight_kind', 'distance') if weight_kind is None else weight_kind
     if weight_kind not in ['distance', 'strength', 'conductance']:
@@ -708,6 +711,8 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     for options in measure_options.values():
         if not isinstance(options, dict):
             raise ValueError('each measure requires a dictionary of options')
+        if 'n_jobs' in options:
+            raise ValueError('supply n_jobs at the top level')
         if set(options).intersection({'raw', 'backend', 'use_gpu', 'seed'}):
             raise ValueError('evaluate uses raw scores. Supply backend and seed at the top level')
     metrics = ['largest_connected_component'] if metrics is None else metrics
@@ -747,26 +752,33 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
 
     if not isinstance(trials, Integral) or trials < 1:
         raise ValueError('trials must be a positive integer')
-    records = []
+    if any(not _positive(case.get('weight', 1)) for case in cases):
+        raise ValueError('scenario weights must be positive and finite')
+    if len(cases) == trials == 1 and jobs > 1 and 'alternative_betweenness' in metrics:
+        measure_options.setdefault('alternative_betweenness', {})['n_jobs'] = jobs
+
+    def trial(item):
+        case, child = item
+        current, history, outcomes, termination, period = _run(
+            graph, plan, case, at, child, connectivity, backend, trace or bool(reducers), weight)
+        for name, reducer in (reducers or {}).items():
+            if name in outcomes:
+                raise ValueError('a reducer cannot replace a process output')
+            outcomes[name] = reducer(_callback_copy(history, graph))
+        values, status, count = _observations(current, graph, metrics, disconnected,
+                                              measure_options or {}, child, backend, outcomes, weight, weight_kind)
+        return {'scores': values, 'status': status, 'seed': child,
+                'observed_nodes': count, 'reference_nodes': len(graph), 'trace': history if trace else [],
+                'termination': termination, 'period': period}
+
+    # Draw the same seeds in case-major order regardless of worker scheduling.
     rng = Random(seed)
+    tasks = ((case, rng.randrange(2**31)) for case in cases for _ in range(trials))
+    results = ordered(trial, tasks, jobs)
+    records = []
     for case in cases:
         case_weight = case.get('weight', 1)
-        if not _positive(case_weight):
-            raise ValueError('scenario weights must be positive and finite')
-        runs = []
-        for _ in range(trials):
-            child = rng.randrange(2**31)
-            current, history, outcomes, termination, period = _run(
-                graph, plan, case, at, child, connectivity, backend, trace or bool(reducers), weight)
-            for name, reducer in (reducers or {}).items():
-                if name in outcomes:
-                    raise ValueError('a reducer cannot replace a process output')
-                outcomes[name] = reducer(_callback_copy(history, graph))
-            values, status, count = _observations(current, graph, metrics, disconnected,
-                                                  measure_options or {}, child, backend, outcomes, weight, weight_kind)
-            runs.append({'scores': values, 'status': status, 'seed': child,
-                         'observed_nodes': count, 'reference_nodes': len(graph), 'trace': history if trace else [],
-                         'termination': termination, 'period': period})
+        runs = [next(results)[1] for _ in range(trials)]
         if trials == 1:
             records.append(dict(runs[0], weight=case_weight))
         else:
