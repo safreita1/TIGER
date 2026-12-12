@@ -63,7 +63,9 @@ suite also needs the visualization extra and, outside Windows, FFmpeg.
 See the [test and experiment guide](tests/README.md) to run individual suites,
 compare search costs or [reproduce MIOBI](tests/reproduction/miobi/README.md).
 The [structural score guide](docs/source/plans.rst) explains current and reference
-populations. The [reproduction guide](docs/source/reproducibility.rst) separates
+populations and how to sample alternative-path betweenness. Set `k` for
+routes per pair and `q` for the number of sampled endpoint pairs. Omit
+`q` for full enumeration. The [reproduction guide](docs/source/reproducibility.rst) separates
 published table comparisons, independent formula checks and new experiments.
 
 --------------------------------------------------------------------------------

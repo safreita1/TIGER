@@ -111,13 +111,8 @@ a different question.
   The recomputed spectral-radius increases ranged from 0.585 to 0.876 and
   exceeded all 20 uniform random sets on each input. This tests a ranking
   rule and a small set of controls. It does not certify joint optimality.
-* `MIOBI <https://www.andrew.cmu.edu/user/lakoglu/pubs/14-sdm-miobi.pdf>`_.
-  The historical port compares 378 entries from Tables 2–4. A fresh run
-  matched 68 of 84 MIOBI entries after rounding and 76 within 0.10 percentage
-  points. For the 294 comparators the counts were 158 and 186. The largest
-  method gap was Oregon-I RC@50 node removal, 94.9194% versus 92.08%.
-  The port retains historical mode cutoffs. TIGER's ``method='miobi'`` refreshes
-  the full spectrum and directly checks shortlisted edits instead.
+* :ref:`miobi-reproduction` separates the planner from the historical
+  comparison and reports the unresolved Oregon-I node-removal gap.
 * `EdgeRewire <https://www.andrew.cmu.edu/user/lakoglu/pubs/16-DAMI-PKDD-rewiring.pdf>`_.
   The :doc:`plan guide <plans>` gives the 14-graph comparison. The new
   selector preserved degree and connectivity for all 2,800 swaps. The two
@@ -156,3 +151,72 @@ regret was 3.53 for the first predicted edge and 0.27 after verifying the
 top five. Some shortlists still missed the best candidate. Use direct
 enumeration on bounded pools when the distinction matters. Timing and
 allocation columns describe the local run and have no fixed CI threshold.
+
+.. _miobi-reproduction:
+
+MIOBI implementation and reproduction limits
+--------------------------------------------
+
+Use ``optimize(..., method='miobi')`` to choose edge edits for natural
+connectivity. Use the ``tests.reproduction.miobi`` scripts from a source
+checkout to compare with Tables 2–4 of
+`Chan, Akoglu and Tong (SDM 2014) <https://www.andrew.cmu.edu/user/lakoglu/pubs/14-sdm-miobi.pdf>`_.
+The two calculations serve different purposes.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 21 39 40
+
+   * - Choice
+     - TIGER planner
+     - Historical comparison
+   * - Allowed edits
+     - Add or remove one edge per step on up to 2,000 vertices.
+     - Run edge removal, node removal or edge addition at the printed budgets.
+       Node removal zeros the incident links and keeps the matrix size fixed.
+   * - Selection
+     - Estimate first-order eigenvalue shifts for the candidate pool. Recompute
+       the full objective for up to five finalists before accepting an edit.
+     - Use 50 eigenpairs to rank changes. Reproduce the archived Naive and
+       RC@50 update schedules, including the refresh counter.
+   * - Spectrum
+     - Refresh all modes after each accepted edit. Average exponentials
+       over all n eigenvalues as in Equation 3.1.
+     - Follow the released code's 25 largest-magnitude eigenvalues and
+       divide the exponential sum by 25 before taking its logarithm.
+
+Direct verification checks the finalists. The best edit can still be outside
+the shortlist. The planner does not implement the historical node-removal
+routine. Report the method, budget, score definition and update schedule
+when comparing results.
+
+Table agreement
+~~~~~~~~~~~~~~~
+
+The historical port compared 378 published percentages on 14 graphs. In a
+fresh run, 68 of 84 MIOBI results matched at two decimal places and 76 were
+within 0.10 percentage points. Both variants matched all 14 addition results.
+The corresponding counts for 294 baseline entries were 158 and 186.
+An earlier run matched 67 and 80 of the 84 MIOBI results under the same
+two criteria. Eigenvalue ties at the retention cutoff can change the result.
+
+**Oregon-I remains unresolved.** Table 3 reports a 92.08% reduction for
+RC@50 after removing 349 nodes. The historical port measured 94.9194%,
+a difference of +2.8394 percentage points. A separate eigensolver setup
+gave the same value to four decimals. Across six combinations of refresh
+counting and node perturbation, reductions ranged from 94.7638% to
+94.9194%. None explained the gap. These observations concern the historical
+port and do not measure the error of TIGER's edge planner.
+
+Reproduce the diagnostic with the original archive and the dependencies
+in ``tests/reproduction/miobi/requirements.txt``. Use a new output file for
+each run.
+
+.. code-block:: text
+
+   python -m tests.reproduction.miobi.sensitivity "MIOBI Codes.zip" oregon-i.csv
+
+Cross ``--counter archive|reset|distinct`` with ``--shift archive|incident``
+to check all six cases. The default uses the archive rules. See the
+:download:`historical study instructions <../../tests/reproduction/miobi/README.md>`
+for the complete protocol, budgets and comparator assumptions.

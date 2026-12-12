@@ -243,7 +243,9 @@ For one edge addition or retirement it estimates shifted eigenvalues,
 ranks by their log-sum-exp, checks up to five finalists directly and
 refreshes all modes at each decision. Use the separate experiment scripts
 to compare the historical retained-mode statistic. The full score in
-TIGER uses the graph order in its normalization.
+TIGER uses the graph order in its normalization. See
+:ref:`miobi-reproduction` for the differences from the released code
+and the unresolved discrepancy in Table 3.
 
 The verified ``edgerewire`` search adapts
 `Chan and Akoglu's ordering <https://www.andrew.cmu.edu/user/lakoglu/pubs/16-DAMI-PKDD-rewiring.pdf>`_.
@@ -362,9 +364,9 @@ The classic ``get_measures()`` registry still lists the 17 standalone measures.
   for ``specified_pair_reachability``. Missing endpoints contribute no service.
 * ``disjoint_paths`` takes ``source``, ``target`` and ``kind`` of ``vertex`` or ``edge``.
   ``eccentricity`` takes a ``node`` and is undefined on a disconnected graph.
-  ``alternative_betweenness`` takes ``node``, ``k`` and optional ``normalized=False``.
-  It enumerates up to k shortest simple paths per pair. Ordering can break
-  cutoff ties. Use small graphs.
+  For ``alternative_betweenness``, choose a ``node`` or ``edge`` and a route
+  limit ``k``. See :ref:`sampled-alternative-betweenness` for the optional
+  pair budget ``q``.
 * ``vertex_score`` takes ``node`` and a ``kind`` of degree, eigenvector, katz,
   pagerank, harmonic, betweenness or core. Extra options go to NetworkX.
   ``edge_score`` takes an ``edge`` tuple and a ``kind`` of degree (endpoint
@@ -388,3 +390,40 @@ four computed nonconstant Laplacian modes with the residual trace estimate.
 The edge scores still use the full projected solves. The default of zero
 modes preserves the pure probe estimator. Use :doc:`reproducibility` to
 compare approximate rankings with direct scores.
+
+.. _sampled-alternative-betweenness:
+
+Sampling pairs for alternative-path betweenness
+-----------------------------------------------
+
+Use ``k`` to limit the number of shortest simple routes for each pair.
+Use ``q`` to limit the number of pairs examined. Omitting ``q`` visits all
+pairs. To rank every vertex in one pass, call the function directly. For
+a single vertex or edge, pass its label and options through ``evaluate``
+or ``optimize``.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.evaluation import evaluate
+   from graph_tiger.structure import alternative_betweenness
+
+   graph = nx.powerlaw_cluster_graph(40, 2, 0.18, seed=2021)
+   metric = 'alternative_betweenness'
+   options = {metric: {'node': 0, 'k': 3, 'q': 78}}
+   result = evaluate(graph, metrics=metric, measure_options=options, seed=7)
+
+   # Reuse the trial seed to score all vertices on the same 78 pairs.
+   trial_seed = result['cases'][0]['seed']
+   scores = alternative_betweenness(graph, k=3, q=78, seed=trial_seed)
+   print(sorted(scores, key=scores.get, reverse=True)[:10])
+   print(result['scores'][metric], alternative_betweenness(graph, node=0, k=3))
+
+With 40 vertices there are 780 unordered pairs. Sampling 78 uses 10% of
+them. In 30 runs on this graph using direct seeds 2021 through 2050, the
+median sampled top ten shared nine vertices with the full ranking. Other
+graphs and route limits can give different results. Repeat across seeds
+and rescore a selected plan with ``q`` omitted by explicitly passing
+``measure_options={metric: {'node': 0, 'k': 3}}`` at replay. Otherwise
+the plan retains its sampled settings. See :ref:`alternative-score-api`
+for the estimator and edge convention.

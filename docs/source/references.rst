@@ -1,6 +1,15 @@
 References
 ==========
 
+* `Make It or Break It <https://www.andrew.cmu.edu/user/lakoglu/pubs/14-sdm-miobi.pdf>`_
+  (Chan, Akoglu and Tong, 2014). See :ref:`miobi-reproduction` for the
+  planner and historical scoring conventions.
+* `Finding the K Shortest Loopless Paths in a Network <https://doi.org/10.1287/mnsc.17.11.712>`_
+  (Yen, 1971) and `Path ensembles and a tradeoff between communication
+  efficiency and resilience in the human connectome <https://doi.org/10.1007/s00429-016-1238-5>`_
+  (Avena-Koenigsberger et al., 2017) provide background on route selection.
+  TIGER's pair sampling and normalization are specified in :ref:`alternative-score-api`.
+
 .. raw:: html
 
    <p>The NetMelt and NetGel implementation follows Tong et al., <a href="https://doi.org/10.1145/2396761.2396795">Gelling, and melting, large graphs by edge manipulation</a> (CIKM 2012).</p>

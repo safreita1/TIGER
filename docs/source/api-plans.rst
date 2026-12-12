@@ -92,6 +92,33 @@ that round before choosing the next policy.
 NetGel skips links that failed independently. A link to a site that has
 since gone offline no longer occupies a candidate position.
 
+.. _alternative-score-api:
+
+Alternative-path betweenness
+----------------------------
+
+.. autofunction:: graph_tiger.structure.alternative_betweenness
+
+For a scalar objective set ``measure_options={'alternative_betweenness':
+{'node': 0, 'k': 3, 'q': 78}}`` or replace ``'node': 0`` with
+``'edge': (0, 1)``. Pass ``seed`` at the top level of ``evaluate`` or
+``optimize``. The direct function uses its seed as supplied. The plan API
+uses the recorded trial seed. Keep the graph and its node order fixed when
+repeating a sample. See :ref:`sampled-alternative-betweenness`.
+
+Both limits must be positive integers when supplied. The function samples
+``q`` distinct unordered pairs uniformly without replacement from all
+``M = n(n-1)/2`` pairs. A budget at least M gives the exact result.
+For each pair, divide credit equally among the available routes up to
+``k``. A pair incident to the scored vertex contributes zero. An edge can
+receive credit anywhere along the path, including the first and last hops.
+
+Multiply the sampled sum by ``M/q`` to estimate the full sum. Normalization
+then divides by ``(n-1)(n-2)/2`` for a vertex or M for an edge. An estimate
+can exceed one. Scores with no eligible pairs are zero. With
+``normalized=False`` the sampling correction still applies. Only sampled
+pairs require route searches, and the sampler avoids a quadratic pair list.
+
 Failure samples
 ---------------
 

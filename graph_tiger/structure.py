@@ -1,8 +1,10 @@
 """Structural scores for evaluate and optimize on simple unit graphs."""
 
+from bisect import bisect_right
 from itertools import combinations, islice
 from math import isfinite
 from numbers import Integral, Real
+from random import Random
 
 import networkx as nx
 
@@ -42,25 +44,80 @@ def disjoint_paths(graph, source, target, kind='vertex'):
     return sum(1 for _ in paths(graph, source, target))
 
 
-def alternative_betweenness(graph, node, k, normalized=True):
-    """Average over up to k shortest simple paths per pair, ignoring endpoints.
+def _sample_pairs(graph, q, seed):
+    """Sample indices in combinations(graph, 2) without building the pair list."""
 
-    Unreachable pairs contribute zero. The graph's iteration order can
-    break ties at the cutoff. Use on small graphs.
+    nodes = list(graph)
+    n = len(nodes)
+    # Row i starts after (n-1) + (n-2) + ... + (n-i) pairs.
+    starts = [i * (2 * n - i - 1) // 2 for i in range(n)]
+    for rank in Random(seed).sample(range(n * (n - 1) // 2), q):
+        i = bisect_right(starts, rank) - 1
+        yield nodes[i], nodes[i + 1 + rank - starts[i]]
+
+
+def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, seed=None, edge=None):
+    """Score a vertex, an edge or all vertices using up to k shortest simple paths.
+
+    Each unordered pair divides one unit equally among its selected paths.
+    Internal vertices and all traversed edges receive credit. Unreachable
+    pairs contribute zero. Graph order can break ties at the route cutoff.
+
+    :param graph: simple undirected graph, using hop distance
+    :param node: optional vertex to score
+    :param k: required positive integer route limit per pair
+    :param normalized: divide by eligible pair count for the vertex or edge
+    :param q: positive pair budget, or None for all unordered pairs
+    :param seed: local sampling seed, ignored when all pairs are used
+    :param edge: optional endpoint pair to score instead of a vertex
+    :return: scalar, None for a missing asset, or a vertex dictionary
+        when neither node nor edge is specified
     """
 
     _count(k)
-    if node not in graph:
+    if q is not None:
+        _count(q)
+    if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph):
+        raise ValueError('alternative betweenness requires a simple undirected graph')
+    if node is not None and edge is not None:
+        raise ValueError('choose one node or edge')
+    if node is not None and node not in graph:
         return None
+    if edge is not None:
+        a, b = edge
+        if not graph.has_edge(a, b):
+            return None
+
+    n = len(graph)
+    total = n * (n - 1) // 2
+    sampled = q is not None and q < total
+    pairs = _sample_pairs(graph, q, seed) if sampled else combinations(graph, 2)
+    scores = dict.fromkeys(graph, 0.) if node is None and edge is None else None
     score = 0.
-    for u, v in combinations((v for v in graph if v != node), 2):
+    for u, v in pairs:
+        if node is not None and node in (u, v):
+            continue
         try:
             paths = list(islice(nx.shortest_simple_paths(graph, u, v), k))
         except nx.NetworkXNoPath:
             continue
-        score += sum(node in p for p in paths) / len(paths)
-    pairs = (len(graph) - 1) * (len(graph) - 2) // 2
-    return score / pairs if normalized and pairs else score
+        if edge is not None:
+            score += sum(any((x == a and y == b) or (x == b and y == a)
+                             for x, y in zip(path, path[1:])) for path in paths) / len(paths)
+        elif node is not None:
+            score += sum(node in path for path in paths) / len(paths)
+        else:
+            for path in paths:
+                for x in path[1:-1]:
+                    scores[x] += 1 / len(paths)
+
+    # Sampling uses all pairs, even those incident to the scored vertex.
+    scale = total / q if sampled else 1.
+    eligible = total if edge is not None else (n - 1) * (n - 2) // 2
+    divisor = eligible if normalized and eligible else 1
+    if scores is not None:
+        return {v: value * scale / divisor for v, value in scores.items()}
+    return score * scale / divisor
 
 
 def vertex_score(graph, node, kind, **options):

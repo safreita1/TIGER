@@ -252,8 +252,13 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
         elif name in structural_scores:
             if weight is not None or backend == 'gpu':
                 raise ValueError('structural scores require a CPU unit graph')
+            options = measure_options.get(name, {})
+            if name == 'alternative_betweenness':
+                if options.get('node') is None and options.get('edge') is None:
+                    raise ValueError('alternative_betweenness requires a node or edge for scalar evaluation')
+                options = dict(options, seed=seed)
             try:
-                value = structural_scores[name](graph, **measure_options.get(name, {}))
+                value = structural_scores[name](graph, **options)
             except TypeError as exc:
                 raise ValueError('check measure_options for {}'.format(name)) from exc
         elif name in ['reachable_pair_fraction', 'reference_pair_fraction']:

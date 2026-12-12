@@ -9,6 +9,10 @@ below before comparing results with 0.8.0.
 
 ### Measures and reproduction
 
+- Sample distinct endpoint pairs for alternative-path betweenness with `q`.
+  The default still scores all pairs. Score an edge, a vertex or all vertices.
+- Document how the MIOBI edge planner differs from the historical experiment
+  and report the unresolved Oregon-I node-removal discrepancy.
 - Evaluate and optimize structural scores for specified pairs, local importance,
   cuts, communities and failure-tolerant routes. The new reference scores keep
   the original population fixed. Existing retention scores keep their denominators.
