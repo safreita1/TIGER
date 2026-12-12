@@ -80,7 +80,7 @@ inherited from a plan.
    :alt: Initial tree and dashed additions. Ranked and greedy reach 1 while joint enumeration reaches 2.
 
 :download:`Comparison data <_extra/plan-results/selection.csv>`.
-Regenerate both files with ``python -m experiments.robustness.plan_figures``.
+Regenerate both files with ``python -m tests.experiments.optimization.plan_figures``.
 
 1. Measure the same population
 ------------------------------
@@ -285,7 +285,7 @@ recomputes each score independently and checks every degree after each swap.
 
 .. code-block:: console
 
-   python -m benchmarks.regression.oregon_swaps "MIOBI Codes.zip" fresh-swaps.csv --scores scores.csv
+   python -m tests.experiments.optimization.oregon_swaps "MIOBI Codes.zip" fresh-swaps.csv --scores scores.csv
 
 :download:`Download the 80 verified step scores <_extra/plan-results/oregon-verified.csv>`.
 
@@ -313,7 +313,7 @@ The final scores in Table 5 use 200 swaps and are absolute values.
 :download:`Download all checkpoints <_extra/plan-results/campaign.csv>`.
 The public table gives graph sizes, the baseline, step 40, steps 99 and
 100, steps 199 and 200 and elapsed seconds for selection with checks.
-Run ``python -m benchmarks.regression.campaign_report`` to regenerate
-the figure from the table. See ``benchmarks/regression/verified_campaign.py``
-and ``benchmarks/regression/replay_campaign.py`` for fresh selection and
+Run ``python -m tests.experiments.optimization.campaign_report`` to regenerate
+the figure from the table. See ``tests/experiments/optimization/verified_campaign.py``
+and ``tests/experiments/optimization/replay_campaign.py`` for fresh selection and
 independent verification on separately supplied inputs.

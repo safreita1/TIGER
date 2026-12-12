@@ -154,7 +154,7 @@ def _miobi(graph, pool, direction, keep):
     """Rank single-edge eigenvalue shifts and verify finalists on the full graph.
 
     This variant refreshes the spectrum every step and uses log-sum-exp over
-    all modes. The historical retained-mode study lives in experiments.
+    all modes. The historical retained-mode study lives in ``tests/reproduction/miobi``.
     """
 
     from scipy.special import logsumexp

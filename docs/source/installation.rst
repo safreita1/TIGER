@@ -4,11 +4,13 @@ Installation
 The intervention tutorials require TIGER 0.9.0 or later. Choose either
 the package installation below or a source checkout in a fresh environment.
 For a checkout, run ``python -m pip install -e .`` from its root. Verify it with
-``python examples/02_choose.py``. To run the core tests, install
+``python examples/02_choose.py``. To run the CPU checks, install
 ``python -m pip install -e ".[test]"`` and run
-``python -m pytest tests --ignore=tests/test_visualizations.py``.
+``python -m pytest tests --ignore=tests/integration/test_visualizations.py``.
 Use ``python -m pip install -e ".[test,visualization]"`` for the plotting
-tests and install FFmpeg for MP4 export outside Windows.
+tests and install FFmpeg for MP4 export outside Windows. Run
+``python -m pytest`` for all installed test capabilities. See
+:doc:`experiments` for individual suites and research commands.
 
 To install the version described in this guide, use the following commands.
 

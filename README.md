@@ -57,9 +57,11 @@ can use TIGER's CuPy measures but not nx-cugraph.
 To run the tutorial files from a [TIGER checkout](https://github.com/safreita1/TIGER.git),
 create a fresh environment and run `python -m pip install -e .` followed by
 `python examples/02_choose.py` from the repository root.
-To run the core tests, install `python -m pip install -e ".[test]"` and run
-`python -m pytest tests --ignore=tests/test_visualizations.py`. The full plotting
+To run the CPU checks, install `python -m pip install -e ".[test]"` and run
+`python -m pytest tests --ignore=tests/integration/test_visualizations.py`. The full plotting
 suite also needs the visualization extra and, outside Windows, FFmpeg.
+See the [test and experiment guide](tests/README.md) to run individual suites,
+compare search costs or [reproduce MIOBI](tests/reproduction/miobi/README.md).
 
 --------------------------------------------------------------------------------
 
@@ -126,7 +128,7 @@ shows why installing one link immediately can leave 10 of 15 pairs reachable.
 Waiting two rounds leaves just one pair reachable in the same example.
 For a larger network, [shortlist replacements and verify their gains](examples/12_spectral_shortlist.py).
 Use `resistance_decrease` to compare signed link changes without a full spectrum.
-The [benchmark guide](benchmarks/regression/README.md) explains how to
+The [reference measurements](tests/README.md#reference-measurements) explain how to
 check exact scores, measure approximation error and reproduce the comparisons.
 
 For a capacity-constrained network, the [portfolio example](examples/10_portfolio.py)
@@ -369,7 +371,7 @@ Beygelzimer *et al.* [Improving network robustness by edge modification](https:/
   * Motter and Lai [Cascade-based attacks on complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.66.065102) (Physical Review E 2002)
   * Crucitti, Latora, and Marchiori [Model for cascading failures in complex networks](https://doi.org/10.1103/PhysRevE.69.045104) (Physical Review E 2004)
   * Wei, Luo, and Zhang [Analysis of cascading failure in complex power networks under the load local preferential redistribution rule](https://doi.org/10.1016/j.physa.2011.12.030) (Physica A 2012)
-  * Local allocation policies: equal/degree-weighted sharing, greedy or proportional spare-capacity sharing, and coordinated maximum-flow allocation. Supply application workloads, capacities, and initial failures; every policy transfers overflow rather than deliberately shedding work. See [the allocation tutorial](https://graph-tiger.readthedocs.io/en/latest/cascades.html#choose-a-local-allocation-policy) and [runnable comparisons](experiments/cascading/local_allocation.py).
+  * Local allocation policies: equal/degree-weighted sharing, greedy or proportional spare-capacity sharing, and coordinated maximum-flow allocation. Supply application workloads, capacities, and initial failures; every policy transfers overflow rather than deliberately shedding work. See [the allocation tutorial](https://graph-tiger.readthedocs.io/en/latest/cascades.html#choose-a-local-allocation-policy) and [runnable comparisons](tests/experiments/simulations/cascading/local_allocation.py).
 * **[Susceptible-Infected-Susceptible (SIS) Model](https://graph-tiger.readthedocs.io/en/latest/api-diffusion.html#api-diffusion-Diffusion)**
 <br> Pastor-Satorras and Vespignani [Epidemic spreading in scale-free networks](https://doi.org/10.1103/PhysRevLett.86.3200) (Physical Review Letters 2001)
 * **[Susceptible-Infected-Recovered (SIR) Model](https://graph-tiger.readthedocs.io/en/latest/api-diffusion.html#api-diffusion-Diffusion)**

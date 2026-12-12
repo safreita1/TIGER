@@ -319,25 +319,23 @@ nodes, three graph realizations per case, two warm-up runs, and seven timed
 repetitions per backend. Select non-spectral measures explicitly because exact
 all-pairs distance studies can be much longer than partial-spectrum runs.
 
-The complete source is in the `TIGER experiments directory on GitHub
-<https://github.com/safreita1/TIGER/tree/master/experiments>`_. The relevant
-drivers are the `robustness-measure benchmark
-<https://github.com/safreita1/TIGER/blob/master/experiments/robustness/gpu_benchmarks.py>`_,
-the `benchmark report plotter
-<https://github.com/safreita1/TIGER/blob/master/experiments/robustness/plot_gpu_benchmarks.py>`_,
-and the `attack, defense, cascade, epidemic, and influence benchmark
-<https://github.com/safreita1/TIGER/blob/master/experiments/gpu_application_benchmarks.py>`_.
+Run the commands below from the root of a TIGER checkout with the GPU
+dependencies installed. The source files are also available to download.
+
+* :download:`Robustness measures <../../tests/experiments/robustness/gpu_benchmarks.py>`
+* :download:`Benchmark report plotter <../../tests/experiments/robustness/plot_gpu_benchmarks.py>`
+* :download:`Attacks, defenses and simulations <../../tests/experiments/gpu_application_benchmarks.py>`
 
 .. code-block:: console
 
-   python experiments/robustness/gpu_benchmarks.py \
+   python -m tests.experiments.robustness.gpu_benchmarks \
        --output gpu-benchmark-results.csv
 
 For example, benchmark the remaining exact and sampled measures with:
 
 .. code-block:: console
 
-   python experiments/robustness/gpu_benchmarks.py \
+   python -m tests.experiments.robustness.gpu_benchmarks \
        --measures average_distance average_vertex_betweenness \
        average_edge_betweenness average_clustering_coefficient \
        largest_connected_component \
@@ -365,7 +363,7 @@ spanning-tree, or resistance timing is needed:
 
 .. code-block:: console
 
-   python experiments/robustness/gpu_benchmarks.py --nodes 250 500 --exact \\
+   python -m tests.experiments.robustness.gpu_benchmarks --nodes 250 500 --exact \
        --output gpu-exact-benchmark-results.csv
 
 Exact-measure speedup
@@ -475,7 +473,7 @@ runtime, crossover, and numerical-agreement page for every measure:
 
 .. code-block:: console
 
-   python experiments/robustness/plot_gpu_benchmarks.py \
+   python -m tests.experiments.robustness.plot_gpu_benchmarks \
        gpu-benchmark-results.csv \
        --output gpu-benchmark-results.pdf
 
@@ -493,7 +491,7 @@ three alternating timed repetitions:
 
 .. code-block:: console
 
-   python experiments/gpu_application_benchmarks.py \
+   python -m tests.experiments.gpu_application_benchmarks \
        --output gpu-application-benchmark-results.csv
 
 The benchmark exits unsuccessfully if any CPU/GPU selection, trajectory,

@@ -32,7 +32,9 @@ jobs:
           python -m pip install -e '.[test]'
 
       - name: Run core tests
-        run: python -m pytest tests/ --ignore=tests/test_visualizations.py
+        run: >-
+          python -m pytest tests/ --ignore=tests/integration/test_visualizations.py
+          --ignore=tests/accuracy --ignore=tests/experiments --ignore=tests/performance
 
   package:
     runs-on: ubuntu-latest
@@ -55,7 +57,7 @@ jobs:
         run: |
           python -m build
           python -m twine check dist/*
-          python benchmarks/regression/check_release.py
+          python tests/regression/check_release.py
 
       - name: Check both installed distributions
         run: |
@@ -64,12 +66,12 @@ jobs:
           do
             python -m pip install --force-reinstall "$package"
             python -m pip check
-            python "$GITHUB_WORKSPACE/benchmarks/regression/check_release.py" --installed
+            python "$GITHUB_WORKSPACE/tests/regression/check_release.py" --installed
             for example in "$GITHUB_WORKSPACE"/examples/*.py
             do
               python "$example"
             done
-            python "$GITHUB_WORKSPACE/benchmarks/regression/test_independent_usage.py"
+            python "$GITHUB_WORKSPACE/tests/accuracy/test_independent_usage.py"
           done
 
   visualization:
@@ -96,4 +98,4 @@ jobs:
           python -m pip install -e '.[test,visualization]'
 
       - name: Run visualization tests
-        run: python -m pytest tests/test_visualizations.py
+        run: python -m pytest tests/integration/test_visualizations.py

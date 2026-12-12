@@ -9,6 +9,8 @@ below before comparing results with 0.8.0.
 
 ### Packaging and reliability
 
+- Tests, benchmarks and experiments now share the [tests directory](tests/README.md). Use `python -m pytest tests/reproduction` for offline paper checks. The installed 0.8 experiment commands remain available.
+
 - NetGel counts only unavailable links between surviving sites when ranking additions.
 - Installed copies avoid unrelated Python packages named `datasets`. Interrupted transfers can be retried without reading incomplete data.
 - Package descriptions link to the matching GitHub tag. Wheels exclude the repository's top-level tests package.

@@ -47,9 +47,21 @@ def project_link(match):
 
 long_description = re.sub(r'(!?\[[^\]\n]*\]\()([^)\n]+)\)', project_link, long_description)
 
+experiments = {
+    'experiments': 'tests/experiments',
+    'experiments.attack': 'tests/experiments/attacks',
+    'experiments.defense': 'tests/experiments/defenses',
+    'experiments.cascading': 'tests/experiments/simulations/cascading',
+    'experiments.diffusion': 'tests/experiments/simulations/diffusion',
+    'experiments.robustness': 'tests/experiments/robustness',
+    'experiments.robustness.miobi': 'tests/reproduction/miobi',
+}
+
 setup(
     name="graph-tiger",
-    packages=find_packages(include=['graph_tiger', 'graph_tiger.*', 'experiments', 'experiments.*']),
+    # Preserve the installed experiment commands without installing the tests namespace.
+    packages=find_packages(include=['graph_tiger', 'graph_tiger.*']) + list(experiments),
+    package_dir=experiments,
     package_data={'experiments.robustness.miobi': ['published.csv']},
     version=version,
     license="MIT",

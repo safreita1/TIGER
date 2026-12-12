@@ -48,10 +48,38 @@ In that case, report both reachability and detour length.
 Checking the results
 --------------------
 
-From a source checkout with the test dependencies installed, run
-``python -m pytest benchmarks/regression``. The offline suite uses small
-constructed graphs and repository datasets. It checks numerical values,
-feasible edits, intervention ordering and replayed outcomes.
+Run these commands from the root of a source checkout after following
+:doc:`installation`. The first two commands run offline checks. The last
+one prints the options for a full MIOBI run without loading its datasets.
+
+.. code-block:: console
+
+   python -m pytest tests/accuracy tests/experiments tests/performance
+   python -m pytest tests/reproduction
+   python -m tests.reproduction.miobi.run --help
+
+The accuracy suite uses small constructed graphs and stored dataset values.
+The scenario tests check feasible edits and intervention ordering. Performance
+tests check the number of exact evaluations for each search strategy.
+
+Running a study
+---------------
+
+Use ``tests/experiments/`` for studies and ``tests/reproduction/`` for paper
+comparisons. Pytest collects only test files. Run larger studies explicitly.
+For example, the following command compares three search methods on five
+seeded graphs. Choose a new file name for each run.
+
+.. code-block:: console
+
+   python -m tests.performance.search_cost search-cost.csv
+
+The CSV includes the chosen candidate, exact evaluation count, regret,
+elapsed time and peak traced allocation. Compare times on the same hardware.
+See the :download:`test and experiment guide <../../tests/README.md>`
+for the other suites and the
+:download:`MIOBI protocol <../../tests/reproduction/miobi/README.md>`
+for external inputs and published targets.
 
 The :doc:`reproducibility` guide explains which historical comparisons
 need external datasets. The :doc:`plans` guide includes downloadable

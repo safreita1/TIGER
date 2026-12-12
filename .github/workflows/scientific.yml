@@ -38,11 +38,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install '.[test]' -c benchmarks/regression/constraints.txt
-      - run: python -m benchmarks.regression.process_cohort > process-cohort.json
-      - run: python -m benchmarks.regression.expert_review
-      - run: python -m benchmarks.regression.probe_study grid 2000 grid-quality.json
-      - run: python -m benchmarks.regression.search_cost search-cost.csv
+      - run: python -m pip install '.[test]' -c tests/constraints.txt
+      - run: python -m tests.experiments.simulations.process_cohort > process-cohort.json
+      - run: python -m tests.experiments.scenarios.expert_review
+      - run: python -m tests.experiments.scalability.probe_study grid 2000 grid-quality.json
+      - run: python -m tests.performance.search_cost search-cost.csv
       - uses: actions/upload-artifact@v4
         with:
           name: cohort-checks
@@ -73,7 +73,7 @@ jobs:
           out="$(mktemp -d "$RUNNER_TEMP/tiger.XXXXXXXX")"
           python -m venv "$out/env"
           source "$out/env/bin/activate"
-          python -m pip install '.[test]' -r experiments/robustness/miobi/requirements.txt -c benchmarks/regression/constraints.txt
+          python -m pip install '.[test]' -r tests/reproduction/miobi/requirements.txt -c tests/constraints.txt
           input=("$root/MIOBI Codes.zip" "$root/snap" "$root/konect")
           for source in "$root"/snap/p2p-Gnutella{04,05,06,08,09}.txt.gz
           do
@@ -81,20 +81,20 @@ jobs:
           done
           for graph in O-{A..I} P-{A..C} Airport Flight
           do
-            python -m benchmarks.regression.verified_campaign "$graph" "${input[@]}" "$out/$graph.csv"
-            python -m benchmarks.regression.replay_campaign "$graph" "${input[@]}" "$out"
+            python -m tests.experiments.optimization.verified_campaign "$graph" "${input[@]}" "$out/$graph.csv"
+            python -m tests.experiments.optimization.replay_campaign "$graph" "${input[@]}" "$out"
           done
-          python -m benchmarks.regression.road_service "$root/Resources" "$out/roads.csv"
-          python -m benchmarks.regression.oregon_correlations "${input[0]}" "$out/correlations.csv"
-          python -m experiments.robustness.miobi.sensitivity "${input[0]}" "$out/sensitivity.csv"
+          python -m tests.experiments.scenarios.road_service "$root/Resources" "$out/roads.csv"
+          python -m tests.reproduction.netgel.oregon_correlations "${input[0]}" "$out/correlations.csv"
+          python -m tests.reproduction.miobi.sensitivity "${input[0]}" "$out/sensitivity.csv"
           for phase in miobi baselines timing
           do
-            python -m experiments.robustness.miobi.run "$phase" --archive "${input[0]}" \
+            python -m tests.reproduction.miobi.run "$phase" --archive "${input[0]}" \
               --snap-dir "$root/snap" --cache "$out/cache" --out "$out/comparison"
           done
-          python -m experiments.robustness.miobi.checks --archive "${input[0]}" \
+          python -m tests.reproduction.miobi.checks --archive "${input[0]}" \
             --snap-dir "$root/snap" --out "$out/comparison"
-          python -m experiments.robustness.miobi.report --out "$out/comparison" --pdf "$out/comparison.pdf"
+          python -m tests.reproduction.miobi.report --out "$out/comparison" --pdf "$out/comparison.pdf"
 
   device:
     if: github.event_name == 'workflow_dispatch' && inputs.gpu && github.ref == 'refs/heads/master'
@@ -108,8 +108,8 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m pip install '.[test,gpu-cu13]'
-      - run: python -m pytest -q tests/test_gpu.py tests/test_gpu_applications.py
-      - run: python -m benchmarks.regression.device_parity device-parity.csv
+      - run: python -m pytest -q tests/gpu/test_gpu.py tests/gpu/test_gpu_applications.py
+      - run: python -m tests.gpu.device_parity device-parity.csv
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -125,13 +125,13 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install the CPU test environment
-        run: python -m pip install -e '.[test]' -c benchmarks/regression/constraints.txt
+        run: python -m pip install -e '.[test]' -c tests/constraints.txt
       - name: Exercise every policy pair, objective and offline fixture
-        run: python -m pytest benchmarks/regression/ -q --junitxml=scientific-results.xml
+        run: python -m pytest tests/accuracy tests/experiments tests/performance -q --junitxml=scientific-results.xml
       - name: Regenerate the search comparison
         run: |
-          python -m experiments.robustness.plan_figures
-          python -m benchmarks.regression.campaign_report
+          python -m tests.experiments.optimization.plan_figures
+          python -m tests.experiments.optimization.campaign_report
           git diff --exit-code -- docs/source/_extra/plan-results
       - uses: actions/upload-artifact@v4
         if: always()

@@ -74,8 +74,8 @@ def main():
         if missing:
             errors.append((name, code.splitlines()[0], missing))
 
-    for name in ['README.md', 'CHANGELOG.md', 'benchmarks/regression/README.md',
-                 'experiments/robustness/miobi/README.md']:
+    for name in ['README.md', 'CHANGELOG.md', 'tests/README.md',
+                 'tests/reproduction/miobi/README.md']:
         document = root / name
         for link in re.findall(r'\]\(([^)]+)\)', document.read_text(encoding='utf8')):
             url = urlsplit(link)
