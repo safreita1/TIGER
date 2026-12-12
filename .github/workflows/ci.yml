@@ -97,5 +97,17 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e '.[test,visualization]'
 
-      - name: Run visualization tests
-        run: python -m pytest tests/integration/test_visualizations.py
+      - name: Run CPU and visualization tests with branch coverage
+        env:
+          MPLBACKEND: Agg
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+        run: |
+          python -m pytest tests --cov=graph_tiger --cov-branch --cov-report=json:coverage.json
+          python tests/regression/check_coverage.py coverage.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpu-coverage
+          path: coverage.json

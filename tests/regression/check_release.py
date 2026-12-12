@@ -45,6 +45,7 @@ def main():
         assert not any(p.startswith('tests/') for p in wheel.namelist()), 'top-level tests package in wheel'
         assert not any(Path(p).name.startswith('test_') for p in wheel.namelist())
         data = (root / reference).read_bytes().replace(b'\r\n', b'\n')
+        assert not any(Path(name).name.startswith('test_') for name in wheel.namelist())
         assert wheel.read('experiments/robustness/miobi/published.csv').replace(b'\r\n', b'\n') == data
         assert source.extractfile(prefix + '/' + reference).read().replace(b'\r\n', b'\n') == data
         for name in files:

@@ -158,3 +158,29 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+
+def test_model_summary_and_snapshot_exports(tmp_path, monkeypatch):
+    import networkx as nx
+
+    from graph_tiger.attacks import Attack
+    from graph_tiger.cascading import Cascading
+    from graph_tiger.defenses import Defense
+
+    monkeypatch.chdir(tmp_path)
+    figures = plt.get_fignums()
+    # Exercise the PDF-only path even on the Linux visualization runner.
+    monkeypatch.setattr(platform, 'system', lambda: 'Windows')
+    params = dict(runs=1, steps=2, seed=3, gif_animation=True, gif_snaps=True, fa_iter=2)
+    graph = nx.cycle_graph(6)
+    for model, options in [(Cascading, dict(attack='id_node', k_a=1)),
+                           (Attack, {}), (Defense, dict(defense='add_edge_random')),
+                           (Diffusion, dict(model='SIS', c=.5)),
+                           (Diffusion, dict(model='SIR', c=.5, d=1))]:
+        simulation = model(graph.copy(), **options, **params)
+        result = simulation.run_simulation()
+        simulation.plot_results(result)
+        target = Path(simulation.save_dir)
+        assert any(target.glob('*results*.pdf'))
+        assert (target / 'gif_snaps/step_2.pdf').stat().st_size > 1000
+        assert figures == plt.get_fignums()

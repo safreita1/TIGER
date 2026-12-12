@@ -43,6 +43,8 @@ jobs:
       - run: python -m tests.experiments.scenarios.expert_review
       - run: python -m tests.experiments.scalability.probe_study grid 2000 grid-quality.json
       - run: python -m tests.performance.search_cost search-cost.csv
+      - run: python -m tests.performance.quality quality.csv
+      - run: python -m tests.reproduction.netshield.run > netshield.json
       - uses: actions/upload-artifact@v4
         with:
           name: cohort-checks
@@ -50,6 +52,8 @@ jobs:
             process-cohort.json
             grid-quality.json
             search-cost.csv
+            quality.csv
+            netshield.json
 
   research:
     if: >-
@@ -81,11 +85,12 @@ jobs:
           done
           for graph in O-{A..I} P-{A..C} Airport Flight
           do
-            python -m tests.experiments.optimization.verified_campaign "$graph" "${input[@]}" "$out/$graph.csv"
-            python -m tests.experiments.optimization.replay_campaign "$graph" "${input[@]}" "$out"
+            python -m tests.reproduction.edgerewire.verified_campaign "$graph" "${input[@]}" "$out/$graph.csv"
+            python -m tests.reproduction.edgerewire.replay_campaign "$graph" "${input[@]}" "$out"
           done
           python -m tests.experiments.scenarios.road_service "$root/Resources" "$out/roads.csv"
-          python -m tests.reproduction.netgel.oregon_correlations "${input[0]}" "$out/correlations.csv"
+          python -m tests.reproduction.netmelt_netgel.oregon_correlations "${input[0]}" "$out/correlations.csv"
+          python -m tests.reproduction.netmelt_netgel.additions "${input[0]}" "$out/additions.csv"
           python -m tests.reproduction.miobi.sensitivity "${input[0]}" "$out/sensitivity.csv"
           for phase in miobi baselines timing
           do
@@ -107,14 +112,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: python -m pip install '.[test,gpu-cu13]'
-      - run: python -m pytest -q tests/gpu/test_gpu.py tests/gpu/test_gpu_applications.py
+      - run: python -m pip install -e '.[test,visualization,gpu-cu13]'
+      - run: ffmpeg -version
+      - run: python -m pytest tests -q --cov=graph_tiger --cov-branch --cov-report=json:coverage.json
+      - run: python tests/regression/check_coverage.py coverage.json --cuda
       - run: python -m tests.gpu.device_parity device-parity.csv
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: device-parity
-          path: device-parity.csv
+          path: |
+            device-parity.csv
+            coverage.json
 
   scientific:
     runs-on: ubuntu-24.04
@@ -131,7 +140,7 @@ jobs:
       - name: Regenerate the search comparison
         run: |
           python -m tests.experiments.optimization.plan_figures
-          python -m tests.experiments.optimization.campaign_report
+          python -m tests.reproduction.edgerewire.campaign_report
           git diff --exit-code -- docs/source/_extra/plan-results
       - uses: actions/upload-artifact@v4
         if: always()

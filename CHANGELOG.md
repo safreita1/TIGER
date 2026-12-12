@@ -7,6 +7,17 @@ actions within a budget. The existing attack, defense and simulation entry
 points remain available. Review the sampling, ordering and numerical changes
 below before comparing results with 0.8.0.
 
+### Measures and reproduction
+
+- Evaluate and optimize structural scores for specified pairs, local importance,
+  cuts, communities and failure-tolerant routes. The new reference scores keep
+  the original population fixed. Existing retention scores keep their denominators.
+- Combine low Laplacian modes with residual probes for the Kirchhoff index.
+  NetGel now retains only the best candidate additions during ranking.
+- Organize paper checks by method under [tests/reproduction](tests/reproduction/).
+  Measure approximation error, ranking and decision quality with the
+  [quality study](tests/performance/quality.py).
+
 ### Packaging and reliability
 
 - Tests, benchmarks and experiments now share the [tests directory](tests/README.md). Use `python -m pytest tests/reproduction` for offline paper checks. The installed 0.8 experiment commands remain available.

@@ -51,11 +51,11 @@ fraction of links can disappear. Matching counts alone cannot establish
 identical edge lists or random draws.
 
 :download:`Download both comparisons <_extra/netgel-results/miobi-oregon-correlations.csv>`.
-Run ``python -m tests.reproduction.netgel.oregon_correlations "MIOBI Codes.zip" correlations.csv``
+Run ``python -m tests.reproduction.netmelt_netgel.oregon_correlations "MIOBI Codes.zip" correlations.csv``
 to repeat them. This tests a perturbation estimate on random deletions.
 It cannot establish that a selected set maximizes a service loss.
 
-The :download:`Table 3 reproduction runner <../../tests/reproduction/netgel/run.py>` independently recomputes the paper's Pearson correlation between actual post-deletion leading eigenvalues and their first-order estimates. It models each undirected Oregon link as two directed adjacency entries, matching the paper's doubled edge counts. Every run records the deletion budget, repetition count, seed, graph size, representation, observed correlation, published value, and whether the input exactly matches Table 2.
+The :download:`Table 3 reproduction runner <../../tests/reproduction/netmelt_netgel/run.py>` independently recomputes the paper's Pearson correlation between actual post-deletion leading eigenvalues and their first-order estimates. It models each undirected Oregon link as two directed adjacency entries, matching the paper's doubled edge counts. Every run records the deletion budget, repetition count, seed, graph size, representation, observed correlation, published value, and whether the input exactly matches Table 2.
 
 .. raw:: html
 
@@ -87,3 +87,72 @@ Outputs and history
 
    <div class="table-scroll"><table><thead><tr><th>Call / process</th><th>Returned value</th><th>History</th></tr></thead><tbody><tr><td>run_simulation()</td><td>Mean trajectory, steps+1 entries</td><td>Resets after every realization, including the last.</td></tr><tr><td>run_single_sim()</td><td>One trajectory, steps+1 entries</td><td>Read that realization before resetting; calling again continues current state rather than starting a fresh run.</td></tr><tr><td>Attack / Defense / Motter–Lai / local load sharing</td><td>Chosen measure; raw LCC is a node count</td><td>Normalize by original n when tracking original-network service.</td></tr><tr><td>SIS / SIR</td><td>SIS: infected counts; SIR: recovered counts</td><td>SIR recovered includes pre-vaccinated nodes.</td></tr><tr><td>Influence</td><td>Progressive models: active count. Voter and competition: tracked-state count.</td><td>Per-step status follows graph node order; terminal states are carried through the fixed horizon.</td></tr><tr><td>Crucitti</td><td>Weighted efficiency over surviving pairs</td><td>Report its denominator; it is not a functioning-node fraction.</td></tr></tbody></table></div><p>Mutable set fields such as SIR <code>protected</code> can share a live object with later states. Copy sets when capturing a transition, or rerun the same seed to a fixed horizon and read the current state. Counts and copied status lists are safer for time-series extraction.</p>
     <p>For layouts, plotting options, and export examples, see the <a href="visualization.html">Visualization guide</a>.</p><script>(function(){const anchors=["plotting-options","visualization-layouts","visualization-controls","visualization-export","visualization-compare","visualization-layout-comparison","visualization-edge-comparison","visualization-transition-comparison","visualization-animation-comparison","visualization-gallery-files"];function redirect(){const hash=decodeURIComponent(location.hash.slice(1));if(anchors.includes(hash))location.replace("visualization.html#"+encodeURIComponent(hash));}addEventListener("hashchange",redirect);redirect();})();</script>
+
+How strong is the evidence?
+---------------------------
+
+From the repository root, run ``python -m pytest tests/reproduction`` for the
+offline references. The tests are grouped by method. Each comparison answers
+a different question.
+
+* `NetShield <https://www.cs.cmu.edu/~htong/pdfs/icdm10_tong.pdf>`_.
+  Run ``python -m tests.reproduction.netshield.run``. On the 995 connected
+  graph-atlas entries of order 2 through 7, 8,943 greedy choices agreed with
+  a direct evaluation of the full shield set function, including tied maxima.
+  This covers node selection, protection and the line-graph extension.
+  On atlas graph 122 a greedy pair leaves spectral radius 1.4142. Exhaustive
+  pair enumeration gives 1. The karate-club correlation study uses different
+  data from the paper's conference networks.
+* `NetMelt and NetGel <https://www.cs.cmu.edu/~htong/pdfs/cikm12_tong.pdf>`_.
+  The deletion table is discussed above. As a separate extension, run
+  ``python -m tests.reproduction.netmelt_netgel.additions "MIOBI Codes.zip" additions.csv``
+  with the MIOBI dependencies. An independent scan of every missing edge
+  confirmed all ten selected first-order scores on each Oregon graph.
+  The recomputed spectral-radius increases ranged from 0.585 to 0.876 and
+  exceeded all 20 uniform random sets on each input. This tests a ranking
+  rule and a small set of controls. It does not certify joint optimality.
+* `MIOBI <https://www.andrew.cmu.edu/user/lakoglu/pubs/14-sdm-miobi.pdf>`_.
+  The historical port compares 378 entries from Tables 2–4. A fresh run
+  matched 68 of 84 MIOBI entries after rounding and 76 within 0.10 percentage
+  points. For the 294 comparators the counts were 158 and 186. The largest
+  method gap was Oregon-I RC@50 node removal, 94.9194% versus 92.08%.
+  The port retains historical mode cutoffs. TIGER's ``method='miobi'`` refreshes
+  the full spectrum and directly checks shortlisted edits instead.
+* `EdgeRewire <https://www.andrew.cmu.edu/user/lakoglu/pubs/16-DAMI-PKDD-rewiring.pdf>`_.
+  The :doc:`plan guide <plans>` gives the 14-graph comparison. The new
+  selector preserved degree and connectivity for all 2,800 swaps. The two
+  published checkpoints were exceeded on these inputs using a modified method.
+  The offline tests also compare the swap filter with exhaustive six-vertex
+  trials and check the large sparse solver against a cut bound.
+* `Motter and Lai <https://arxiv.org/abs/cond-mat/0301086>`_ and
+  `Crucitti, Latora and Marchiori <https://arxiv.org/abs/cond-mat/0309141>`_.
+  Small graphs allow enumeration of every simple path and exact fractional
+  sharing between tied shortest routes. The hard-failure checks compare
+  newly failed sets. The soft model checks reciprocal distances, changing
+  link efficiencies and both population denominators over three rounds.
+  These validate TIGER's synchronous rules. They do not reproduce the
+  authors' full network ensembles.
+* `Epidemic spread <https://arxiv.org/abs/cond-mat/0010317>`_ and
+  `influence diffusion <https://www.cs.cornell.edu/home/kleinber/kdd03-inf.pdf>`_.
+  Deterministic path and diamond examples check reinfection, immunity and
+  activation frontiers. Two 512-trial checks compare stochastic outcomes
+  with analytical expectations. The SIS process is discrete-time. No
+  continuous-time threshold or large-network influence result is inferred.
+
+Approximation quality
+~~~~~~~~~~~~~~~~~~~~~
+
+Run ``python -m tests.performance.quality quality.csv`` for 60 comparisons on
+unweighted karate-club, preferential-attachment and small-world graphs.
+For each graph, 32 fixed missing edges are scored individually. The
+reference uses all adjacency eigenvalues or a dense Laplacian pseudoinverse.
+The CSV records absolute and relative errors, Spearman correlation, overlap
+of the top five, elapsed seconds and peak Python allocations. Native solver
+memory and device memory are outside that measurement.
+
+Regret is the difference in true improvement between the best candidate in
+the pool and the selected one. Across 36 resistance probe runs, the mean
+regret was 3.53 for the first predicted edge and 0.27 after verifying the
+top five. Some shortlists still missed the best candidate. Use direct
+enumeration on bounded pools when the distinction matters. Timing and
+allocation columns describe the local run and have no fixed CI threshold.

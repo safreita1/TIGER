@@ -1,6 +1,16 @@
 import os
 import re
 from setuptools import find_packages, setup
+from setuptools.command.build_py import build_py
+
+
+class BuildExperiments(build_py):
+    """Keep colocated scientific tests out of installed experiment packages."""
+
+    def find_package_modules(self, package, package_dir):
+        modules = super().find_package_modules(package, package_dir)
+        return [entry for entry in modules if not entry[1].startswith('test_')]
+
 
 version = "0.9.0"
 
@@ -62,6 +72,7 @@ setup(
     # Preserve the installed experiment commands without installing the tests namespace.
     packages=find_packages(include=['graph_tiger', 'graph_tiger.*']) + list(experiments),
     package_dir=experiments,
+    cmdclass={'build_py': BuildExperiments},
     package_data={'experiments.robustness.miobi': ['published.csv']},
     version=version,
     license="MIT",

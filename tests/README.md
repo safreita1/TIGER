@@ -3,6 +3,16 @@
 Run commands from a source checkout. The wheel provides the library and the
 installed `experiments` commands. The `tests` namespace belongs to this checkout.
 
+## Coverage and interpretation
+
+The CPU and visualization job requires 93% statement and 90% branch coverage.
+The optional CUDA job requires working CuPy, nx-cugraph and FFmpeg, with 95%
+statement and 90% branch coverage across the complete suite. To check locally,
+run `python -m pytest tests --cov=graph_tiger --cov-branch --cov-report=json:coverage.json`
+then `python tests/regression/check_coverage.py coverage.json`. Add `--cuda`
+to the second command on the full hardware runner. A passing coverage check
+measures execution. The independent comparisons below test the results.
+
 ## Choose a check
 
 Install with `python -m pip install -e ".[test]"`. Run the CPU checks with
@@ -21,12 +31,29 @@ machines without the required hardware or backend.
 | `python -m pytest tests/gpu` | Backend selection and CPU/GPU agreement |
 | `python -m pytest tests/documentation` | File and module references in guides and workflows |
 | `python -m pytest tests/experiments` | Offline scenario and policy combinations |
-| `python -m pytest tests/reproduction` | Small offline checks for MIOBI and NetGel |
+| `python -m pytest tests/reproduction` | Offline checks for spectral interventions, cascades, epidemics and influence |
 
 Pytest collects `test_*.py` files. Launch larger studies explicitly with
 `python -m`. For example, run `python -m tests.reproduction.miobi.run --help`
 to see the paper runner's arguments. The full study requires external data.
-See [MIOBI](reproduction/miobi/README.md) and [NetGel](reproduction/netgel/run.py).
+See [MIOBI](reproduction/miobi/README.md) and the
+[reproduction guide](../docs/source/reproducibility.rst) for inputs and limitations.
+
+| Independent comparison | Command |
+|---|---|
+| NetShield greedy set values on the graph atlas | `python -m tests.reproduction.netshield.run` |
+| NetMelt deletion correlations with two edge conventions | `python -m tests.reproduction.netmelt_netgel.oregon_correlations "MIOBI Codes.zip" correlations.csv` |
+| NetGel additions against all missing edges and random controls | `python -m tests.reproduction.netmelt_netgel.additions "MIOBI Codes.zip" additions.csv` |
+| EdgeRewire feasibility, independent eigenvalues and screening | `python -m pytest tests/reproduction/edgerewire` |
+| Geodesic load redistribution and soft degradation | `python -m pytest tests/reproduction/motter_lai tests/reproduction/crucitti` |
+| Epidemic and influence transitions and expectations | `python -m pytest tests/reproduction/epidemic tests/reproduction/influence` |
+| Error, ranking, regret, elapsed time and Python allocation peaks | `python -m tests.performance.quality quality.csv` |
+
+The two archive commands use the [MIOBI dependencies](reproduction/miobi/requirements.txt).
+The other commands in the table run offline with the test extra. The quality
+study uses the best of 32 candidate additions as its reference in each graph.
+It reports the regret of the top prediction and the regret after rescoring
+the top five. Elapsed time and allocation peaks depend on the environment.
 
 The [experiment scripts](experiments/) cover attacks, defenses, robustness,
 optimization, simulations, scenarios and scalability. The approximation and
@@ -90,14 +117,14 @@ root="$TIGER_RESEARCH_DIR"
 out="$(mktemp -d)"
 for graph in O-A O-B O-C O-D O-E O-F O-G O-H O-I P-A P-B P-C Airport Flight
 do
-    python -m tests.experiments.optimization.verified_campaign "$graph" "$root/MIOBI Codes.zip" "$root/snap" "$root/konect" "$out/$graph.csv"
-    python -m tests.experiments.optimization.replay_campaign "$graph" "$root/MIOBI Codes.zip" "$root/snap" "$root/konect" "$out"
+    python -m tests.reproduction.edgerewire.verified_campaign "$graph" "$root/MIOBI Codes.zip" "$root/snap" "$root/konect" "$out/$graph.csv"
+    python -m tests.reproduction.edgerewire.replay_campaign "$graph" "$root/MIOBI Codes.zip" "$root/snap" "$root/konect" "$out"
 done
-python -m tests.reproduction.netgel.oregon_correlations "$root/MIOBI Codes.zip" "$out/correlations.csv"
+python -m tests.reproduction.netmelt_netgel.oregon_correlations "$root/MIOBI Codes.zip" "$out/correlations.csv"
 python -m tests.experiments.scenarios.road_service "$root/Resources" "$out/roads.csv"
 ```
 
-`verified_campaign` fixes graph identity, counts complete swaps and verifies independent checkpoints. `replay_campaign` rebuilds the inputs with a separate loader, applies every recorded edit, checks the degree sequence and connectivity and solves again with a different shift and starting vector. It imports no TIGER code. A full trace has 201 rows including the baseline. The optional `--start` and `--end` flags partition independent solves while replaying prefixes. Regenerate the site figure from the reviewed table with `python -m tests.experiments.optimization.campaign_report`. The `--folder` option replaces the aggregate table from raw traces and is for deliberate reference updates only.
+`verified_campaign` fixes graph identity, counts complete swaps and verifies independent checkpoints. `replay_campaign` rebuilds the inputs with a separate loader, applies every recorded edit, checks the degree sequence and connectivity and solves again with a different shift and starting vector. It imports no TIGER code. A full trace has 201 rows including the baseline. The optional `--start` and `--end` flags partition independent solves while replaying prefixes. Regenerate the site figure from the reviewed table with `python -m tests.reproduction.edgerewire.campaign_report`. The `--folder` option replaces the aggregate table from raw traces and is for deliberate reference updates only.
 
 ## CI
 

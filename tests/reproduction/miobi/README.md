@@ -21,6 +21,14 @@ The percentage change is positive for a decrease under deletion or an increase u
 
 ### Observed results
 
+The original run below and a fresh run with new caches give slightly different
+counts. Across Tables 2–4 the fresh run matched 68 of 84 MIOBI cells to two
+decimals and 76 within 0.10 percentage points. The corresponding counts for
+the 294 baseline cells were 158 and 186. Both variants again matched all 14
+addition cells. The largest MIOBI discrepancy was Oregon-I RC@50 node removal
+at 94.9194% versus 92.08%. Seeds alone do not fix eigenbasis or cutoff ties.
+The figures below describe the original run.
+
 - Of 84 MIOBI values, 67 match at two decimals and 80 lie within 0.10 percentage points. Both variants match all 14 edge-addition columns. Of the 294 comparator values, 157 match and 185 lie within 0.10 points.
 - RC@50 exceeds the strongest rerun comparator in 36 of 42 graph/task combinations, ties in 5 and trails PageRank on Oregon-A node deletion. Edge betweenness and the three line graph rows differ substantially from the paper.
 - On Oregon-I, RC@50 node deletion produced 94.8028% versus 92.08%. A second implementation with another starting vector and Krylov subspace size agreed with the rerun. The discrepancy remains unresolved.
@@ -41,7 +49,7 @@ python -m tests.reproduction.miobi.run baselines --workers 40
 python -m tests.reproduction.miobi.run timing --workers 18
 python -m tests.reproduction.miobi.checks
 python -m tests.reproduction.miobi.report
-python -m pytest -q tests/reproduction/test_miobi.py
+python -m pytest -q tests/reproduction/miobi/test_miobi.py
 ```
 
 The default archive location is `~/Downloads/MIOBI Codes.zip`. Supply `--archive PATH` on the three run commands and the checks command to override it. Missing SNAP files download from Stanford to `tmp/miobi/snap`. Once the data files exist, run the report command alone to regenerate the figures, report and comparison. Check the report text after changing protocols or solvers.
@@ -81,7 +89,7 @@ Allowing ties within 1e-12 still produced four different final graph hashes.
 Report an interval and the final graph hash when replicating this row.
 
 The nine Oregon matrices also support a separate spectral-radius perturbation test.
-Run `python -m tests.reproduction.netgel.oregon_correlations "MIOBI Codes.zip" correlation.csv`.
+Run `python -m tests.reproduction.netmelt_netgel.oregon_correlations "MIOBI Codes.zip" correlation.csv`.
 This compares individual adjacency entries and whole undirected links at all five budgets.
 
 Section 5.1 defines the comparator scores. The port ranks once on the original graph and resolves ties stably in node or upper-triangle column order. It uses common-neighbor counts for embeddedness, an undirected line graph for line centralities, 0.85 damping for PageRank, exact unweighted edge betweenness and grounded Laplacian inverses for effective resistance. Rich-rich and poor-poor use degree products. Rich-poor uses absolute degree differences. NetGel ranks distinct nonedges by the principal eigenvector product. Random runs use NumPy seeds made from 42, graph size, table number and trial index. The paper does not give these seeds or tie rules.

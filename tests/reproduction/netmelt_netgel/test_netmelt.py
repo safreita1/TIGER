@@ -1,7 +1,7 @@
 import networkx as nx
 import pytest
 
-from tests.reproduction.netgel.run import (
+from tests.reproduction.netmelt_netgel.run import (
     approximation_correlation,
     run_dataset,
     verify_paper_fingerprint,

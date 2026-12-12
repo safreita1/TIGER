@@ -62,6 +62,9 @@ To run the CPU checks, install `python -m pip install -e ".[test]"` and run
 suite also needs the visualization extra and, outside Windows, FFmpeg.
 See the [test and experiment guide](tests/README.md) to run individual suites,
 compare search costs or [reproduce MIOBI](tests/reproduction/miobi/README.md).
+The [structural score guide](docs/source/plans.rst) explains current and reference
+populations. The [reproduction guide](docs/source/reproducibility.rst) separates
+published table comparisons, independent formula checks and new experiments.
 
 --------------------------------------------------------------------------------
 

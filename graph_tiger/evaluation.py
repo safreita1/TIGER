@@ -14,6 +14,7 @@ from graph_tiger.attacks import get_attack_category, run_attack_method
 from graph_tiger.defenses import get_defense_category, run_defense_method
 from graph_tiger.edge_manipulation import _apply_edge_edit
 from graph_tiger.measures import run_measure
+from graph_tiger.structure import structural_scores
 from graph_tiger.indices import cut_indices, _electrical, _resistance_decrease
 from graph_tiger.service import delivery, pair_service, _positive
 
@@ -248,6 +249,31 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
             if weight is not None or backend == 'gpu':
                 raise ValueError('resistance_decrease requires a CPU unit graph')
             value = _resistance_decrease(reference, graph)
+        elif name in structural_scores:
+            if weight is not None or backend == 'gpu':
+                raise ValueError('structural scores require a CPU unit graph')
+            try:
+                value = structural_scores[name](graph, **measure_options.get(name, {}))
+            except TypeError as exc:
+                raise ValueError('check measure_options for {}'.format(name)) from exc
+        elif name in ['reachable_pair_fraction', 'reference_pair_fraction']:
+            nodes = reference if name == 'reference_pair_fraction' else graph
+            total = len(nodes) * (len(nodes) - 1) // 2
+            reached = 0
+            for component in nx.connected_components(graph):
+                count = sum(v in nodes for v in component)
+                reached += count * (count - 1) // 2
+            value = reached / total if total else 0.
+        elif name == 'reference_efficiency_ratio':
+            if weight is not None or backend == 'gpu':
+                raise ValueError('reference efficiency requires a CPU unit graph')
+            def efficiency_sum(network):
+                return sum(1 / d for u in reference if u in network
+                           for v, d in nx.single_source_shortest_path_length(network, u).items()
+                           if d and v in reference)
+
+            original = efficiency_sum(reference)
+            value = efficiency_sum(graph) / original if original else None
         elif name == 'reachable_pairs':
             value = _pairs(graph)
         elif name == 'component_count':
@@ -699,6 +725,8 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
                     'detour_fraction', 'detection_delay', 'edge_expansion', 'toughness', 'vertex_integrity',
                     'scattering_number', 'vertex_tenacity', 'pair_resistance', 'log_spanning_trees',
                     'resistance_decrease', 'radius', 'bridges', 'articulation_points'}
+        reserved.update(structural_scores)
+        reserved.update(['reference_pair_fraction', 'reachable_pair_fraction', 'reference_efficiency_ratio'])
         if set(reducers).intersection(set(measures) | reserved):
             raise ValueError('a reducer cannot override a registered measure')
     if not metrics:

@@ -8,7 +8,7 @@ from pathlib import Path
 import networkx as nx
 
 from tests.reproduction.miobi.data import load_graph
-from tests.reproduction.netgel.run import run_dataset
+from tests.reproduction.netmelt_netgel.run import run_dataset
 
 
 def compare(job):

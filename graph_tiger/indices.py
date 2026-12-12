@@ -7,7 +7,7 @@ from numbers import Integral
 import networkx as nx
 import numpy as np
 from scipy.sparse import csr_matrix
-from scipy.sparse.linalg import splu
+from scipy.sparse.linalg import eigsh, splu
 from scipy.special import logsumexp
 
 from graph_tiger.utils import get_adjacency_spectrum, get_laplacian
@@ -53,7 +53,7 @@ def natural_bounds(graph, k):
     return float(total - math.log(len(graph))), float(upper - math.log(len(graph)))
 
 
-def resistance_estimates(graph, edges, probes=30, seed=None):
+def resistance_estimates(graph, edges, probes=30, seed=None, modes=0):
     """Estimate total resistance and single-addition gains using shared random signs.
 
     The grounded solves implement the Hutchinson trace estimator. Edge-space
@@ -65,6 +65,8 @@ def resistance_estimates(graph, edges, probes=30, seed=None):
     :param edges: candidate endpoint pairs, in desired score order
     :param probes: number of paired probes
     :param seed: local NumPy random stream seed
+    :param modes: compute this many lowest nonconstant modes explicitly
+        and probe only the orthogonal residual for the total
     :return: total, estimated pair resistance, resistance decrease and log-tree gain
     """
 
@@ -74,6 +76,8 @@ def resistance_estimates(graph, edges, probes=30, seed=None):
     if not isinstance(probes, Integral) or probes < 1:
         raise ValueError('probes must be a positive integer')
     n = len(graph)
+    if not isinstance(modes, Integral) or not 0 <= modes < n:
+        raise ValueError('modes must be between zero and n-1')
     index = {u: i for i, u in enumerate(graph)}
     edges = list(edges)
     u = np.array([index[a] for a, b in edges], dtype=int)
@@ -93,6 +97,17 @@ def resistance_estimates(graph, edges, probes=30, seed=None):
             raise ArithmeticError('unreliable grounded solve')
         return values
 
+    # Deflate only the trace estimator. The pair and edit estimates still
+    # need the full solution, including the slow modes.
+    known = 0.
+    if modes:
+        if modes == n - 1 or n <= 64:
+            values, vectors = np.linalg.eigh(lap.toarray())
+        else:
+            values, vectors = eigsh(lap, k=modes + 1, sigma=-.001, which='LM',
+                                    v0=np.random.default_rng(seed).normal(size=n))
+        low = vectors[:, 1:modes + 1]
+        known = n * np.sum(1 / values[1:modes + 1])
     total = 0.
     squared, resistance = np.zeros((2, len(edges)))
     for _ in range(probes):
@@ -100,7 +115,8 @@ def resistance_estimates(graph, edges, probes=30, seed=None):
         z -= z.mean()
         x = solve(z)
         y = solve(incidence @ rng.choice([-1., 1.], graph.size()))
-        total += n * (z @ x)
+        residual = z - low @ (low.T @ z) if modes else z
+        total += known + n * (residual @ x)
         squared += (x[u] - x[v]) ** 2
         resistance += (y[u] - y[v]) ** 2
     resistance /= probes

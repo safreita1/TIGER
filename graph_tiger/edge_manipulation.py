@@ -216,25 +216,29 @@ def get_edge_netgel(graph, k=3):
 
     # Generate only the pruned cross-product.  Iterating all NetworkX nonedges
     # here would restore the quadratic cost that Algorithm 2 avoids.
-    candidates = []
-    if graph.is_directed():
-        for source in nodes:
-            if source not in sources:
+    from heapq import nsmallest
+
+    # Stream the pruned pairs in node order. A high-degree hub can still
+    # leave millions of candidates, but only k must be kept in memory.
+    target_ids = [i for i, node in enumerate(nodes) if node in targets]
+    directed = graph.is_directed()
+
+    def ranked():
+        for i, u in enumerate(nodes):
+            if u not in sources:
                 continue
-            for target in nodes:
-                if (target in targets and source != target
-                        and not graph.has_edge(source, target)):
-                    candidates.append((source, target))
-    else:
-        for i, source in enumerate(nodes):
-            if source not in sources:
-                continue
-            for target in nodes[i + 1:]:
-                if target in targets and not graph.has_edge(source, target):
-                    candidates.append((source, target))
-    if len(candidates) < k:
+            for j in target_ids:
+                if i == j or (not directed and i > j) or graph.has_edge(u, nodes[j]):
+                    continue
+                impact = left[i] * right[j]
+                if not directed:
+                    impact += left[j] * right[i]
+                yield -impact, i, j
+
+    selected = nsmallest(k, ranked())
+    if len(selected) < k:
         raise RuntimeError('NetGel candidate pruning produced too few nonedges')
-    return _rank_candidates(graph, candidates, k, left, right, nodes)
+    return [(nodes[i], nodes[j]) for _, i, j in selected]
 
 
 def _apply_edge_edit(graph, removed, added):

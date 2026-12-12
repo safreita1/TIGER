@@ -11,6 +11,7 @@ Use ``evaluate`` to report several outcomes for a fixed plan, a policy timeline
 or the unchanged graph. Use ``optimize`` to select a plan for one scalar target.
 The returned dictionary can be passed directly to ``evaluate``. The
 :doc:`api-plans` page describes the inputs and result fields.
+See :ref:`structural-scores` for named local, group and population scores.
 
 Using an empirical graph
 ------------------------
@@ -285,7 +286,7 @@ recomputes each score independently and checks every degree after each swap.
 
 .. code-block:: console
 
-   python -m tests.experiments.optimization.oregon_swaps "MIOBI Codes.zip" fresh-swaps.csv --scores scores.csv
+   python -m tests.reproduction.edgerewire.oregon_swaps "MIOBI Codes.zip" fresh-swaps.csv --scores scores.csv
 
 :download:`Download the 80 verified step scores <_extra/plan-results/oregon-verified.csv>`.
 
@@ -297,7 +298,8 @@ Fourteen-graph comparison
 The extended run selected 200 complete swaps per graph. Every swap
 preserved degrees and required an increase in algebraic connectivity.
 The independent replay rebuilt the inputs and checked all 2,800 moves.
-The largest absolute score difference was below 3 × 10⁻¹⁴.
+Across the 2,814 initial and edited states, the largest absolute
+score difference in the fresh replay was below 1.8 × 10⁻¹¹.
 
 .. image:: _extra/plan-results/campaign.svg
    :alt: Across 14 graphs, verified gains at 40 swaps range from 35.6 to 486.8 percent.
@@ -313,7 +315,76 @@ The final scores in Table 5 use 200 swaps and are absolute values.
 :download:`Download all checkpoints <_extra/plan-results/campaign.csv>`.
 The public table gives graph sizes, the baseline, step 40, steps 99 and
 100, steps 199 and 200 and elapsed seconds for selection with checks.
-Run ``python -m tests.experiments.optimization.campaign_report`` to regenerate
-the figure from the table. See ``tests/experiments/optimization/verified_campaign.py``
-and ``tests/experiments/optimization/replay_campaign.py`` for fresh selection and
+Run ``python -m tests.reproduction.edgerewire.campaign_report`` to regenerate
+the figure from the table. See ``tests/reproduction/edgerewire/verified_campaign.py``
+and ``tests/reproduction/edgerewire/replay_campaign.py`` for fresh selection and
 independent verification on separately supplied inputs.
+
+.. _structural-scores:
+
+Choosing a population and a structural score
+--------------------------------------------
+
+Suppose a network starts with two separate links and one vertex then fails.
+One of the three surviving pairs can communicate. Only one of the six original
+pairs can communicate, and one of the two initially reachable pairs still can.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.evaluation import evaluate
+
+   graph = nx.Graph([(0, 1), (2, 3)])
+   names = ['reachable_pair_fraction', 'reference_pair_fraction',
+            'reachable_pair_retention', 'specified_pair_reachability']
+   options = {'specified_pair_reachability': {'pairs': [(0, 1, 2), (2, 3, 1)]}}
+   result = evaluate(graph, metrics=names, scenarios={'remove_nodes': [3]},
+                     measure_options=options)
+   assert list(result['scores'].values()) == [1/3, 1/6, 1/2, 2/3]
+
+Use ``reference_efficiency_ratio`` to sum reciprocal distances over original
+pairs, including newly reachable pairs, and divide by the original sum.
+Added relays may carry paths but do not become reference endpoints.
+The ratio can exceed one. A zero baseline is undefined. The existing
+``retained_efficiency`` and ``reachable_pair_retention`` track initially
+reachable pairs. Choose ``disconnected='by_measure'`` to keep all components.
+
+Additional scalar objectives
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use these names with ``evaluate`` or ``optimize`` on simple undirected unit graphs
+on CPU. Supply options under the metric name in ``measure_options``.
+The classic ``get_measures()`` registry still lists the 17 standalone measures.
+
+* ``binary_connectivity``, ``largest_component_fraction``, ``reachable_pair_fraction``
+  and ``reference_pair_fraction`` return zero when the denominator is empty.
+  A singleton is connected. Supply pairs or triples with nonnegative demand
+  for ``specified_pair_reachability``. Missing endpoints contribute no service.
+* ``disjoint_paths`` takes ``source``, ``target`` and ``kind`` of ``vertex`` or ``edge``.
+  ``eccentricity`` takes a ``node`` and is undefined on a disconnected graph.
+  ``alternative_betweenness`` takes ``node``, ``k`` and optional ``normalized=False``.
+  It enumerates up to k shortest simple paths per pair. Ordering can break
+  cutoff ties. Use small graphs.
+* ``vertex_score`` takes ``node`` and a ``kind`` of degree, eigenvector, katz,
+  pagerank, harmonic, betweenness or core. Extra options go to NetworkX.
+  ``edge_score`` takes an ``edge`` tuple and a ``kind`` of degree (endpoint
+  sum minus two), product, sum, min, max or betweenness. A missing scored
+  vertex or edge gives an undefined result.
+* ``transitivity`` takes no options. For ``modularity``, supply ``communities``
+  covering surviving vertices exactly once. For ``boundary_size`` or
+  ``conductance``, supply a ``group``. Conductance divides by the smaller
+  volume and is undefined if that volume is zero. Omit the group to
+  minimize over all cuts with positive volumes.
+* ``subgraph_size`` counts vertices. Supply ``k`` and a ``kind`` of core, shell,
+  truss, vertex or edge. The last two give the largest nontrivial k-connected
+  region. ``fault_tolerant_routes`` checks a ``hops`` diameter bound after up
+  to ``failures`` vertex losses. A disconnected or empty remainder fails.
+  Exhaustive conductance and route tests default to ``limit=16``.
+
+For a hybrid Kirchhoff estimate, call
+``graph_tiger.indices.resistance_estimates(graph, [], probes=32, modes=4, seed=7)``
+on a connected unit graph with at least five vertices. The total combines
+four computed nonconstant Laplacian modes with the residual trace estimate.
+The edge scores still use the full projected solves. The default of zero
+modes preserves the pure probe estimator. Use :doc:`reproducibility` to
+compare approximate rankings with direct scores.
