@@ -1,7 +1,9 @@
 import os
 
 import networkx as nx
+import numpy as np
 import pytest
+from scipy.linalg import expm
 
 from graph_tiger.attacks import Attack
 from graph_tiger.cascading import Cascading
@@ -41,7 +43,19 @@ def test_ordered_candidates_and_search_limits():
         options = dict(action='add_edge', budget=2, direction='maximize', method=method,
                        objective='natural_connectivity' if method == 'miobi' else 'largest_connected_component',
                        seed=15, solver=solver, spend='exact')
-        assert optimize(graph, n_jobs=2, **options) == optimize(graph, **options)
+        serial = optimize(graph, **options)
+        parallel = optimize(graph, n_jobs=2, **options)
+        if method == 'miobi':
+            # BLAS thread counts can change the last digits of eigenvalues.
+            # Check both scores independently using the matrix exponential.
+            edited = graph.copy()
+            for move in serial['actions']:
+                edited.add_edges_from(move['added'])
+            target = np.log(np.trace(expm(nx.to_numpy_array(edited))) / len(edited))
+            assert abs(parallel['after'] - serial['after']) < 1e-14
+            for plan in [serial, parallel]:
+                assert abs(plan.pop('after') - target) < 1e-12
+        assert parallel == serial
     options = dict(action='portfolio', budget=2, direction='maximize', method='joint',
                    candidates=[{'added': [(0, 3)]}, {'added': [(0, 6)], 'cost': 2},
                                {'added': [(3, 6)]}], scenarios=[{}, {'remove_nodes': [2]}],
