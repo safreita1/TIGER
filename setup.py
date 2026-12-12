@@ -1,8 +1,8 @@
 import os
+import re
 from setuptools import find_packages, setup
 
-# run "git tag <version>" and then "git push origin master <version> when releasing a package to PyPi
-version = "0.8.0"
+version = "0.9.0"
 
 keywords = ["data-science",
             "machine-learning",
@@ -31,9 +31,26 @@ cwd = os.path.abspath(os.path.dirname(__file__))
 with open(os.path.join(cwd, 'README.md'), encoding='utf-8') as f:
     long_description = f.read()
 
+
+def project_link(match):
+    """Resolve local README links against the release tag for PyPI."""
+    label, path = match.groups()
+    if '://' in path or path.startswith('#'):
+        return match.group(0)
+    if label.startswith('!'):
+        base = 'https://raw.githubusercontent.com/safreita1/TIGER/' + version
+    else:
+        kind = 'tree' if path.endswith('/') else 'blob'
+        base = 'https://github.com/safreita1/TIGER/{}/{}'.format(kind, version)
+    return '{}{}/{})'.format(label, base, path)
+
+
+long_description = re.sub(r'(!?\[[^\]\n]*\]\()([^)\n]+)\)', project_link, long_description)
+
 setup(
     name="graph-tiger",
-    packages=find_packages(),
+    packages=find_packages(include=['graph_tiger', 'graph_tiger.*', 'experiments', 'experiments.*']),
+    package_data={'experiments.robustness.miobi': ['published.csv']},
     version=version,
     license="MIT",
     description="A general purpose library for graph vulnerability and robustness analysis.",
@@ -71,7 +88,6 @@ setup(
     },
     classifiers=["Development Status :: 3 - Alpha",
                  "Intended Audience :: Developers",
-                 "License :: OSI Approved :: MIT License",
                  "Programming Language :: Python :: 3",
                  "Programming Language :: Python :: 3.8",
                  "Programming Language :: Python :: 3.9",

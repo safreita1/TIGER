@@ -8,6 +8,7 @@ from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import run_measure
 from graph_tiger.simulations import Simulation
 from graph_tiger.utils import networkx_backend_kwargs
+from graph_tiger.edge_manipulation import get_edge_netgel, _apply_defense_step
 from graph_tiger.attacks import get_node_ns as get_node_ns_attack
 from graph_tiger.attacks import get_node_pr as get_node_pr_attack
 from graph_tiger.attacks import get_node_eig as get_node_eig_attack
@@ -20,7 +21,7 @@ from graph_tiger.attacks import get_attack_category, run_attack_method
 
 
 def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
-                       min_gpu_nodes=None):
+                       min_gpu_nodes=None, excluded=None):
     """
     Runs a specified defense on an undirected graph.
 
@@ -30,6 +31,7 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     :param seed: sets the seed in order to obtain reproducible defense runs
     :param backend: cpu, gpu, or auto for supported centrality methods
     :param min_gpu_nodes: auto-selection threshold
+    :param excluded: unavailable undirected links that cannot be rebuilt
     :return: a list of nodes or a dictionary of edge changes
     """
 
@@ -49,8 +51,16 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     if category == 'node' and k > len(graph):
         raise ValueError('k exceeds the number of available nodes')
 
-    if method.startswith('add_edge') and k > len(list(nx.non_edges(graph))):
-        raise ValueError('k exceeds the number of available nonedges')
+    options = {}
+    if category == 'edge' and excluded:
+        if graph.is_directed():
+            raise ValueError('excluded links require an undirected graph')
+        options['excluded'] = {frozenset(edge) for edge in excluded}
+    if method.startswith('add_edge'):
+        n = len(graph)
+        possible = n * (n - 1) if graph.is_directed() else n * (n - 1) // 2
+        if k > possible - graph.number_of_edges():
+            raise ValueError('k exceeds the number of available nonedges')
 
     if method.startswith('rewire_edge') and k > len(graph.edges):
         raise ValueError('k exceeds the number of available edges')
@@ -59,14 +69,14 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     if method in ['rnd_node', 'add_edge_random', 'rewire_edge_random',
                   'rewire_edge_random_neighbor', 'rewire_edge_preferential',
                   'rewire_edge_preferential_random']:
-        return methods[method](graph, k, rng=rng)
+        return methods[method](graph, k, rng=rng, **options)
 
     if method in ['ns_node', 'pr_node', 'eig_node', 'ib_node', 'rb_node',
                   'add_edge_pr', 'add_edge_eig']:
         return methods[method](graph, k, seed=seed, backend=backend,
-                               min_gpu_nodes=min_gpu_nodes)
+                               min_gpu_nodes=min_gpu_nodes, **options)
 
-    return methods[method](graph, k)
+    return methods[method](graph, k, **options)
 
 def get_defense_methods():
     """
@@ -212,11 +222,16 @@ def get_node_rnd(graph, k=3, rng=None):
     :return: a list of nodes to defend
     """
     rng = np.random if rng is None else rng
-    return rng.choice(list(graph.nodes), k, replace=False).tolist()
+    return get_node_rnd_attack(graph, k, rng=rng)
+
+
+def _nonedges(graph, excluded):
+    return [edge for edge in nx.non_edges(graph)
+            if not excluded or frozenset(edge) not in excluded]
 
 
 def get_central_edges(graph, k, method='eig', backend='cpu',
-                      min_gpu_nodes=None):
+                      min_gpu_nodes=None, excluded=None):
     """
     Internal function to compute edge PageRank, eigenvector centrality and degree centrality.
 
@@ -243,7 +258,9 @@ def get_central_edges(graph, k, method='eig', backend='cpu',
     else:
         raise ValueError("central edge method '{}' is not implemented".format(method))
 
-    candidates = list(nx.non_edges(graph))
+    candidates = _nonedges(graph, excluded)
+    if k > len(candidates):
+        raise ValueError('k exceeds the number of available nonedges')
     score = {edge: centrality[edge[0]] * centrality[edge[1]]
              for edge in candidates}
     order = {edge: index for index, edge in enumerate(candidates)}
@@ -253,7 +270,7 @@ def get_central_edges(graph, k, method='eig', backend='cpu',
     )[:k]
 
 
-def add_edge_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None):
+def add_edge_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, excluded=None):
     """
     Get k edges to defend based on top edge PageRank entries :cite:`tong2012gelling`.
 
@@ -264,14 +281,14 @@ def add_edge_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None):
 
     info = defaultdict(list)
     info['added'] = get_central_edges(
-        graph, k, method='pr', backend=backend,
+        graph, k, method='pr', backend=backend, excluded=excluded,
         min_gpu_nodes=min_gpu_nodes
     )
 
     return info
 
 
-def add_edge_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None):
+def add_edge_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, excluded=None):
     """
     Get k edges to defend based on top edge eigenvector centrality entries :cite:`tong2012gelling`.
 
@@ -282,14 +299,32 @@ def add_edge_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None):
 
     info = defaultdict(list)
     info['added'] = get_central_edges(
-        graph, k, method='eig', backend=backend,
+        graph, k, method='eig', backend=backend, excluded=excluded,
         min_gpu_nodes=min_gpu_nodes
     )
 
     return info
 
 
-def add_edge_degree(graph, k=3):
+def add_edge_netgel(graph, k=3, excluded=None):
+    """Select k nonedges using Tong et al.'s K-EDGEADDITION (NetGel).
+
+    :param graph: connected simple graph or strongly connected simple digraph
+    :param k: number of edges to add
+    :param excluded: unavailable nonedges between operating sites
+    :return: a dictionary containing the selected edges under ``'added'``
+    """
+
+    info = defaultdict(list)
+    # Only current nonedges can occupy positions in the NetGel ranking.
+    unavailable = {frozenset((u, v)) for u, v in (excluded or ())
+                   if u in graph and v in graph and u != v and not graph.has_edge(u, v)}
+    links = get_edge_netgel(graph, k + len(unavailable))
+    info['added'] = [edge for edge in links if frozenset(edge) not in unavailable][:k]
+    return info
+
+
+def add_edge_degree(graph, k=3, excluded=None):
     """
     Add k edges to defend based on top edge degree centrality entries :cite:`tong2012gelling`.
 
@@ -299,12 +334,12 @@ def add_edge_degree(graph, k=3):
     """
 
     info = defaultdict(list)
-    info['added'] = get_central_edges(graph, k, method='deg')
+    info['added'] = get_central_edges(graph, k, method='deg', excluded=excluded)
 
     return info
 
 
-def add_edge_rnd(graph, k=3, rng=None):
+def add_edge_rnd(graph, k=3, rng=None, excluded=None):
     """
     Add k random nonedges to the graph.
 
@@ -316,7 +351,7 @@ def add_edge_rnd(graph, k=3, rng=None):
 
     rng = np.random if rng is None else rng
     info = defaultdict(list)
-    available = list(nx.non_edges(graph))
+    available = _nonedges(graph, excluded)
 
     if k > len(available):
         raise ValueError('k exceeds the number of available nonedges')
@@ -327,7 +362,7 @@ def add_edge_rnd(graph, k=3, rng=None):
     return info
 
 
-def add_edge_pref(graph, k=3):
+def add_edge_pref(graph, k=3, excluded=None):
     """
     Adds edges between the lowest-degree feasible pairs :cite:`beygelzimer2005improving`.
 
@@ -341,7 +376,7 @@ def add_edge_pref(graph, k=3):
     order = {n: idx for idx, n in enumerate(graph_.nodes)}
 
     for _ in range(k):
-        available = list(nx.non_edges(graph_))
+        available = _nonedges(graph_, excluded)
         if len(available) == 0:
             raise ValueError('k exceeds the number of available nonedges')
 
@@ -360,8 +395,7 @@ def get_random_nonedges(graph, k, rng, excluded=None):
     Return k random nonedges, excluding specified unordered node pairs.
     """
 
-    excluded = set() if excluded is None else excluded
-    available = [edge for edge in nx.non_edges(graph) if frozenset(edge) not in excluded]
+    available = _nonedges(graph, excluded)
 
     if k > len(available):
         raise ValueError('not enough nonedges are available for rewiring')
@@ -370,7 +404,7 @@ def get_random_nonedges(graph, k, rng, excluded=None):
     return [available[i] for i in np.atleast_1d(idx)]
 
 
-def rewire_edge_rnd(graph, k=3, rng=None):
+def rewire_edge_rnd(graph, k=3, rng=None, excluded=None):
     """
     Removes k random edges and adds k different random nonedges :cite:`beygelzimer2005improving`.
 
@@ -392,13 +426,13 @@ def rewire_edge_rnd(graph, k=3, rng=None):
     info['removed'] = [edges[i] for i in np.atleast_1d(idx)]
     graph_.remove_edges_from(info['removed'])
 
-    excluded = {frozenset(edge) for edge in info['removed']}
+    excluded = set(excluded or ()) | {frozenset(edge) for edge in info['removed']}
     info['added'] = get_random_nonedges(graph_, k, rng, excluded=excluded)
 
     return info
 
 
-def rewire_edge_rnd_neighbor(graph, k=3, rng=None):
+def rewire_edge_rnd_neighbor(graph, k=3, rng=None, excluded=None):
     """
     Randomly removes a neighbor edge and adds a different random edge :cite:`beygelzimer2005improving`.
 
@@ -411,16 +445,16 @@ def rewire_edge_rnd_neighbor(graph, k=3, rng=None):
     rng = np.random if rng is None else rng
     graph_ = graph.copy()
     info = defaultdict(list)
-    removed_seen = set()
+    removed_seen = set(excluded or ())
 
     for _ in range(k):
-        candidates = [(u, v) for u in graph_.nodes for v in graph_.neighbors(u)
-                      if frozenset((u, v)) not in removed_seen]
-
-        if len(candidates) == 0:
+        nodes = [u for u in graph_ if graph_.degree(u)]
+        if not nodes:
             raise ValueError('not enough distinct neighbor edges are available')
 
-        removed = candidates[int(rng.choice(len(candidates)))]
+        u = nodes[int(rng.choice(len(nodes)))]
+        neighbors = list(graph_[u])
+        removed = (u, neighbors[int(rng.choice(len(neighbors)))])
         graph_.remove_edge(*removed)
         removed_seen.add(frozenset(removed))
 
@@ -432,7 +466,7 @@ def rewire_edge_rnd_neighbor(graph, k=3, rng=None):
 
     return info
 
-def rewire_edge_pref(graph, k=3, rng=None):
+def rewire_edge_pref(graph, k=3, rng=None, excluded=None):
     """
     Detaches a neighbor of a highest-degree node and reconnects that neighbor elsewhere.
 
@@ -457,10 +491,10 @@ def rewire_edge_pref(graph, k=3, rng=None):
         removed = (u, nbr)
 
         graph_.remove_edge(*removed)
-        excluded = {frozenset(removed)}
+        unavailable = set(excluded or ()) | {frozenset(removed)}
         candidates = [(nbr, v) for v in graph_.nodes
                       if nbr != v and not graph_.has_edge(nbr, v)
-                      and frozenset((nbr, v)) not in excluded]
+                      and frozenset((nbr, v)) not in unavailable]
 
         if len(candidates) == 0:
             raise ValueError('not enough nonedges are available for rewiring')
@@ -474,7 +508,7 @@ def rewire_edge_pref(graph, k=3, rng=None):
     return info
 
 
-def rewire_edge_pref_rnd(graph, k=3, rng=None):
+def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None):
     """
     Disconnects the higher-degree endpoint and reconnects the other endpoint randomly.
 
@@ -496,14 +530,17 @@ def rewire_edge_pref_rnd(graph, k=3, rng=None):
     selected = [edges[i] for i in np.atleast_1d(idx)]
 
     for u, v in selected:
-        anchor = v if graph_.degree(u) > graph_.degree(v) else u
+        if graph_.degree(u) == graph_.degree(v):
+            anchor = (u, v)[int(rng.choice(2))]
+        else:
+            anchor = v if graph_.degree(u) > graph_.degree(v) else u
         removed = (u, v)
         graph_.remove_edge(*removed)
 
-        excluded = {frozenset(removed)}
+        unavailable = set(excluded or ()) | {frozenset(removed)}
         candidates = [(anchor, n) for n in graph_.nodes
                       if anchor != n and not graph_.has_edge(anchor, n)
-                      and frozenset((anchor, n)) not in excluded]
+                      and frozenset((anchor, n)) not in unavailable]
 
         if len(candidates) == 0:
             raise ValueError('not enough nonedges are available for rewiring')
@@ -526,6 +563,7 @@ categories = {
     'rb_node': 'node',
     'rnd_node': 'node',
 
+    'add_edge_netgel': 'edge',
     'add_edge_pr': 'edge',
     'add_edge_eig': 'edge',
     'add_edge_deg': 'edge',
@@ -549,6 +587,7 @@ methods = {
     'rb_node': get_node_rb,
     'rnd_node': get_node_rnd,
 
+    'add_edge_netgel': add_edge_netgel,
     'add_edge_pr': add_edge_pr,
     'add_edge_eig': add_edge_eig,
     'add_edge_deg': add_edge_degree,
@@ -563,7 +602,8 @@ methods = {
 
 class Defense(Simulation):
     """
-    This class simulates a variety of defense techniques on an undirected NetworkX graph
+    Choose edge responses on the surviving graph after the initial disruption.
+    Node protection applies before node removal. Failed links remain unavailable.
 
     :param graph: an undirected NetworkX graph
     :param runs: an integer number of times to run the simulation
@@ -623,7 +663,9 @@ class Defense(Simulation):
         self.protected = []
         self.connectivity = []
 
-        # attacked nodes or edges
+        node_protection = get_defense_category(self.prm['defense']) == 'node'
+        failed_edges = []
+        # Apply the disruption before choosing any edge response.
         if self.prm['attack'] is not None and self.prm['k_a'] > 0:
             self.attacked = run_attack_method(
                 self.graph_, self.prm['attack'], self.prm['k_a'],
@@ -633,7 +675,10 @@ class Defense(Simulation):
             )
 
             if get_attack_category(self.prm['attack']) == 'edge':
-                self.graph_.remove_edges_from(self.attacked)
+                failed_edges = self.attacked
+                self.graph_.remove_edges_from(failed_edges)
+            elif not node_protection:
+                self.graph_.remove_nodes_from(self.attacked)
 
         elif self.prm['attack'] is not None:
             print(self.prm['attack'], "not available or k <= 0")
@@ -643,19 +688,14 @@ class Defense(Simulation):
             self.protected = run_defense_method(
                 self.graph_, self.prm['defense'], self.prm['k_d'],
                 seed=self.get_random_seed(), backend=self.prm['backend'],
-                min_gpu_nodes=self.prm['min_gpu_nodes']
+                min_gpu_nodes=self.prm['min_gpu_nodes'], excluded=failed_edges
             )
 
         elif self.prm['defense'] is not None:
             print(self.prm['defense'], "not available or k <= 0")
 
-        # remove attacked nodes after checking that they are not defended
-        if get_attack_category(self.prm['attack']) == 'node':
-            if get_defense_category(self.prm['defense']) == 'node':
-                diff = set(self.attacked) - set(self.protected)
-                self.graph_.remove_nodes_from(diff)
-            else:
-                self.graph_.remove_nodes_from(self.attacked)
+        if node_protection and get_attack_category(self.prm['attack']) == 'node':
+            self.graph_.remove_nodes_from(set(self.attacked) - set(self.protected))
 
         self.track_simulation(step=0)
 
@@ -693,8 +733,8 @@ class Defense(Simulation):
             'failed': len(self.graph) - lcc,
             'measure': measure,
             'protected': self.protected,
-            'edges_added': self.protected['added'][0:step] if 'added' in self.protected else [],
-            'edges_removed': self.protected['removed'][0:step] if 'removed' in self.protected else []
+            'edges_added': self.protected['added'][0:step] if isinstance(self.protected, dict) else [],
+            'edges_removed': self.protected['removed'][0:step] if isinstance(self.protected, dict) and 'removed' in self.protected else []
         }
 
     def run_single_sim(self):
@@ -703,16 +743,8 @@ class Defense(Simulation):
         """
 
         for step in range(self.prm['steps']):
-            if get_defense_category(self.prm['defense']) == 'edge' and step < len(self.protected['added']):
-                if 'removed' in self.protected and step < len(self.protected['removed']):
-                    u, v = self.protected['removed'][step]
-                    self.graph_.remove_edge(u, v)
-
-                u, v = self.protected['added'][step]
-                self.graph_.add_edge(u, v)
-
-            else:
-                print("Ending defense simulation early, not an 'edge' defense or out of {}s".format(get_defense_category(self.prm['defense'])))
+            if isinstance(self.protected, dict) and step < len(self.protected['added']):
+                _apply_defense_step(self.graph_, self.protected, step)
 
             self.track_simulation(step + 1)
 

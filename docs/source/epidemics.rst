@@ -193,17 +193,18 @@ Vaccination and transmission sweep
        plt.ylabel("Infected fraction")
        plt.ylim(0, 1)
        plt.legend()
-   plt.show()</code></pre></details><figure class="study-figure" id="epidemic-results"><a href="guide-results/epidemics-none.svg" target="_blank"><img src="guide-results/epidemics-none.svg" alt="SIS prevalence without vaccination for three transmission probabilities" loading="lazy"></a><a href="guide-results/epidemics-rnd_node.svg" target="_blank"><img src="guide-results/epidemics-rnd_node.svg" alt="SIS prevalence with five randomly vaccinated nodes" loading="lazy"></a><a href="guide-results/epidemics-ns_node.svg" target="_blank"><img src="guide-results/epidemics-ns_node.svg" alt="SIS prevalence with five NetShield vaccinated nodes" loading="lazy"></a><figcaption>Means and 10th–90th percentile ranges across seeds 0–19; b=0.02, 0.04, 0.08, d=0.2, c=0.1. All panels share the same axes. Vaccinated initial infections are removed rather than replaced, so vaccination can change both initial prevalence and subsequent transmission. <a href="guide-results/epidemics.csv">Run data (CSV)</a> · <a href="guide-results/epidemics.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Complete experiment script</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">Higher curves mean more infection is present at that time, not that more distinct people have ever been infected: SIS permits reinfection. Shading shows variability between runs, and a finite-time plateau is not proof of indefinite persistence.</p><p>At b=0.04, mean prevalence at step 150 is 17.4% without vaccination, 15.3% with random vaccination, and 0.0% with NetShield. These finite-horizon results are not universal epidemic thresholds.</p><details><summary>Optional larger AS-733 benchmark</summary><p>This longer setup is retained for further study; the figures above are not its results.</p><pre><code>import numpy as np
+   plt.show()</code></pre></details><figure class="study-figure" id="epidemic-results"><a href="guide-results/epidemics-none.svg" target="_blank"><img src="guide-results/epidemics-none.svg" alt="SIS prevalence without vaccination for three transmission probabilities" loading="lazy"></a><a href="guide-results/epidemics-rnd_node.svg" target="_blank"><img src="guide-results/epidemics-rnd_node.svg" alt="SIS prevalence with five randomly vaccinated nodes" loading="lazy"></a><a href="guide-results/epidemics-ns_node.svg" target="_blank"><img src="guide-results/epidemics-ns_node.svg" alt="SIS prevalence with five NetShield vaccinated nodes" loading="lazy"></a><figcaption>Means and 10th–90th percentile ranges across seeds 0–19; b=0.02, 0.04, 0.08, d=0.2, c=0.1. All panels share the same axes. Vaccinated initial infections are removed rather than replaced, so vaccination can change both initial prevalence and subsequent transmission. <a href="guide-results/epidemics.csv">Run data (CSV)</a> · <a href="guide-results/epidemics.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Complete experiment script</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">Higher curves mean more infection is present at that time, not that more distinct people have ever been infected: SIS permits reinfection. Shading shows variability between runs, and a finite-time plateau is not proof of indefinite persistence.</p><p>At b=0.04, mean prevalence at step 150 is 17.4% without vaccination, 15.3% with random vaccination, and 0.0% with NetShield. These finite-horizon results are not universal epidemic thresholds.</p><details><summary>Optional larger AS-733 benchmark</summary><p>Start with two runs of 100 steps. To run the full experiment, set <code>runs, steps = 10, 5000</code>. That setting takes several minutes and uses more memory. The figures above use the smaller network described there.</p><pre><code>import numpy as np
    import matplotlib.pyplot as plt
    from graph_tiger.graphs import graph_loader
    from graph_tiger.diffusion import Diffusion
 
    G = graph_loader("as_733")
+   runs, steps = 2, 100
    fig, axes = plt.subplots(1, 3, figsize=(14, 4))
    for ax, method in zip(axes, [None, "rnd_node", "ns_node"]):
        for b in [0.0, 0.001, 0.002, 0.003, 0.004]:
            sim = Diffusion(G, model="SIS", b=b, d=0.01, c=1,
-                           runs=10, steps=5000, seed=17,
+                           runs=runs, steps=steps, seed=17,
                            diffusion=None if method is None else "min",
                            method=method, k=0 if method is None else 5)
            prevalence = np.asarray(sim.run_simulation()) / len(G)
@@ -212,7 +213,7 @@ Vaccination and transmission sweep
               ylabel="Infected fraction", ylim=(0, 1))
        ax.legend()
    fig.tight_layout()
-   fig.savefig("epidemic-interventions.png", dpi=180)</code></pre></details><p>The optional benchmark uses 5,000 steps on AS-733. The <code>as_733</code> loader selects the AS-733 snapshot, which is distinct from the separately available Oregon-1 dataset. Initially selected infected nodes that are vaccinated are removed from the infected set, so realized initial infection counts can differ between interventions.</p>
+   fig.savefig("epidemic-interventions.png", dpi=180)</code></pre></details><p>The full optional benchmark uses 5,000 steps on AS-733. The <code>as_733</code> loader selects the AS-733 snapshot, which is distinct from the separately available Oregon-1 dataset. Initially selected infected nodes that are vaccinated are removed from the infected set, so realized initial infection counts can differ between interventions.</p>
 
 .. _epidemics-added-contact-study:
 

@@ -1,6 +1,8 @@
 Defense measures
 ================
 
+Defense chooses edge changes on the surviving graph. Failed links cannot be rebuilt by a routine addition. Node protection takes effect before removals. Random-neighbor rewiring samples a nonisolated node first and then a neighbor. Preferential-random rewiring breaks degree ties randomly. See :doc:`plans` for a worked example.
+
 .. raw:: html
 
    <div class="tag">Guide</div><p class="lead">Hold the attack and outcome fixed when comparing node hardening, edge addition, or rewiring. Match both action count and meaningful cost whenever possible.</p>
@@ -17,7 +19,22 @@ Edge policies
 
 .. raw:: html
 
-   <p>Random addition samples nonedges. Preferential addition joins low-degree endpoints. Random-edge rewiring replaces a sampled edge; random-neighbor rewiring samples uniformly from oriented vertex–neighbor pairs for deletion (not a uniform vertex followed by a uniform neighbor). Preferential rewiring detaches a neighbor of a highest-degree node, while preferential-random rewiring detaches the higher-degree endpoint of a sampled edge. These are topological rules; the implementation does not enforce geographic cost or construction constraints.</p><p>These policy families follow the edge-modification literature; operational feasibility remains study-specific. <a href="references.html#ref-beygelzimer2005improving">Reference</a> <a href="references.html#ref-tong2012gelling">Reference</a></p>
+   <p>NetGel (<code>add_edge_netgel</code>) uses a first-order adjacency-spectral score. Random addition samples nonedges. Eigenvector, PageRank, and degree additions are comparison heuristics; they are not aliases for NetGel. Preferential addition joins low-degree endpoints. Random-edge rewiring replaces a sampled edge; random-neighbor rewiring samples uniformly from oriented vertex–neighbor pairs for deletion (not a uniform vertex followed by a uniform neighbor). Preferential rewiring detaches a neighbor of a highest-degree node, while preferential-random rewiring detaches the higher-degree endpoint of a sampled edge. These are topological rules; the implementation does not enforce geographic cost or construction constraints.</p><p>These policy families follow the edge-modification literature; operational feasibility remains study-specific. <a href="references.html#ref-beygelzimer2005improving">Reference</a> <a href="references.html#ref-tong2012gelling">Reference</a></p>
+
+.. _defenses-netgel:
+
+NetGel spectral edge addition
+-----------------------------
+
+.. raw:: html
+
+   <p><code>add_edge_netgel</code> implements K-EDGEADDITION from Tong et al. It ranks absent directed edges by <em>u</em><sub>i</sub><em>v</em><sub>j</sub>, using the nonnegative left and right Perron eigenvectors of the unweighted adjacency matrix. For an undirected TIGER graph the score includes both symmetric adjacency entries. The paper's pruning rule searches only the top <em>k</em> + maximum-degree eigenvector entries; the regression suite checks its selections against exhaustive nonedge ranking on deterministic reference graphs.</p><pre><code>import networkx as nx
+   from graph_tiger.defenses import run_defense_method
+
+   G = nx.barabasi_albert_graph(40, 2, seed=17)
+   edits = run_defense_method(G, "add_edge_netgel", k=20)
+   H = G.copy()
+   H.add_edges_from(edits["added"])</code></pre><p>NetGel increases the adjacency spectral radius proxy. That can promote diffusion—the paper calls this “gelling”—and is not automatically a robustness defense. Whether a larger spectral radius is desirable depends on the process. The returned links also need application-specific cost and feasibility screening. As with NetMelt, this is a one-shot, unweighted method for connected simple graphs (strongly connected for directed inputs).</p>
 
 .. _defenses-ky2:
 

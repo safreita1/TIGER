@@ -23,11 +23,9 @@ def test_measures():
         'spectral_radius': [0, 1.62, 2, 2.56, 3, 2, 2.34, 2.9, 3.65],
         'spectral_gap': [0, 1, 2, 2.56, 4, 0, 0.53, 1.19, 2],
         'natural_connectivity': [0, 0.65, 0.87, 1.29, 1.67, 0.87, 0.97, 1.28, 1.81],
-        # different Python versions have different results
-        'spectral_scaling': ([None, 7.16, 7.26, 0.17, 0.09, None, None, 7.01, 6.9],
-                             [None, 7.18, 7.28, 0.17, 0.09, None, None, 7.04, 6.93],),
-        'generalized_robustness_index': ([None, 7.16, 7.26, 0.17, 0.09, None, None, 7.01, 6.9],
-                                         [None, 7.18, 7.28, 0.17, 0.09, None, None, 7.04, 6.93],),
+        # The odd-walk logarithm is undefined on the bipartite fixtures.
+        'spectral_scaling': [None, None, None, 0.17, 0.09, None, None, None, None],
+        'generalized_robustness_index': [None, None, None, 0.17, 0.09, None, None, None, None],
 
         'algebraic_connectivity': [0, 0.59, 2, 2, 4, 0, 0.29, 0.4, 0.45],
         'number_spanning_trees': [0, 1, 4, 8, 16, 0, 16, 32, 48],
@@ -45,8 +43,7 @@ def test_measures():
 
             # print(idx, measure, value, gt[idx])
             # different results locally versus Github CI
-            if measure == 'average_edge_betweenness' or measure == 'spectral_scaling' \
-                    or measure == 'generalized_robustness_index':
+            if measure == 'average_edge_betweenness':
                 if value is None:
                     assert gt[0][idx] == value or gt[1][idx] == value
                 else:

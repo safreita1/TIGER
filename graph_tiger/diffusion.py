@@ -1,12 +1,14 @@
 import random
 import numpy as np
 from collections import defaultdict
+from numbers import Real
 
 from graph_tiger.simulations import Simulation
 from graph_tiger.graphs import *
 from graph_tiger.measures import spectral_radius
 from graph_tiger.attacks import run_attack_method, get_attack_category
 from graph_tiger.defenses import run_defense_method, get_defense_category
+from graph_tiger.edge_manipulation import _apply_defense_step
 from graph_tiger.utils import counter_random, select_backend
 
 
@@ -51,7 +53,8 @@ class Diffusion(Simulation):
             self.node_pos, self.edge_pos = self.get_graph_coordinates()
 
         self.save_dir = os.path.join(os.getcwd(), 'plots', self.get_plot_title(steps))
-        os.makedirs(self.save_dir, exist_ok=True)
+        if kwargs.get('_prepare_plots', True):
+            os.makedirs(self.save_dir, exist_ok=True)
 
         self.reset_simulation()
 
@@ -82,7 +85,9 @@ class Diffusion(Simulation):
         self.vaccinated = set()
         self.sim_info = defaultdict()
 
-        self.infected = set(self.rng.choice(list(self.graph.nodes), size=int(self.prm['c'] * len(self.graph)), replace=False).tolist())
+        nodes = list(self.graph)
+        selected = self.rng.choice(len(nodes), size=int(self.prm['c'] * len(nodes)), replace=False)
+        self.infected = {nodes[i] for i in selected}
 
         # decrease network diffusion
         if self.prm['diffusion'] == 'min' and self.prm['k'] > 0:
@@ -115,9 +120,8 @@ class Diffusion(Simulation):
                     min_gpu_nodes=self.prm['min_gpu_nodes']
                 )
 
-                self.graph.add_edges_from(edge_info['added'])
-                if 'removed' in edge_info:
-                    self.graph.remove_edges_from(edge_info['removed'])
+                for step in range(len(edge_info['added'])):
+                    _apply_defense_step(self.graph, edge_info, step)
             else:
                 print(self.prm['method'], 'not available')
 
@@ -133,12 +137,9 @@ class Diffusion(Simulation):
 
         if self.prm['model'] not in ['SIS', 'SIR']:
             raise ValueError("model must be 'SIS' or 'SIR'")
-        if self.prm['b'] < 0 or self.prm['b'] > 1:
-            raise ValueError('b must satisfy 0 <= b <= 1')
-        if self.prm['d'] < 0 or self.prm['d'] > 1:
-            raise ValueError('d must satisfy 0 <= d <= 1')
-        if self.prm['c'] < 0 or self.prm['c'] > 1:
-            raise ValueError('c must satisfy 0 <= c <= 1')
+        for key in ['b', 'd', 'c']:
+            if not isinstance(self.prm[key], Real) or not 0 <= self.prm[key] <= 1:
+                raise ValueError('{0} must satisfy 0 <= {0} <= 1'.format(key))
         if self.prm['runs'] <= 0:
             raise ValueError('runs must be positive')
         if self.prm['steps'] < 0:
@@ -164,7 +165,7 @@ class Diffusion(Simulation):
             'status': [1 if n in self.infected else 0 for n in self.graph.nodes],
             'failed': len(self.infected),
             'recovered': len(self.vaccinated),
-            'protected': self.vaccinated
+            'protected': self.vaccinated.copy()
         }
 
     def _edge_arrays(self):
@@ -180,7 +181,7 @@ class Diffusion(Simulation):
                 targets.append(node_index[target])
         return node_order, np.asarray(sources), np.asarray(targets)
 
-    def _run_array_simulation(self, selected):
+    def _run_array_simulation(self, selected, offset=0):
         """Run synchronous SIS/SIR transitions with a NumPy or CuPy state."""
 
         if selected == 'gpu':
@@ -198,11 +199,11 @@ class Diffusion(Simulation):
         self.track_simulation(step=0)
         for step in range(self.prm['steps']):
             edge_random = counter_random(
-                xp, len(sources_host), self._run_seed, step * random_span
+                xp, len(sources_host), self._run_seed, offset + step * random_span
             )
             node_random = counter_random(
                 xp, len(node_order), self._run_seed,
-                step * random_span + len(sources_host)
+                offset + step * random_span + len(sources_host)
             )
             successful = (infected[sources] & ~infected[targets]
                           & ~vaccinated[targets]

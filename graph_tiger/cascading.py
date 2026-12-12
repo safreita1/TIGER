@@ -8,6 +8,7 @@ from graph_tiger.graphs import *
 from graph_tiger.measures import run_measure
 from graph_tiger.attacks import run_attack_method, get_attack_category
 from graph_tiger.defenses import run_defense_method, get_defense_category
+from graph_tiger.edge_manipulation import _apply_defense_step
 from graph_tiger.utils import networkx_backend_kwargs
 
 
@@ -53,6 +54,7 @@ class Cascading(Simulation):
     :param capacities: optional complete node-to-capacity mapping for local sharing;
         finite nonnegative values, default (1+r) times initial load. Explicit
         capacities are used directly, without another redundancy multiplier.
+    :param overload_tolerance: local overload margin scaled by max(1, capacity), zero for strict comparison
     :param initial_failures: optional iterable of initially failed nodes for local
         sharing; replaces attack selection and its budget, including when empty
     :param backend: cpu, gpu, or auto. Motter--Lai uses nx-cugraph on GPU;
@@ -62,7 +64,7 @@ class Cascading(Simulation):
 
     def __init__(self, graph, model='motter_lai', runs=10, steps=100, l=0.8, r=0.2,
                  beta=0, allocation='degree', initial_load=None, capacities=None,
-                 initial_failures=None, **kwargs):
+                 initial_failures=None, overload_tolerance=0, **kwargs):
         super().__init__(graph, runs, steps, **kwargs)
 
         self.prm.update({
@@ -74,6 +76,7 @@ class Cascading(Simulation):
             'initial_load': initial_load,
             'capacities': capacities,
             'initial_failures': initial_failures,
+            'overload_tolerance': overload_tolerance,
             'c': len(graph),
 
             'robust_measure': 'largest_connected_component',
@@ -101,7 +104,8 @@ class Cascading(Simulation):
             self.node_pos, self.edge_pos = self.get_graph_coordinates()
 
         self.save_dir = os.path.join(os.getcwd(), 'plots', self.get_plot_title(steps))
-        os.makedirs(self.save_dir, exist_ok=True)
+        if kwargs.get('_prepare_plots', True):
+            os.makedirs(self.save_dir, exist_ok=True)
 
         if self.prm['model'] == 'local_load_sharing':
             self.capacity_og = (dict(self.graph_og.degree()) if self.prm['initial_load'] is None
@@ -142,10 +146,18 @@ class Cascading(Simulation):
             raise ValueError('l must satisfy 0 <= l <= 1')
         if not np.isfinite(self.prm['r']) or self.prm['r'] < 0:
             raise ValueError('r must be nonnegative')
+        if self.prm['model'] == 'local_load_sharing':
+            # Keep capacity arithmetic consistent for Python and NumPy scalar margins.
+            self.prm['r'] = float(self.prm['r'])
         if not np.isfinite(self.prm['beta']) or self.prm['beta'] < 0:
             raise ValueError('beta must be nonnegative')
         if self.prm['allocation'] not in ['degree', 'greedy', 'proportional', 'max_flow']:
             raise ValueError('unknown local allocation policy')
+        tolerance = self.prm['overload_tolerance']
+        if not isinstance(tolerance, Real) or not np.isfinite(tolerance) or tolerance < 0:
+            raise ValueError('overload_tolerance must be finite and nonnegative')
+        if tolerance and self.prm['model'] != 'local_load_sharing':
+            raise ValueError('overload_tolerance requires local_load_sharing')
         local_options = ['initial_load', 'capacities', 'initial_failures']
         if self.prm['model'] != 'local_load_sharing':
             if self.prm['allocation'] != 'degree' or any(self.prm[k] is not None for k in local_options):
@@ -321,14 +333,16 @@ class Cascading(Simulation):
                     self.capacity[n] = 2 * self.capacity[n]
 
             elif get_defense_category(self.prm['defense']) == 'edge':
-                edge_info = run_defense_method(self.graph, self.prm['defense'],
-                                               self.prm['k_d'], seed=self.get_random_seed(),
-                                               backend=self.prm['backend'],
-                                               min_gpu_nodes=self.prm['min_gpu_nodes'])
-
-                if 'removed' in edge_info:
-                    self.graph.remove_edges_from(edge_info['removed'])
-                self.graph.add_edges_from(edge_info['added'])
+                # Keep failed sources for load accounting, but only select
+                # changes among operating nodes and available links.
+                surviving = self.graph.subgraph(set(self.graph) - self.failed).copy()
+                edge_info = run_defense_method(
+                    surviving, self.prm['defense'], self.prm['k_d'],
+                    seed=self.get_random_seed(), backend=self.prm['backend'],
+                    min_gpu_nodes=self.prm['min_gpu_nodes'], excluded=self.failed_edges
+                )
+                for step in range(len(edge_info['added'])):
+                    _apply_defense_step(self.graph, edge_info, step)
 
         elif self.prm['defense'] is not None:
             print(self.prm['defense'], "not available or k <= 0")
@@ -502,7 +516,9 @@ class Cascading(Simulation):
         self.processed.update(sources)
 
         nodes_functioning = set(self.graph.nodes).difference(self.failed)
-        failed_new = {n for n in nodes_functioning if self.load[n] > self.capacity[n]}
+        tolerance = self.prm['overload_tolerance']
+        failed_new = {n for n in nodes_functioning
+                      if self.load[n] > self.capacity[n] + tolerance * max(1, self.capacity[n])}
         self.failed.update(failed_new)
 
         return failed_new

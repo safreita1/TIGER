@@ -5,13 +5,14 @@ from scipy.sparse.linalg import eigsh
 from scipy.interpolate import interp1d
 
 from graph_tiger.simulations import Simulation
-from graph_tiger.measures import run_measure
+from graph_tiger.measures import run_measure, _betweenness_samples
 from graph_tiger.graphs import *
 from graph_tiger.utils import (
     get_adjacency_spectrum,
     get_sparse_graph,
     networkx_backend_kwargs
 )
+from graph_tiger.edge_manipulation import get_edge_netmelt, _apply_defense_step
 
 
 def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
@@ -252,7 +253,7 @@ def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     :return: a list of nodes to attack
     """
 
-    samples = None if np.isinf(approx) or approx >= len(graph) else int(approx)
+    samples = _betweenness_samples(graph, approx, vertex=True)
     dispatch = networkx_backend_kwargs(
         graph, backend, min_gpu_nodes,
         operation='average_vertex_betweenness'
@@ -302,7 +303,8 @@ def get_node_rnd(graph, k=3, rng=None):
     :return: a list of nodes to attack
     """
     rng = np.random if rng is None else rng
-    return rng.choice(list(graph.nodes), k, replace=False).tolist()
+    nodes = list(graph)
+    return [nodes[i] for i in rng.choice(len(nodes), k, replace=False)]
 
 
 def get_edge_line_ns(graph, k=3, backend='cpu', min_gpu_nodes=None):
@@ -416,7 +418,7 @@ def get_edge_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     :return: a list of edge tuples to attack
     """
 
-    samples = None if np.isinf(approx) or approx >= len(graph) else int(approx)
+    samples = _betweenness_samples(graph, approx)
     dispatch = networkx_backend_kwargs(
         graph, backend, min_gpu_nodes,
         operation='average_edge_betweenness'
@@ -484,6 +486,7 @@ categories = {
     'rnd_node': 'node',
     None: None,
 
+    'netmelt_edge': 'edge',
     'ns_line_edge': 'edge',
     'pr_line_edge': 'edge',
     'eig_line_edge': 'edge',
@@ -505,6 +508,7 @@ methods = {
     'rb_node': get_node_rb,
     'rnd_node': get_node_rnd,
 
+    'netmelt_edge': get_edge_netmelt,
     'ns_line_edge': get_edge_line_ns,
     'pr_line_edge': get_edge_line_pr,
     'eig_line_edge': get_edge_line_eig,
@@ -519,7 +523,8 @@ methods = {
 
 class Attack(Simulation):
     """
-    This class simulates a variety of attack strategies on an undirected NetworkX graph
+    Apply the advance defense, then rank attacks on the defended graph.
+    Each step counts one attempt. A protected node survives a blocked attempt.
 
     :param graph: an undirected NetworkX graph
     :param runs: an integer number of times to run the simulation
@@ -578,42 +583,34 @@ class Attack(Simulation):
         self.protected = []
         self.connectivity = []
 
-        # attacked nodes or edges
+        # Reserve the original child stream for attacks even when defense runs first.
+        attack_seed = None
         if self.prm['attack'] is not None and self.prm['steps'] > 0:
-            self.attacked = run_attack_method(
-                self.graph_, self.prm['attack'], self.prm['steps'],
-                approx=self.prm['attack_approx'], seed=self.get_random_seed(),
-                backend=self.prm['backend'],
-                min_gpu_nodes=self.prm['min_gpu_nodes']
-            )
+            attack_seed = self.get_random_seed()
 
-        elif self.prm['attack'] is not None:
-            print(self.prm['attack'], "not available or k <= 0")
-
-        # defended nodes or edges
+        self.edge_changes = {}
         if self.prm['defense'] is not None and self.prm['k_d'] > 0:
             from graph_tiger.defenses import get_defense_category, run_defense_method
 
+            defense = run_defense_method(
+                self.graph_, self.prm['defense'], self.prm['k_d'],
+                seed=self.get_random_seed(), backend=self.prm['backend'],
+                min_gpu_nodes=self.prm['min_gpu_nodes']
+            )
             if get_defense_category(self.prm['defense']) == 'node':
-                self.protected = run_defense_method(
-                    self.graph_, self.prm['defense'], self.prm['k_d'],
-                    seed=self.get_random_seed(), backend=self.prm['backend'],
-                    min_gpu_nodes=self.prm['min_gpu_nodes']
-                )
+                self.protected = defense
+            else:
+                self.edge_changes = defense
+                for step in range(len(defense['added'])):
+                    _apply_defense_step(self.graph_, defense, step)
 
-            elif get_defense_category(self.prm['defense']) == 'edge':
-                protected = run_defense_method(
-                    self.graph_, self.prm['defense'], self.prm['k_d'],
-                    seed=self.get_random_seed(), backend=self.prm['backend'],
-                    min_gpu_nodes=self.prm['min_gpu_nodes']
-                )
-
-                self.graph_.add_edges_from(protected['added'])
-                if 'removed' in protected:
-                    self.graph_.remove_edges_from(protected['removed'])
-
-        elif self.prm['defense'] is not None:
-            print(self.prm['defense'], "not available or k <= 0")
+        if attack_seed is not None:
+            self.attacked = run_attack_method(
+                self.graph_, self.prm['attack'], self.prm['steps'],
+                approx=self.prm['attack_approx'], seed=attack_seed,
+                backend=self.prm['backend'],
+                min_gpu_nodes=self.prm['min_gpu_nodes']
+            )
 
         self.track_simulation(step=0)
 
@@ -649,6 +646,9 @@ class Attack(Simulation):
         self.sim_info[step] = {
             'status':  list(status.values()),
             'failed': len(failed),
+            'blocked': step - len(failed),
+            'edges_added': self.edge_changes.get('added', []),
+            'edges_removed': self.edge_changes.get('removed', []),
             'measure': measure,
             'protected': self.protected
         }

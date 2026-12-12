@@ -1,12 +1,14 @@
 import os
 import json
+import tempfile
 import urllib.request
 import networkx as nx
 
 
 bundled_graph_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/datasets/'
 cache_graph_dir = os.path.join(os.path.expanduser('~'), '.graph_tiger', 'datasets') + '/'
-graph_dir = bundled_graph_dir if os.path.isdir(bundled_graph_dir) else cache_graph_dir
+# An unrelated package can also create site-packages/datasets.
+graph_dir = bundled_graph_dir if os.path.isfile(bundled_graph_dir + 'ky2.txt') else cache_graph_dir
 
 def graph_loader(graph_type, **kwargs):
     """
@@ -37,7 +39,8 @@ def graph_loader(graph_type, **kwargs):
 
 def download_dataset(dataset):
     """
-    Reading the dataset from the web.
+    Cache a complete download. An interrupted transfer leaves the destination
+    absent so that a later call can retry it.
 
     :param dataset: a string representing the dataset to download
     """
@@ -49,7 +52,10 @@ def download_dataset(dataset):
 
     if not os.path.exists(local_path):
         os.makedirs(graph_dir, exist_ok=True)
-        urllib.request.urlretrieve(url_path, local_path)
+        with tempfile.TemporaryDirectory(dir=graph_dir) as folder:
+            partial = os.path.join(folder, os.path.basename(local_path))
+            urllib.request.urlretrieve(url_path, partial)
+            os.replace(partial, local_path)
 
 
 def get_graph_urls():

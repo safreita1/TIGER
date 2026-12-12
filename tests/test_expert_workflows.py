@@ -1,0 +1,125 @@
+import math
+
+import networkx as nx
+
+from graph_tiger.attacks import run_attack_method
+from graph_tiger.diffusion import Diffusion
+from graph_tiger.evaluation import evaluate
+from graph_tiger.influence import Influence
+from graph_tiger.measures import get_measures, run_measure
+from graph_tiger.optimization import optimize
+
+
+def rejected(call, *args, **kwargs):
+    try:
+        call(*args, **kwargs)
+    except ValueError:
+        return
+    raise AssertionError('expected invalid input to be rejected')
+
+
+def test_scaling_domain():
+    for graph in [nx.Graph(), nx.path_graph(5), nx.cycle_graph(4),
+                  nx.disjoint_union(nx.complete_graph(3), nx.complete_graph(3))]:
+        for metric in ['spectral_scaling', 'generalized_robustness_index']:
+            assert run_measure(graph, metric) is None
+            assert run_measure(graph, metric, raw=True, k=2) is None
+            assert evaluate(graph, metrics=metric)['scores'][metric] is None
+
+
+def test_complete_loss():
+    graph = nx.path_graph(4)
+    result = evaluate(graph, scenarios={'remove_nodes': list(graph)}, metrics=get_measures())
+    scores = result['scores']
+    assert set(scores) == set(get_measures())
+    for metric in ['node_connectivity', 'edge_connectivity', 'average_distance', 'diameter']:
+        assert scores[metric] is None
+        assert result['cases'][0]['status'][metric] == 'undefined'
+    assert scores['largest_connected_component'] == scores['spectral_radius'] == 0
+
+
+def test_betweenness_samples():
+    graph = nx.path_graph(5)
+    for k in [0, -1, 1.5, -math.inf, math.nan, True]:
+        for metric in ['average_vertex_betweenness', 'average_edge_betweenness']:
+            rejected(run_measure, graph, metric, k=k)
+        for attack in ['ib_node', 'rb_node', 'ib_edge', 'rb_edge']:
+            rejected(run_attack_method, graph, attack, k=1, approx=k)
+    rejected(run_measure, graph, 'average_vertex_betweenness', k=1)
+    rejected(optimize, graph, 'add_edge', 1, 'average_vertex_betweenness', 'minimize',
+             measure_options={'average_vertex_betweenness': {'k': 1}})
+    for attack in ['ib_node', 'rb_node']:
+        rejected(run_attack_method, graph, attack, k=1, approx=1)
+    for metric in ['average_vertex_betweenness', 'average_edge_betweenness']:
+        assert math.isfinite(run_measure(graph, metric, k=2, seed=42))
+        assert run_measure(graph, metric, k=5) == run_measure(graph, metric)
+    assert math.isfinite(run_measure(graph, 'average_edge_betweenness', k=1, seed=42))
+
+
+def test_invalid_simulation_options():
+    graph = nx.path_graph(4)
+    for name in ['b', 'c', 'd']:
+        for value in [math.nan, math.inf, '0.1', None]:
+            rejected(Diffusion, graph, **{name: value})
+            case = {'timeline': [{'start': 'SIS', name: value}]}
+            rejected(evaluate, graph, scenarios=case)
+    for name in ['steps', 'runs']:
+        for value in [1.5, True, math.nan]:
+            rejected(Diffusion, graph, **{name: value})
+    assert len(Diffusion(graph, runs=1, steps=0, _prepare_plots=False).run_simulation()) == 1
+
+
+def test_live_influence_link_validation():
+    graph = nx.path_graph(4)
+    nx.set_edge_attributes(graph, 0., 'chance')
+    independent = dict(start='independent_cascade', seeds=[0], probability='chance')
+    competitive = dict(start='competitive_cascade', message_seeds={1: [0], 2: [2]},
+                       probability={1: 'chance', 2: 0})
+    threshold = dict(start='linear_threshold', seeds=[0], weight='share', threshold=1)
+    for start in [independent, competitive, threshold]:
+        invalid = [{'share': -1}, {'share': math.nan}] if start == threshold else [{}, {'chance': 1.2}]
+        for data in invalid:
+            edit = {'actions': [{'added': [(0, 3)], 'attributes': [data]}]}
+            rejected(evaluate, graph, scenarios={'timeline': [start, edit, {'advance': 1}]})
+        edit = {'actions': [{'added': [(0, 3)], 'attributes': [{'chance': 1, 'share': 1}]}]}
+        result = evaluate(graph, metrics='active_count', scenarios={'timeline': [start, edit, {'advance': 1}]})
+        assert result['scores']['active_count'] == (3 if start == threshold else 2)
+    assert not graph.has_edge(0, 3)
+
+
+def test_protected_score_names():
+    graph = nx.path_graph(4)
+    for metric in ['reachable_pairs', 'operating_fraction', 'bridges', 'delivery_fraction', 'diameter']:
+        rejected(evaluate, graph, metrics=metric, reducers={metric: lambda history: 999})
+    for option in ['raw', 'seed', 'backend', 'use_gpu']:
+        rejected(evaluate, graph, metrics='spectral_radius', measure_options={'spectral_radius': {option: True}})
+    result = evaluate(graph, metrics='smallest', reducers={'smallest': lambda h: min(e['nodes'] for e in h)})
+    assert result['scores']['smallest'] == 4
+
+
+def test_zero_budget_policy():
+    graph = nx.path_graph(3)
+    for kind in ['attack', 'defense']:
+        rejected(evaluate, graph, scenarios={'timeline': [{kind: 'unknown', 'budget': 0}]})
+        result = evaluate(graph, scenarios={'timeline': [{kind: 'id_node', 'budget': 0}]})
+        assert result['scores']['largest_connected_component'] == 3
+
+
+def test_priority_permutation():
+    rejected(Influence, nx.path_graph(3), model='competitive_cascade', message_seeds={1: [0], 2: [2]},
+             tie_break='priority', priority=[1, 2, 1])
+
+
+def main():
+    test_scaling_domain()
+    test_complete_loss()
+    test_betweenness_samples()
+    test_invalid_simulation_options()
+    test_live_influence_link_validation()
+    test_protected_score_names()
+    test_zero_budget_policy()
+    test_priority_permutation()
+
+
+if __name__ == '__main__':
+    main()

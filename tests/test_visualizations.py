@@ -3,6 +3,8 @@ import platform
 import tempfile
 from pathlib import Path
 
+import matplotlib.pyplot as plt
+
 from graph_tiger.graphs import karate
 from graph_tiger.diffusion import Diffusion
 
@@ -14,6 +16,7 @@ def run_test(params):
         os.chdir(directory)
         try:
             graph = karate()
+            figures = plt.get_fignums()
             ds = Diffusion(graph, **params)
             results = ds.run_simulation()
 
@@ -25,8 +28,10 @@ def run_test(params):
             if params['gif_animation'] and platform.system() != 'Windows':
                 assert len(list(Path(directory).rglob('*.mp4'))) == 1
 
-            if params.get('gif_snaps') and platform.system() != 'Windows':
-                assert len(list(Path(directory).rglob('gif_snaps/*.pdf'))) > 0
+            if params.get('gif_snaps'):
+                assert {p.stem for p in Path(directory).rglob('gif_snaps/*.pdf')} == {'step_0', 'step_2'}
+
+            assert plt.get_fignums() == figures
         finally:
             os.chdir(cwd)
 

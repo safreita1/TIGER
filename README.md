@@ -4,7 +4,7 @@
 [![Python 3](https://img.shields.io/badge/OS-Ubuntu|Mac|Windows-blue.svg)](https://www.python.org/downloads/release/python-360/)
 [![Documentation Status](https://readthedocs.org/projects/graph-tiger/badge/?version=latest)](https://graph-tiger.readthedocs.io/en/latest/?badge=latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![arXiv](https://img.shields.io/badge/arXiv-2006.05648-<COLOR>.svg)](https://arxiv.org/pdf/2006.05648.pdf)
+[![arXiv](https://img.shields.io/badge/arXiv-2006.05648-b31b1b.svg)](https://arxiv.org/pdf/2006.05648.pdf)
 
 
 ![TIGER Library](images/tiger-logo.jpg)
@@ -36,7 +36,7 @@ For additional information, take a look at the **[Documentation](https://graph-t
 To quickly get started, install TIGER using pip
 
 ```sh
-$ pip install graph-tiger
+python -m pip install --upgrade graph-tiger
 ``` 
 
 The default installation is CPU-only. NVIDIA GPU support is optional because
@@ -54,10 +54,12 @@ synchronize on the device and that NetworkX can see nx-cugraph. RAPIDS
 centrality acceleration requires Linux or Windows through WSL2; native Windows
 can use TIGER's CuPy measures but not nx-cugraph.
 
-Alternatively, clone [TIGER](https://github.com/safreita1/TIGER.git), create an
-isolated environment, and install the checkout with `python -m pip install -e .`.
-
-To verify that everything works as expected, you can run the tests cases using ```python -m pytest tests/```.
+To run the tutorial files from a [TIGER checkout](https://github.com/safreita1/TIGER.git),
+create a fresh environment and run `python -m pip install -e .` followed by
+`python examples/02_choose.py` from the repository root.
+To run the core tests, install `python -m pip install -e ".[test]"` and run
+`python -m pytest tests --ignore=tests/test_visualizations.py`. The full plotting
+suite also needs the visualization extra and, outside Windows, FFmpeg.
 
 --------------------------------------------------------------------------------
 
@@ -82,6 +84,57 @@ If you find *TIGER* useful in your research, please consider citing the followin
 
 --------------------------------------------------------------------------------
 
+
+### Choose and evaluate a plan
+
+TIGER 0.9.0 introduces `optimize` and `evaluate` for experiments on simple,
+undirected graphs. The example below uses unit weights. Selected measures
+also support explicit distances, strengths or conductances.
+
+```python
+import networkx as nx
+
+from graph_tiger.evaluation import evaluate
+from graph_tiger.optimization import optimize
+
+graph = nx.Graph([(0, 1), (1, 2), (2, 3), (1, 4), (1, 5)])
+plan = optimize(graph, action='add_edge', budget=3,
+                objective='algebraic_connectivity', direction='maximize',
+                method='joint', spend='exact', seed=29)
+report = evaluate(graph, plan, metrics=['algebraic_connectivity', 'average_inverse_distance'])
+print(plan['actions'], plan['spent'], report['scores'])
+```
+
+All 120 triples are compared. Adding 0–3, 3–4 and 3–5 raises algebraic
+connectivity from about 0.486 to 2. Both ranking once and recomputing
+the best next move reach 1 on this example.
+
+![Three additions selected by ranked, greedy and joint search. The final scores are 1, 1 and 2.](docs/source/_extra/plan-results/selection.svg)
+
+| Task | Use |
+| --- | --- |
+| Inspect a single metric | `run_measure` with optional `raw=True` for full precision |
+| Select a named policy | `run_attack_method` or `run_defense_method` |
+| Choose edits under a budget | `optimize` with an explicit objective and direction |
+| Compare observations and replay decisions | `evaluate` with fixed outages or a timed scenario |
+| Run an epidemic or influence study | `Diffusion` or `Influence` |
+
+Try the [13 runnable examples](examples/)
+and the [experiment guide](https://graph-tiger.readthedocs.io/en/latest/plans.html).
+The [timing example](examples/05_timing.py)
+shows why installing one link immediately can leave 10 of 15 pairs reachable.
+Waiting two rounds leaves just one pair reachable in the same example.
+For a larger network, [shortlist replacements and verify their gains](examples/12_spectral_shortlist.py).
+Use `resistance_decrease` to compare signed link changes without a full spectrum.
+The [benchmark guide](benchmarks/regression/README.md) explains how to
+check exact scores, measure approximation error and reproduce the comparisons.
+
+For a capacity-constrained network, the [portfolio example](examples/10_portfolio.py)
+selects a bypass for three credits. It delivers six of eight units on the
+design case and four under an unseen outage. See also [observed repairs](examples/11_observed_response.py),
+[verified spectral proposals](examples/12_spectral_shortlist.py) and
+[monitor placement](examples/13_monitoring.py). The [API reference](docs/source/api-plans.rst)
+explains units, weight conventions and the search limits.
 
 ### Quick Examples
 
@@ -142,10 +195,10 @@ Use `model='motter_lai'` for permanent overload failures or `model='crucitti'` f
     
 Step 0: Initial attacked state | Step 6: Beginning of cascading failure | Step 100: Final simulated state
 :-------------------------:|:-------------------------:|:-------------------------:
-![](images/Cascading:step=0,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None.jpg)  |  ![](images/Cascading:step=6,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None.jpg)  |  ![](images/Cascading:step=99,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None.jpg)
+![](images/Cascading--step=0,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None.jpg)  |  ![](images/Cascading--step=6,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None.jpg)  |  ![](images/Cascading--step=99,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None.jpg)
     
     
-[comment]: ![](images/Cascading:step=100,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None_results.jpg)
+[comment]: ![](images/Cascading--step=100,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None_results.jpg)
     
 ### EX 3. Run an SIS virus simulation on a Barabasi Albert graph
     from graph_tiger.diffusion import Diffusion
@@ -184,9 +237,9 @@ Step 0: Initial attacked state | Step 6: Beginning of cascading failure | Step 1
     
 Step 0: Virus infected network |Step 80: Partially infected network | Step 4999: Virus contained
 :-------------------------:|:-------------------------:|:-------------------------:
-![](images/SIS_epidemic:step=0,diffusion=min,method=ns_node,k=5.jpg)  |![](images/SIS_epidemic:step=80,diffusion=min,method=ns_node,k=5.jpg)  |  ![](images/SIS_epidemic:step=4999,diffusion=min,method=ns_node,k=5.jpg)
+![](images/SIS_epidemic--step=0,diffusion=min,method=ns_node,k=5.jpg)  |![](images/SIS_epidemic--step=80,diffusion=min,method=ns_node,k=5.jpg)  |  ![](images/SIS_epidemic--step=4999,diffusion=min,method=ns_node,k=5.jpg)
 
-[comment]: ![](images/SIS_epidemic:step=5000,diffusion=min,method=ns_node,k=5_results.jpg)
+[comment]: ![](images/SIS_epidemic--step=5000,diffusion=min,method=ns_node,k=5_results.jpg)
 
 --------------------------------------------------------------------------------
 
@@ -194,128 +247,132 @@ Step 0: Virus infected network |Step 80: Partially infected network | Step 4999:
 
 **Vulnerability and Robustness Measures:**
 
-* **[Vertex Connectivity](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.node_connectivity)** 
+* **[Vertex Connectivity](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-node_connectivity)**
 <br> Ellens *et al.* [Graph measures and network robustness](https://arxiv.org/pdf/1311.5064.pdf) (arXiv 2013)
-* **[Edge Connectivity](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.edge_connectivity)** 
+* **[Edge Connectivity](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-edge_connectivity)**
 <br> Ellens *et al.* [Graph measures and network robustness](https://arxiv.org/pdf/1311.5064.pdf) (arXiv 2013)
-* **[Diameter](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.diameter)** 
+* **[Diameter](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-diameter)**
 <br> Ellens *et al.* [Graph measures and network robustness](https://arxiv.org/pdf/1311.5064.pdf) (arXiv 2013)
-* **[Average Distance](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.avg_distance)** 
+* **[Average Distance](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-avg_distance)**
 <br> Ellens *et al.* [Graph measures and network robustness](https://arxiv.org/pdf/1311.5064.pdf) (arXiv 2013)
-* **[Average Inverse Distance (Efficiency)](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.avg_inverse_distance)** 
+* **[Average Inverse Distance (Efficiency)](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-avg_inverse_distance)**
 <br> Ellens *et al.* [Graph measures and network robustness](https://arxiv.org/pdf/1311.5064.pdf) (arXiv 2013) 
-* **[Average Vertex Betweenness](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.avg_vertex_betweenness)** 
+* **[Average Vertex Betweenness](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-avg_vertex_betweenness)**
 <br> Ellens *et al.* [Graph measures and network robustness](https://arxiv.org/pdf/1311.5064.pdf) (arXiv 2013)
-* **[Approximate Average Vertex Betweenness](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.avg_vertex_betweenness)** 
+* **[Approximate Average Vertex Betweenness](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-avg_vertex_betweenness)**
 <br> Brandes *et al.* [Centrality Estimation in Large Networks](https://www.worldscientific.com/doi/10.1142/S0218127407018403) (International Journal of Bifurcation and Chaos 2007)
-* **[Average Edge Betweenness](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.avg_edge_betweenness)** 
+* **[Average Edge Betweenness](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-avg_edge_betweenness)**
 <br> Ellens *et al.* [Graph measures and network robustness](https://arxiv.org/pdf/1311.5064.pdf) (arXiv 2013)
-* **[Approximate Average Edge Betweenness](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.avg_edge_betweenness)** 
+* **[Approximate Average Edge Betweenness](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-avg_edge_betweenness)**
 <br> Brandes *et al.* [Centrality Estimation in Large Networks](https://www.worldscientific.com/doi/10.1142/S0218127407018403) (International Journal of Bifurcation and Chaos 2007)
-* **[Average Clustering Coefficient](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.average_clustering_coefficient)**
-* **[Largest Connected Component](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.largest_connected_component)**
-* **[Spectral Radius](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.spectral_radius)** (**GPU Accelerated: :heavy_check_mark:**)
+* **[Average Clustering Coefficient](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-average_clustering_coefficient)**
+* **[Largest Connected Component](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-largest_connected_component)**
+* **[Spectral Radius](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-spectral_radius)** (**GPU Accelerated: :heavy_check_mark:**)
 <br> Tong *et al.* [On the Vulnerability of Large Graphs](http://people.seas.harvard.edu/~babis/netshield-icdm10.pdf) (ICDM 2010)
-* **[Spectral Gap](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.spectral_gap)** (**GPU Accelerated: :heavy_check_mark:**)
+* **[Spectral Gap](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-spectral_gap)** (**GPU Accelerated: :heavy_check_mark:**)
 <br> Estrada [Network robustness to targeted attacks. The interplay of expansibility and degree distribution](https://link.springer.com/article/10.1140/epjb/e2006-00330-7) (European Physical Journal B 2006)
-* **[Natural Connectivity](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.natural_connectivity)** (**GPU Accelerated: :heavy_check_mark:**)
+* **[Natural Connectivity](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-natural_connectivity)** (**GPU Accelerated: :heavy_check_mark:**)
 <br> Jun *et al.* [Natural connectivity of complex networks](https://iopscience.iop.org/article/10.1088/0256-307X/27/7/078902) (Chinese Physics Letters 2010)
-* **[Approximate Natural Connectivity](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.natural_connectivity)** (**GPU Accelerated: :heavy_check_mark:**)
-* **[Spectral Scaling](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.spectral_scaling)** (**GPU Accelerated: :heavy_check_mark:**)
+* **[Approximate Natural Connectivity](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-natural_connectivity)** (**GPU Accelerated: :heavy_check_mark:**)
+* **[Spectral Scaling](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-spectral_scaling)** (**GPU Accelerated: :heavy_check_mark:**)
 <br> Estrada [Network robustness to targeted attacks. The interplay of expansibility and degree distribution](https://link.springer.com/article/10.1140/epjb/e2006-00330-7) (European Physical Journal B 2006)
-* **[Generalized Robustness Index](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.generalized_robustness_index)** (**GPU Accelerated: :heavy_check_mark:**)
+* **[Generalized Robustness Index](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-generalized_robustness_index)** (**GPU Accelerated: :heavy_check_mark:**)
 <br> Malliaros *et al.* [Fast Robustness Estimation in Large Social Graphs: Communities and Anomaly Detection](https://epubs.siam.org/doi/10.1137/1.9781611972825.81) (SDM 2012)
-* **[Algebraic Connectivity](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.algebraic_connectivity)** 
+* **[Algebraic Connectivity](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-algebraic_connectivity)**
 <br> Chan *et al.* [Optimizing network robustness by edge rewiring: a general framework](https://link.springer.com/article/10.1007/s10618-015-0447-5) (DMKD 2016)
-* **[Number of Spanning Trees](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.num_spanning_trees)** 
+* **[Number of Spanning Trees](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-num_spanning_trees)**
 <br> Baras *et al.* [Efficient and robust communication topologies for distributed decision making in networked systems]() (CDC 2009)
-* **[Approximate Number of Spanning Trees](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.num_spanning_trees)**
-* **[Effective Resistance](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.effective_resistance)** 
+* **[Approximate Number of Spanning Trees](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-num_spanning_trees)**
+* **[Effective Resistance](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-effective_resistance)**
 <br> Klein [Resistance distance](https://link.springer.com/article/10.1007/BF01164627) (Journal of Mathematical Chemistry 1993)
-* **[Approximate Effective Resistance](https://graph-tiger.readthedocs.io/en/latest/measures.html#graph_tiger.measures.effective_resistance)**
+* **[Approximate Effective Resistance](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-effective_resistance)**
 
 
 **Attack Strategies:**
-* **[Remove Node: Netshield](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_node_ns)** 
+* **[Remove Node: Netshield](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_node_ns)**
 <br> Tong *et al.* [On the Vulnerability of Large Graphs](http://people.seas.harvard.edu/~babis/netshield-icdm10.pdf) (ICDM 2010)
-* **[Remove Node: PageRank](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_node_pr)** 
+* **[Remove Node: PageRank](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_node_pr)**
 <br> Page *et al.* [The PageRank Citation Ranking: Bringing Order to the Web](http://ilpubs.stanford.edu:8090/422/1/1999-66.pdf)
-* **[Remove Node: Eigenvector Centrality](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_node_eig)** 
+* **[Remove Node: Eigenvector Centrality](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_node_eig)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Remove Node: Initial Degree (ID)](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_node_id)** 
+* **[Remove Node: Initial Degree (ID)](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_node_id)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Remove Node: Recalculated Degree (RD)](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_node_rd)** 
+* **[Remove Node: Recalculated Degree (RD)](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_node_rd)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Remove Node: Initial Betweenness (IB)](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_node_ib)** 
+* **[Remove Node: Initial Betweenness (IB)](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_node_ib)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Remove Node: Recalculated Betweenness (RB)](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_node_rb)** 
+* **[Remove Node: Recalculated Betweenness (RB)](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_node_rb)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Remove Node: Random](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_node_rnd)** 
+* **[Remove Node: Random](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_node_rnd)**
 <br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://dl.acm.org/doi/10.1145/2396761.2396795) (CIKM 2012)
-* **[Remove Edge: Netshield Line](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_edge_line_ns)**
-* **[Remove Edge: PageRank Line](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_edge_line_pr)** 
+* **Remove Edge: NetMelt (K-EDGEDELETION)** — method key `netmelt_edge`
+<br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://doi.org/10.1145/2396761.2396795) (CIKM 2012)
+* **[Remove Edge: Netshield Line](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_line_ns)**
+* **[Remove Edge: PageRank Line](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_line_pr)**
 <br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://dl.acm.org/doi/10.1145/2396761.2396795) (CIKM 2012)
-* **[Remove Edge: Eigenvector Centrality Line](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_edge_line_eig)** 
+* **[Remove Edge: Eigenvector Centrality Line](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_line_eig)**
 <br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://dl.acm.org/doi/10.1145/2396761.2396795) (CIKM 2012)
-* **[Remove Edge: Degree Line](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_edge_line_deg)**  
+* **[Remove Edge: Degree Line](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_line_deg)**
 <br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://dl.acm.org/doi/10.1145/2396761.2396795) (CIKM 2012)
-* **[Remove Edge: Random](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_edge_rnd)** 
+* **[Remove Edge: Random](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_rnd)**
 <br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://dl.acm.org/doi/10.1145/2396761.2396795) (CIKM 2012)
-* **[Remove Edge: Initial Betweenness (IB)](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_edge_ib)** 
+* **[Remove Edge: Initial Betweenness (IB)](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_ib)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Remove Edge: Recalculated Betweenness (RB)](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_edge_rb)** 
+* **[Remove Edge: Recalculated Betweenness (RB)](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_rb)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Remove Edge: Initial Degree (ID) Removal](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_edge_id)** 
+* **[Remove Edge: Initial Degree (ID) Removal](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_id)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Remove Edge: Recalculated Degree (RD) Removal](https://graph-tiger.readthedocs.io/en/latest/attacks.html#graph_tiger.attacks.get_edge_rd)** 
+* **[Remove Edge: Recalculated Degree (RD) Removal](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_rd)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
 
 
 **Defense Strategies:**
-* **[Vaccinate Node: Netshield](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.get_node_ns)** 
+* **Add Edge: NetGel (K-EDGEADDITION)** — method key `add_edge_netgel`
+<br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://doi.org/10.1145/2396761.2396795) (CIKM 2012)
+* **[Vaccinate Node: Netshield](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-get_node_ns)**
 <br> Tong *et al.* [On the Vulnerability of Large Graphs](http://people.seas.harvard.edu/~babis/netshield-icdm10.pdf) (ICDM 2010)
-* **[Vaccinate Node: PageRank](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.get_node_pr)** 
+* **[Vaccinate Node: PageRank](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-get_node_pr)**
 <br> Page *et al.* [The PageRank Citation Ranking: Bringing Order to the Web](http://ilpubs.stanford.edu:8090/422/1/1999-66.pdf)
-* **[Vaccinate Node: Eigenvector Centrality](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.get_node_eig)** 
+* **[Vaccinate Node: Eigenvector Centrality](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-get_node_eig)**
 <br> Tong *et al.* [On the Vulnerability of Large Graphs](http://people.seas.harvard.edu/~babis/netshield-icdm10.pdf) (ICDM 2010)
-* **[Vaccinate Node: Initial Degree (ID)](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.get_node_id)** 
+* **[Vaccinate Node: Initial Degree (ID)](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-get_node_id)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Vaccinate Node: Recalculated Degree (RD)](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.get_node_rd)** 
+* **[Vaccinate Node: Recalculated Degree (RD)](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-get_node_rd)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Vaccinate Node: Initial Betweenness (IB)](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.get_node_ib)** 
+* **[Vaccinate Node: Initial Betweenness (IB)](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-get_node_ib)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Vaccinate Node: Recalculated Betweenness (RB)](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.get_node_rb)** 
+* **[Vaccinate Node: Recalculated Betweenness (RB)](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-get_node_rb)**
 <br> Holme *et al.* [Attack vulnerability of complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.056109) (Physical Review E 2002)
-* **[Vaccinate Node: Random](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.get_node_rnd)**
-* **[Add Edge: PageRank](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.add_edge_pr)** 
+* **[Vaccinate Node: Random](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-get_node_rnd)**
+* **[Add Edge: PageRank](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-add_edge_pr)**
 <br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://dl.acm.org/doi/10.1145/2396761.2396795) (CIKM 2012)
-* **[Add Edge: Eigenvector Centrality](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.add_edge_eig)** 
+* **[Add Edge: Eigenvector Centrality](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-add_edge_eig)**
 <br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://dl.acm.org/doi/10.1145/2396761.2396795) (CIKM 2012)
-* **[Add Edge: Degree Centrality](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.add_edge_degree)** 
+* **[Add Edge: Degree Centrality](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-add_edge_degree)**
 <br>Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://dl.acm.org/doi/10.1145/2396761.2396795) (CIKM 2012)
-* **[Add Edge: Random](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.add_edge_rnd)**  
+* **[Add Edge: Random](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-add_edge_rnd)**
 Beygelzimer *et al.* [Improving network robustness by edge modification](https://www.sciencedirect.com/science/article/pii/S0378437105003523) (Physica A 2005)
-* **[Add Edge: Preferential](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.add_edge_pref)**  
+* **[Add Edge: Preferential](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-add_edge_pref)**
 Beygelzimer *et al.* [Improving network robustness by edge modification](https://www.sciencedirect.com/science/article/pii/S0378437105003523) (Physica A 2005)
-* **[Rewire Edge: Random](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.rewire_edge_rnd)**  
+* **[Rewire Edge: Random](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-rewire_edge_rnd)**
 Beygelzimer *et al.* [Improving network robustness by edge modification](https://www.sciencedirect.com/science/article/pii/S0378437105003523) (Physica A 2005)
-* **[Rewire Edge: Random Neighbor](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.rewire_edge_rnd_neighbor)**  
+* **[Rewire Edge: Random Neighbor](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-rewire_edge_rnd_neighbor)**
 Beygelzimer *et al.* [Improving network robustness by edge modification](https://www.sciencedirect.com/science/article/pii/S0378437105003523) (Physica A 2005)
-* **[Rewire Edge: Preferential](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.rewire_edge_pref)**  
+* **[Rewire Edge: Preferential](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-rewire_edge_pref)**
 Beygelzimer *et al.* [Improving network robustness by edge modification](https://www.sciencedirect.com/science/article/pii/S0378437105003523) (Physica A 2005)
-* **[Rewire Edge: Preferential Random](https://graph-tiger.readthedocs.io/en/latest/defenses.html#graph_tiger.defenses.rewire_edge_pref_rnd)**  
+* **[Rewire Edge: Preferential Random](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-rewire_edge_pref_rnd)**
 Beygelzimer *et al.* [Improving network robustness by edge modification](https://www.sciencedirect.com/science/article/pii/S0378437105003523) (Physica A 2005)
 
 
 **Simulation Frameworks:**
-* **[Cascading Failure Models](https://graph-tiger.readthedocs.io/en/latest/cascading.html#graph_tiger.cascading.Cascading)**
+* **[Cascading Failure Models](https://graph-tiger.readthedocs.io/en/latest/api-cascading.html#api-cascading-Cascading)**
   * Motter and Lai [Cascade-based attacks on complex networks](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.66.065102) (Physical Review E 2002)
   * Crucitti, Latora, and Marchiori [Model for cascading failures in complex networks](https://doi.org/10.1103/PhysRevE.69.045104) (Physical Review E 2004)
   * Wei, Luo, and Zhang [Analysis of cascading failure in complex power networks under the load local preferential redistribution rule](https://doi.org/10.1016/j.physa.2011.12.030) (Physica A 2012)
-  * Local allocation policies: equal/degree-weighted sharing, greedy or proportional spare-capacity sharing, and coordinated maximum-flow allocation. Supply application workloads, capacities, and initial failures; every policy transfers overflow rather than deliberately shedding work. See [the allocation tutorial](docs/source/tutorials/tutorial-4.rst) and [runnable comparisons](experiments/cascading/local_allocation.py).
-* **[Susceptible-Infected-Susceptible (SIS) Model](https://graph-tiger.readthedocs.io/en/latest/diffusion.html#graph_tiger.diffusion.Diffusion)** 
+  * Local allocation policies: equal/degree-weighted sharing, greedy or proportional spare-capacity sharing, and coordinated maximum-flow allocation. Supply application workloads, capacities, and initial failures; every policy transfers overflow rather than deliberately shedding work. See [the allocation tutorial](https://graph-tiger.readthedocs.io/en/latest/cascades.html#choose-a-local-allocation-policy) and [runnable comparisons](experiments/cascading/local_allocation.py).
+* **[Susceptible-Infected-Susceptible (SIS) Model](https://graph-tiger.readthedocs.io/en/latest/api-diffusion.html#api-diffusion-Diffusion)**
 <br> Pastor-Satorras and Vespignani [Epidemic spreading in scale-free networks](https://doi.org/10.1103/PhysRevLett.86.3200) (Physical Review Letters 2001)
-* **[Susceptible-Infected-Recovered (SIR) Model](https://graph-tiger.readthedocs.io/en/latest/diffusion.html#graph_tiger.diffusion.Diffusion)** 
+* **[Susceptible-Infected-Recovered (SIR) Model](https://graph-tiger.readthedocs.io/en/latest/api-diffusion.html#api-diffusion-Diffusion)**
 <br> Kermack *et al.* [A contribution to the mathematical theory of epidemics](https://royalsocietypublishing.org/doi/10.1098/rspa.1927.0118) (Royal Society A 1927)
 
 TIGER implements SIS and SIR as synchronous, discrete-time stochastic processes on a contact network.

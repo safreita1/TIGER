@@ -35,11 +35,17 @@ its RAPIDS dependencies:
    python -m pip install "graph-tiger[gpu-cu13]" \
        --extra-index-url https://pypi.nvidia.com
 
-Do not install both CuPy variants in one environment. Current CuPy packages
-require Python 3.10 or later. Current nx-cugraph packages require Python 3.11
-or later and NetworkX 3.4 or later. NVIDIA supports RAPIDS on Windows through
-WSL2 rather than native Windows Python. Native Windows can use TIGER's
-CuPy-backed implementations, but not its nx-cugraph-dispatched algorithms.
+Install only one CuPy variant per environment. CuPy 14 requires Python 3.10
+or later. For NetworkX acceleration with nx-cugraph 26.12, use Python
+3.12–3.14 on Linux or WSL2. On Python 3.11, pip may select an older
+compatible release. Native Windows supports TIGER's CuPy implementations.
+
+NVIDIA has `deprecated nx-cugraph
+<https://github.com/rapidsai/nx-cugraph/blob/main/README.md>`_ and identifies
+RAPIDS 26.12 as its final release. TIGER still supports this backend. Record
+your Python, NetworkX and RAPIDS versions when reproducing GPU results.
+The CPU and CuPy implementations work independently of nx-cugraph.
+
 Confirm current requirements in the `CuPy installation guide
 <https://docs.cupy.dev/en/stable/install.html>`_,
 `nx-cugraph installation guide <https://docs.nvidia.com/cugraph/latest/nx_cugraph/installation/>`_
@@ -125,7 +131,10 @@ the estimated device-memory requirement, and a plain-language reason.
 
 .. code-block:: python
 
+   from graph_tiger.graphs import graph_loader
    from graph_tiger.utils import select_backend
+
+   graph = graph_loader("BA", n=5000, m=3, seed=17)
 
    decision = select_backend(
        graph,
@@ -171,6 +180,10 @@ For example:
 
 .. code-block:: python
 
+   from graph_tiger.graphs import graph_loader
+   from graph_tiger.measures import run_measure
+
+   graph = graph_loader("BA", n=5000, m=3, seed=17)
    # Use TIGER's measured average-distance crossover.
    run_measure(graph, "average_distance", backend="auto")
 

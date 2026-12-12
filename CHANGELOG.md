@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.9.0 - Intervention planning and evaluation
+
+Use `evaluate` for a fixed intervention or timeline and `optimize` to choose
+actions within a budget. The existing attack, defense and simulation entry
+points remain available. Review the sampling, ordering and numerical changes
+below before comparing results with 0.8.0.
+
+### Packaging and reliability
+
+- NetGel counts only unavailable links between surviving sites when ranking additions.
+- Installed copies avoid unrelated Python packages named `datasets`. Interrupted transfers can be retried without reading incomplete data.
+- Package descriptions link to the matching GitHub tag. Wheels exclude the repository's top-level tests package.
+
+### Numerical and input validation
+
+- Spectral scaling and the generalized robustness index return `None` on disconnected and bipartite graphs. Evaluating all measures after total site loss reports undefined connectivity without losing other results.
+- Betweenness approximation counts must be positive integers. Sample at least two sources for vertex betweenness, including IB and RB node rankings. Counts covering the whole graph still use the exact calculation.
+- Invalid probabilities, fractional run lengths, ambiguous competitive priorities, invalid new influence links and unknown zero-budget attacks now fail at validation.
+- Protect built-in evaluator scores from custom reducers. Pass the seed and backend once at the top level.
+- Added a worked comparison of sampled and exact scores. Documentation checks now compare tutorial text, downloads and source files.
+
+### User workflows
+
+- Fixed local load transfers after link edits and outages, including between overload rounds.
+- Made finite iterator inputs reusable across trials and candidate plans. Delivery metrics can share one trip table. Callbacks preserve node identities and isolate mutable graph attributes.
+- Preserved saved plans, traces and recovery snapshots when users reuse input containers. Added support for partial functions and score floors on named callbacks.
+- Enabled PDF animation frames on Windows and closed figures created by the simulation.
+- Made guide examples self-contained and added checks for missing imports, copied examples, saved plots and empirical scenarios.
+
+### Experiments and numerical accuracy
+
+- Replaying a plan preserves the selection's connectivity rule, observation scope and backend unless overridden.
+- Added `resistance_decrease` to score signed changes on large connected unit graphs without computing a full spectrum.
+
+- Local load sharing normalizes scalar spare margins to Python floats. Strict overload comparisons remain the default. Use `overload_tolerance` to allow a relative margin near capacity.
+- Added costed portfolios, beam search, scenario floors, shared and spatial failures, observed repairs, transmission blocks, monitoring and trajectory reducers.
+- Added weighted distance and conductance outcomes, capacity sharing, alternative routes, bounded cut indices, low-mode candidates and resistance probes.
+- Replaced the 3,000-node EdgeRewire ceiling with a sparse, ordered search. CLM retention now uses degraded route efficiencies and reports detected cycles.
+
+- Added `evaluate` for fixed plans, original-pair service, weighted cases and timed epidemic, influence and cascade interventions, and `optimize` for ranked, greedy and bounded joint search. All three rewiring rules use atomic decisions.
+- Added full-precision measure evaluation, directly verified first-order and MIOBI-style shortlists, signed low-rank resistance and tree updates, and verified degree-preserving EdgeRewire.
+- Explicit spectral ranks now select the requested modes on small graphs even when a dense solver computes the full spectrum.
+- Advance defenses now precede ranking and responsive edge defenses use the surviving graph. Ordinary additions cannot restore failed assets.
+- Corrected random-neighbor sampling, equal-degree endpoint selection and random sampling of mixed labels. These corrections can change seeded results. Existing policy entry points remain available.
+- Added offline interaction, objective and graph regressions, 13 runnable examples and a generated selection comparison.
+
+### Added
+
+- Added the paper-defined NetMelt K-EDGEDELETION attack and NetGel K-EDGEADDITION topology intervention, including directed left/right eigenvector scoring and an undirected symmetric-edge extension.
+- Added independent dense-reference tests, exhaustive NetGel ranking checks, and a fingerprint-gated reproduction runner for the paper's approximation-quality experiment.
+
+### Documentation
+
+- Distinguished NetMelt and NetGel from the paper's line-graph and centrality comparison baselines, and documented the score approximation, graph assumptions, and Oregon dataset provenance gap.
+
 ## 0.8.0 - GPU acceleration
 
 ### Added

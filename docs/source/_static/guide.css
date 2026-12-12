@@ -64,5 +64,17 @@
   .document .grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 700px) {
+  .document .api-body p { overflow-wrap: anywhere; }
+  .document p > code { white-space: normal; overflow-wrap: anywhere; }
+  .document .genindextable td {
+    display: block;
+    width: 100% !important;
+    overflow-wrap: anywhere;
+  }
   .document .lead { font-size: 1.05rem; }
+  .document .py.function { overflow-wrap: anywhere; }
+  .document .py.function > dd { margin-left: 0; }
+  .document .py.function dl.field-list { display: block; }
+  .document .py.function dl.field-list > dd { margin-left: 0; padding-left: 0; }
+  .document .py.function dl.field-list > dt { float: none; }
 }

@@ -1,0 +1,6 @@
+dataset,nodes,edges,adjacency_entries,edge_deletion_unit,budget,trials,seed,observed_correlation,paper_correlation,absolute_difference,exact_paper_fingerprint
+SNAP-Oregon1-010331,10670,22002,44004,directed adjacency entry,10,100,10,0.9999967977449258,,,False
+SNAP-Oregon1-010331,10670,22002,44004,directed adjacency entry,50,100,50,0.9997133329963219,,,False
+SNAP-Oregon1-010331,10670,22002,44004,directed adjacency entry,100,100,100,0.9998500003024705,,,False
+SNAP-Oregon1-010331,10670,22002,44004,directed adjacency entry,500,100,500,0.999278542915023,,,False
+SNAP-Oregon1-010331,10670,22002,44004,directed adjacency entry,1000,100,1000,0.9980243818931351,,,False

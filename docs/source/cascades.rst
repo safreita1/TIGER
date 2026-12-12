@@ -1,6 +1,8 @@
 Cascading failures
 ==================
 
+The plan evaluator supports a scheduled intervention during Motter–Lai propagation. Capacities are fixed at process start, and only an advance event moves the clock. See :doc:`plans` for a worked example.
+
 .. raw:: html
 
    <div class="tag">Guide</div><p class="lead">A cascade begins when an initial failure changes the work carried by the remaining network. Choose the model by how that work moves and what happens when capacity is exceeded. The examples below use an illustrative load-sharing chain and an empirical power-network topology—not a social network. These are simplified load and routing models, not electrical power-flow simulations.</p>

@@ -1,9 +1,20 @@
 Installation
 ============
 
+The intervention tutorials require TIGER 0.9.0 or later. Choose either
+the package installation below or a source checkout in a fresh environment.
+For a checkout, run ``python -m pip install -e .`` from its root. Verify it with
+``python examples/02_choose.py``. To run the core tests, install
+``python -m pip install -e ".[test]"`` and run
+``python -m pytest tests --ignore=tests/test_visualizations.py``.
+Use ``python -m pip install -e ".[test,visualization]"`` for the plotting
+tests and install FFmpeg for MP4 export outside Windows.
+
+To install the version described in this guide, use the following commands.
+
 .. raw:: html
 
-   <p>Install TIGER in a Python environment, then start with a small graph before running a larger empirical study. The default installation is CPU-only.</p><pre><code>python -m pip install graph-tiger==0.8.0</code></pre><p>Optional ForceAtlas2 layouts and edge bundling use the visualization extra.</p><pre><code>python -m pip install "graph-tiger[visualization]==0.8.0"</code></pre>
+   <p>Install TIGER in a Python environment, then start with a small graph before running a larger empirical study. The default installation is CPU-only.</p><pre><code>python -m pip install graph-tiger==0.9.0</code></pre><p>Optional ForceAtlas2 layouts and edge bundling use the visualization extra.</p><pre><code>python -m pip install "graph-tiger[visualization]==0.9.0"</code></pre>
 
 .. _installation-section-1:
 
@@ -35,7 +46,7 @@ Environment and optional dependencies
 
 .. raw:: html
 
-   <p>The package supports Python 3.8 and later. Current GPU extras require Python 3.10 or later for CuPy; nx-cugraph currently requires Python 3.11 or later. These documented results were run on Python 3.14 with dependency versions recorded by each benchmark. Use an isolated environment and start with a small graph. Basic plotting does not need ForceAtlas2 or edge bundling.</p><p>The visualization extra can require a compiler for optional dependencies. If it fails, use NetworkX spring or spectral layouts. Native MP4 export is unavailable on Windows; static figures remain available.</p>
+   <p>The package supports Python 3.8 and later. CuPy 14 requires Python 3.10 or later. For nx-cugraph 26.12, use Python 3.12–3.14 on Linux or WSL2. These documented results were run on Python 3.14 with dependency versions recorded by each benchmark. Use an isolated environment and start with a small graph. Basic plotting does not need ForceAtlas2 or edge bundling.</p><p>The visualization extra can require a compiler for optional dependencies. If it fails, use NetworkX spring or spectral layouts. Native MP4 export is unavailable on Windows. Static figures remain available.</p>
 
 GPU installation
 ----------------
@@ -54,10 +65,10 @@ package index is required for nx-cugraph:
 
 .. code-block:: console
 
-   python -m pip install "graph-tiger[gpu-cu12]==0.8.0" \
+   python -m pip install "graph-tiger[gpu-cu12]==0.9.0" \
        --extra-index-url https://pypi.nvidia.com
    # Or, for CUDA 13:
-   python -m pip install "graph-tiger[gpu-cu13]==0.8.0" \
+   python -m pip install "graph-tiger[gpu-cu13]==0.9.0" \
        --extra-index-url https://pypi.nvidia.com
 
 Run ``tiger-gpu-status`` again after installation. TIGER checks a real CuPy

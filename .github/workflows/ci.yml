@@ -10,7 +10,8 @@ on:
 
 jobs:
   core:
-    runs-on: ubuntu-latest
+    # setup-python has no Python 3.8 or 3.9 builds for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -54,12 +55,22 @@ jobs:
         run: |
           python -m build
           python -m twine check dist/*
+          python benchmarks/regression/check_release.py
 
-      - name: Check installed package
+      - name: Check both installed distributions
         run: |
-          python -m pip install dist/*.whl
-          cd /tmp
-          python -c "import graph_tiger"
+          cd "$RUNNER_TEMP"
+          for package in "$GITHUB_WORKSPACE"/dist/*.whl "$GITHUB_WORKSPACE"/dist/*.tar.gz
+          do
+            python -m pip install --force-reinstall "$package"
+            python -m pip check
+            python "$GITHUB_WORKSPACE/benchmarks/regression/check_release.py" --installed
+            for example in "$GITHUB_WORKSPACE"/examples/*.py
+            do
+              python "$example"
+            done
+            python "$GITHUB_WORKSPACE/benchmarks/regression/test_independent_usage.py"
+          done
 
   visualization:
     runs-on: ubuntu-latest

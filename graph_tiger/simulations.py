@@ -46,10 +46,10 @@ class Simulation:
 
         self.prm.update(kwargs)
 
-        if self.prm['runs'] <= 0:
-            raise ValueError('runs must be positive')
-        if self.prm['steps'] < 0:
-            raise ValueError('steps must be nonnegative')
+        if isinstance(runs, bool) or not isinstance(runs, (int, np.integer)) or runs <= 0:
+            raise ValueError('runs must be a positive integer')
+        if isinstance(steps, bool) or not isinstance(steps, (int, np.integer)) or steps < 0:
+            raise ValueError('steps must be a nonnegative integer')
 
         self.sim_info = defaultdict()
         self.sparse_graph = get_sparse_graph(self.graph)
@@ -133,7 +133,7 @@ class Simulation:
         normalize = self.child_class() == 'Diffusion' or self.prm.get('robust_measure') == 'largest_connected_component'
         results_plot = [r / len(self.graph_og) for r in results] if normalize and len(self.graph_og) > 0 else results
 
-        plt.figure(figsize=(6.4, 4.8))
+        fig = plt.figure(figsize=(6.4, 4.8))
 
         if self.child_class() == 'Diffusion':
             plt.plot(results_plot, label="Effective strength: {}".format(self.get_effective_strength()))
@@ -156,9 +156,7 @@ class Simulation:
         plt.xlabel('Steps')
         plt.title(self.child_class())
         plt.savefig(os.path.join(self.save_dir, self.get_plot_title(self.prm['steps']) + '_results.pdf'))
-        # plt.show()
-
-        plt.clf()
+        plt.close(fig)
 
     def get_plot_title(self, step):
         """
@@ -293,14 +291,12 @@ class Simulation:
         plt.axis('image')
         title = self.get_plot_title(step)
         plt.savefig(os.path.join(self.save_dir, title + '.pdf'))
-        # plt.show()
-        plt.clf()
-        # plt.close(fig)
+        plt.close(fig)
 
 
     def create_simulation_gif(self):
         """
-        Draws and saves the network simulation to an MP4 file
+        Save MP4 on supported platforms and optional PDF frames on all platforms.
         """
         fig = plt.figure(figsize=(20, 20))
         nodes = self.draw_graph(step=0)
@@ -341,10 +337,14 @@ class Simulation:
             title = self.get_plot_title(self.prm['steps'])
             gif_path = os.path.join(self.save_dir, title + '.mp4')
             anim.save(gif_path, writer=writer)
+        elif self.prm['gif_snaps']:
+            for step in range(frames) if isinstance(frames, int) else frames:
+                update(step)
+            print('Saved PDF snapshots. MP4 export is unavailable on Windows.')
         else:
-            print('Warning: Animated video functionality not supported on Windows; snapshot images are available.')
+            print('MP4 export is unavailable on Windows. Set gif_snaps=True to save PDF snapshots.')
 
-        plt.clf()
+        plt.close(fig)
 
     def run_simulation(self):
         """

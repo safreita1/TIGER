@@ -1,0 +1,5 @@
+# Python 3.12 CPU references for the scientific workflow only.
+networkx==3.6.1
+numpy==2.5.3
+scipy==1.18.1
+pytest==9.1.1

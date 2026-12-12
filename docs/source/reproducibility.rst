@@ -35,6 +35,30 @@ What is recorded?
 
    <p>Each figure links its observations and parameters. The <a href="guide-results/manifest.json">manifest</a> adds SciPy and other dependency versions, dataset SHA-256 hashes, preprocessing, and experiment-script hashes. Cross-version random streams and spectral calculations can differ. Rebuilt figures use saved observations where available; prose summaries are calculated from those observations during the documentation build.</p>
 
+.. _netmelt-paper-reproduction:
+
+NetMelt and NetGel paper verification
+-------------------------------------
+
+The separate MIOBI archive contains nine Oregon matrices with the Table 2
+node and link counts. On each graph we tested five deletion budgets with
+100 repetitions per budget. Across 45 correlations, the mean absolute
+difference from the published correlations was 0.00075 for directed
+adjacency entries and 0.01558 for undirected links. Deleting 1,000
+entries on Oregon-A gave 0.9271. Deleting 1,000 whole links gave 0.5245.
+The published value was 0.924. The deletion unit matters most when a large
+fraction of links can disappear. Matching counts alone cannot establish
+identical edge lists or random draws.
+
+:download:`Download both comparisons <_extra/netgel-results/miobi-oregon-correlations.csv>`.
+Run ``python -m benchmarks.regression.oregon_correlations "MIOBI Codes.zip" correlations.csv``
+to repeat them. This tests a perturbation estimate on random deletions.
+It cannot establish that a selected set maximizes a service loss.
+
+.. raw:: html
+
+   <p>The <a href="https://github.com/safreita1/TIGER/blob/master/experiments/robustness/netgel_paper_reproduction.py">Table 3 reproduction runner</a> independently recomputes the paper's Pearson correlation between actual post-deletion leading eigenvalues and their first-order estimates. It models each undirected Oregon link as two directed adjacency entries, matching the paper's doubled edge counts. Every run records the deletion budget, repetition count, seed, graph size, representation, observed correlation, published value, and whether the input exactly matches Table 2.</p><p>The paper reports correlations from 0.924 to 1.000, but does not report the random seed or number of repetitions. On the separately published SNAP Oregon-1 2001-03-31 graph (10,670 nodes, 22,002 undirected edges), 100 repetitions produced 0.999997, 0.999713, 0.999850, 0.999279, and 0.998024 for k = 10, 50, 100, 500, and 1,000. These results verify the perturbation behavior on a comparable Oregon AS graph; they are not presented as an exact recreation of Table 3. <a href="netgel-results/oregon1-method-reproduction.csv">Download the observations</a> · <a href="netgel-results/oregon1-method-reproduction.metadata.json">Versions, seed, and input hash</a>.</p><p>The distinction is necessary because the paper's cited University of Michigan URL is offline, and its archived nine consecutive weekly Oregon files do not match the paper's Table 2 node/edge fingerprints. By default, the runner refuses that mismatch. An exact Table 3 rerun requires files named Oregon-A through Oregon-I with the published fingerprints; <code>--allow-other-data</code> opts into a labeled method reproduction instead. This also prevents a plausible but different dataset from being reported as confirmation of the paper's precise numbers.</p>
+
 .. _reproducibility-section-3:
 
 .. raw:: html

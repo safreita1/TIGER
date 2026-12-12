@@ -26,7 +26,7 @@ _GPU_CAPABLE_MEASURES = {
 
 def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
                 min_gpu_nodes=None, timeout=None, seed=None,
-                distance_block_size=1024):
+                distance_block_size=1024, raw=False):
     """
     Evaluates graph robustness according to a specified measure
 
@@ -39,6 +39,7 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     :param timeout: optional number of seconds to wait for the measure.
     :param seed: random seed for approximate betweenness measures
     :param distance_block_size: GPU source block size for shortest-path measures
+    :param raw: preserve full precision and propagate timeout and graph errors
     :return: a float representing the robustness of the graph, or None if it times out or a NetworkX error occurs
     """
 
@@ -63,28 +64,62 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
         if timeout is None:
             return measures[measure](
                 graph, k=k, backend=backend, min_gpu_nodes=min_gpu_nodes,
-                seed=seed, distance_block_size=distance_block_size
+                seed=seed, distance_block_size=distance_block_size, raw=raw
             )
 
         executor = ThreadPoolExecutor(max_workers=1)
         result = executor.submit(
             measures[measure], graph, k=k, backend=backend,
             min_gpu_nodes=min_gpu_nodes, seed=seed,
-            distance_block_size=distance_block_size
+            distance_block_size=distance_block_size, raw=raw
         )
         return result.result(timeout=timeout)
 
     except FutureTimeoutError:
+        if raw:
+            raise
         print('timed out', measure)
         return None
 
     except nx.NetworkXException as e:
+        if raw:
+            raise
         print('error', e, measure)
         return None
 
     finally:
         if executor is not None:
             executor.shutdown(wait=False)
+
+
+def _value(value, options):
+    """Preserve legacy two-decimal displays outside raw evaluation."""
+
+    return value if options.get('raw') else round(value, 2)
+
+
+def _retained(k, size):
+    """Dense solvers return all modes even when a smaller rank was requested."""
+
+    if k == np.inf:
+        return size
+    if not isinstance(k, (int, np.integer)) or k < 1:
+        raise ValueError('spectral rank must be a positive integer or infinity')
+    return min(int(k), size)
+
+
+def _betweenness_samples(graph, k, vertex=False):
+    """Avoid truncated counts and undefined one-pivot vertex rescaling."""
+
+    if k == np.inf:
+        return None
+    if isinstance(k, bool) or not isinstance(k, (int, np.integer)) or k < 1:
+        raise ValueError('betweenness requires a positive integer sample count or infinity')
+    if k >= len(graph):
+        return None
+    if vertex and k == 1:
+        raise ValueError('sample at least two sources for vertex betweenness')
+    return int(k)
 
 
 def get_measures():
@@ -165,7 +200,7 @@ def avg_distance(graph, **kwargs):
     pairs = len(graph) * (len(graph) - 1)
     if statistics['reachable_pairs'] != pairs:
         raise nx.NetworkXError('Graph is not connected.')
-    return round(statistics['distance_sum'] / max(1, pairs), 2)
+    return _value(statistics['distance_sum'] / max(1, pairs), kwargs)
 
 
 def avg_inverse_distance(graph, **kwargs):
@@ -191,7 +226,7 @@ def avg_inverse_distance(graph, **kwargs):
         operation='average_inverse_distance'
     )
     pairs = len(graph) * (len(graph) - 1)
-    return round(statistics['inverse_distance_sum'] / pairs, 2)
+    return _value(statistics['inverse_distance_sum'] / pairs, kwargs)
 
 
 def diameter(graph, **kwargs):
@@ -231,10 +266,10 @@ def avg_vertex_betweenness(graph, k=np.inf, **kwargs):
     :return: a float
     """
 
+    samples = _betweenness_samples(graph, k, vertex=True)
     if len(graph) == 0:
         return 0
 
-    samples = None if np.isinf(k) or k >= len(graph) else int(k)
     dispatch = networkx_backend_kwargs(
         graph, kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
         operation='average_vertex_betweenness'
@@ -245,7 +280,7 @@ def avg_vertex_betweenness(graph, k=np.inf, **kwargs):
     )
     avg_betw = sum(list(node_centralities.values())) / len(node_centralities)
 
-    return round(avg_betw, 2)
+    return _value(avg_betw, kwargs)
 
 
 def avg_edge_betweenness(graph, k=np.inf, **kwargs):
@@ -260,7 +295,7 @@ def avg_edge_betweenness(graph, k=np.inf, **kwargs):
     :return: a float
     """
 
-    samples = None if np.isinf(k) or k >= len(graph) else int(k)
+    samples = _betweenness_samples(graph, k)
     dispatch = networkx_backend_kwargs(
         graph, kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
         operation='average_edge_betweenness'
@@ -278,7 +313,7 @@ def avg_edge_betweenness(graph, k=np.inf, **kwargs):
     if len(edge_centralities) > 0:
         avg_betweenness = sum(list(edge_centralities.values())) / len(edge_centralities)
 
-        return round(avg_betweenness, 2)
+        return _value(avg_betweenness, kwargs)
     else:
         return 0
 
@@ -299,7 +334,7 @@ def average_clustering_coefficient(graph, **kwargs):
         graph, kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
         operation='average_clustering_coefficient'
     )
-    return round(nx.average_clustering(graph, **dispatch), 2)
+    return _value(nx.average_clustering(graph, **dispatch), kwargs)
 
 
 def largest_connected_component(graph, **kwargs):
@@ -322,7 +357,7 @@ Adjacency Matrix Spectral Measures
 
 
 def spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs):
-    """
+    r"""
     The largest eigenvalue :math:`\lambda_1` of an adjacency matrix **A** is called the spectral radius.
     The larger the spectral radius, the more robust the graph. This can be viewed from its close relationship to the
     "path" or "loop" capacity in a network :cite:`chen2015node,tong2010vulnerability`.
@@ -343,11 +378,11 @@ def spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kw
     idx = lam.argsort()[::-1]  # sort descending algebraic
     lam = lam[idx]
 
-    return round(lam[0], 2)
+    return _value(lam[0], kwargs)
 
 
 def spectral_gap(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs):
-    """
+    r"""
     The difference between the largest and second largest eigenvalues of the adjacency matrix
     (:math:`\lambda_1 - \lambda_2`) is called the spectral gap :math:`\lambda_d`.
     The larger the spectral gap, the more robust the graph.
@@ -370,7 +405,7 @@ def spectral_gap(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwarg
     idx = lam.argsort()[::-1]  # sort descending algebraic
     lam = lam[idx]
 
-    return round(lam[0] - lam[1], 2)
+    return _value(lam[0] - lam[1], kwargs)
 
 
 def natural_connectivity(
@@ -393,7 +428,9 @@ def natural_connectivity(
         operation='natural_connectivity'
     )
 
-    return round(logsumexp(lam.real) - math.log(len(graph)), 2)
+    if len(lam) > _retained(k, len(lam)):
+        lam = np.sort(lam)[-int(k):]
+    return _value(logsumexp(lam.real) - math.log(len(graph)), kwargs)
 
 
 def odd_subgraph_centrality(i, lam, u):
@@ -424,6 +461,11 @@ def spectral_scaling(
     :param use_gpu: defaults to False; set to True to use GPU (if available)
     :return: a float
     """
+    # Odd closed walks vanish on bipartite graphs. Round-off in the
+    # eigenvector expansion can otherwise produce a spurious finite log.
+    if not graph or not nx.is_connected(graph) or nx.is_bipartite(graph):
+        return None
+
     lam, u = get_adjacency_spectrum(
         graph, k=k, which='LM', eigvals_only=False, backend=backend,
         min_gpu_nodes=min_gpu_nodes, use_gpu=use_gpu,
@@ -431,6 +473,7 @@ def spectral_scaling(
     )
 
     idx = np.abs(lam).argsort()[::-1]  # sort descending magnitude
+    idx = idx[:_retained(k, len(idx))]
     lam = lam[idx]
     u = u[:, idx]
 
@@ -438,7 +481,10 @@ def spectral_scaling(
 
     sc = 0
     for i in range(len(graph)):
-        sc += np.power(np.log10(u[:, 0][i]) - (np.log10(np.power(np.sinh(lam[0]), -0.5)) + 0.5 * np.log10(odd_subgraph_centrality(i, lam, u))), 2)
+        odd = odd_subgraph_centrality(i, lam, u)
+        if u[i, 0] <= 0 or odd <= 0:
+            return None
+        sc += np.power(np.log10(u[i, 0]) - 0.5 * (np.log10(odd) - np.log10(np.sinh(lam[0]))), 2)
 
     sc = np.sqrt(sc / len(graph))
     if np.isnan(sc) or np.isinf(sc): sc = None
@@ -478,7 +524,7 @@ def algebraic_connectivity(graph, **kwargs):
     :param graph: undirected NetworkX graph
     :return: a float
     """
-    if len(graph) < 2:
+    if len(graph) < 2 or not nx.is_connected(graph):
         return 0
 
     lam = get_laplacian_spectrum(
@@ -488,7 +534,7 @@ def algebraic_connectivity(graph, **kwargs):
         operation='algebraic_connectivity'
     )
 
-    return round(lam[1], 2)
+    return _value(lam[1], kwargs)
 
 
 def num_spanning_trees(graph, k=np.inf, **kwargs):
@@ -514,9 +560,9 @@ def num_spanning_trees(graph, k=np.inf, **kwargs):
         use_gpu=kwargs.get('use_gpu'),
         operation='number_spanning_trees'
     )
-    num_trees = np.prod(lam[1:]) / len(graph)
+    num_trees = np.prod(lam[1:_retained(k, len(lam))]) / len(graph)
 
-    return round(float(num_trees), 2)
+    return _value(float(num_trees), kwargs)
 
 
 def effective_resistance(graph, k=np.inf, **kwargs):
@@ -540,9 +586,9 @@ def effective_resistance(graph, k=np.inf, **kwargs):
         use_gpu=kwargs.get('use_gpu'),
         operation='effective_resistance'
     )
-    resistance = len(graph) * np.sum(1.0 / lam[1:])
+    resistance = len(graph) * np.sum(1.0 / lam[1:_retained(k, len(lam))])
 
-    return round(float(resistance), 2)
+    return _value(float(resistance), kwargs)
 
 
 measures = {

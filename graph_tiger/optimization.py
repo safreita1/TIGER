@@ -1,0 +1,545 @@
+"""Bounded searches over graph interventions scored by the public evaluator."""
+
+from itertools import combinations, islice
+import math
+from numbers import Integral
+from random import Random
+
+import networkx as nx
+import numpy as np
+
+from graph_tiger.evaluation import evaluate, _apply, _fingerprint, _Infeasible, _metric_name, _snapshot, _validate_graph
+from graph_tiger.edge_manipulation import _verified_swaps, _trial_swap, _fiedler, _swap_filter
+from graph_tiger.utils import get_laplacian
+from graph_tiger.indices import resistance_estimates, _low_rank_scores
+
+
+def _pool(graph, action, mode, candidates):
+    """Generate actions in graph order without comparing unlike node labels."""
+
+    if action == 'portfolio':
+        if candidates is None:
+            raise ValueError('supply a finite portfolio of candidate actions')
+        for move in candidates:
+            if not isinstance(move, dict) or not isinstance(move.get('cost', 1), Integral) or move.get('cost', 1) < 1:
+                raise ValueError('each portfolio action requires a positive integer cost')
+            yield dict(move, cost=move.get('cost', 1))
+        return
+
+    if action in ['remove_node', 'protect_node']:
+        key = 'removed_nodes' if action == 'remove_node' else 'protected_nodes'
+        for node in graph if candidates is None else candidates:
+            if node not in graph:
+                raise ValueError('unknown candidate node')
+            yield {key: [node]}
+        return
+
+    edges = list(graph.edges)
+    if action in ['add_edge', 'remove_edge', 'protect_edge']:
+        key = {'add_edge': 'added', 'remove_edge': 'removed', 'protect_edge': 'protected_edges'}[action]
+        if candidates is None:
+            candidates = ((u, v) for u, v in combinations(graph, 2)
+                          if not graph.has_edge(u, v)) if action == 'add_edge' else edges
+        for u, v in candidates:
+            if u == v or u not in graph or v not in graph:
+                raise ValueError('invalid candidate endpoints')
+            if graph.has_edge(u, v) == (action == 'add_edge'):
+                raise ValueError('candidate edge has the wrong availability')
+            yield {key: [(u, v)]}
+        return
+
+    if candidates is not None:
+        for candidate in candidates:
+            old, new = candidate['removed'], candidate['added']
+            size = 2 if mode == 'degree_preserving' else 1
+            if len(old) != size or len(new) != size:
+                raise ValueError('incorrect number of replacement edges')
+            if mode == 'fixed_endpoint' and len(set(old[0]) & set(new[0])) != 1:
+                raise ValueError('a fixed endpoint is required')
+            if mode == 'degree_preserving':
+                before = {v for edge in old for v in edge}
+                after = {v for edge in new for v in edge}
+                if before != after or len(before) != 4:
+                    raise ValueError('a swap requires four distinct endpoints')
+            move = {'removed': list(old), 'added': list(new)}
+            if 'attributes' in candidate:
+                move['attributes'] = candidate['attributes']
+            yield move
+    elif mode == 'degree_preserving':
+        for (u, v), (x, y) in combinations(edges, 2):
+            if len({u, v, x, y}) < 4:
+                continue
+            for a, b in [(x, y), (y, x)]:
+                if not graph.has_edge(u, a) and not graph.has_edge(v, b):
+                    yield {'removed': [(u, v), (x, y)], 'added': [(u, a), (v, b)]}
+    elif mode == 'fixed_endpoint':
+        for u, v in edges:
+            for anchor, other in [(u, v), (v, u)]:
+                for w in graph:
+                    if w != anchor and not graph.has_edge(anchor, w):
+                        yield {'removed': [(anchor, other)], 'added': [(anchor, w)]}
+    else:
+        for u, v in combinations(graph, 2):
+            if not graph.has_edge(u, v):
+                for edge in edges:
+                    yield {'removed': [edge], 'added': [(u, v)]}
+
+
+def _combine(actions):
+    """Merge simultaneous actions, rejecting duplicate removals and additions."""
+
+    group = {}
+    for action in actions:
+        for key, values in action.items():
+            if key != 'cost':
+                group.setdefault(key, []).extend(values)
+    for key, values in group.items():
+        if key in ['attributes', 'capacity']:
+            continue
+        unique = set(values) if key.endswith('nodes') or key in ['monitors', 'relays'] else {frozenset(e) for e in values}
+        if len(unique) != len(values):
+            return None
+    if 'attributes' in group:
+        group['attributes'] = [data for move in actions for data in
+                               move.get('attributes', [{} for _ in move.get('added', [])])]
+    return group
+
+
+def _sets(pool, budget, cost, score, sign, exact, width, limit):
+    """Enumerate unordered sets by original index, optionally pruning each layer."""
+
+    frontier = [((), 0)]
+    visited = 0
+    while frontier:
+        pending = []
+        for indices, spent in frontier:
+            for i in range(indices[-1] + 1 if indices else 0, len(pool)):
+                visited += 1
+                if visited > limit:
+                    raise ValueError('set search exceeds max_evaluations, restrict candidates or budget')
+                total = spent + pool[i].get('cost', cost)
+                if total > budget:
+                    continue
+                subset = indices + (i,)
+                group = _combine([pool[j] for j in subset])
+                if group is None:
+                    continue
+                value = score([group]) if width or not exact or total == budget else None
+                if value is not None and (not exact or total == budget):
+                    yield group, total, value
+                if total < budget and i + 1 < len(pool):
+                    pending.append(((subset, total), value))
+        if width:
+            pending.sort(key=lambda entry: math.inf if entry[1] is None else -sign * entry[1])
+            pending = pending[:width]
+        frontier = [item for item, value in pending]
+
+
+def _rank(scores, sign):
+    """Retain proposal order for numerical ties without rounding reported gains."""
+
+    ordered = sorted(range(len(scores)), key=lambda i: -sign * scores[i][1])
+    start = 0
+    while start < len(ordered):
+        stop = start + 1
+        top = scores[ordered[start]][1]
+        while stop < len(ordered) and abs(scores[ordered[stop]][1] - top) <= 1e-12:
+            stop += 1
+        for i in sorted(ordered[start:stop]):
+            yield scores[i]
+        start = stop
+
+
+def _miobi(graph, pool, direction, keep):
+    """Rank single-edge eigenvalue shifts and verify finalists on the full graph.
+
+    This variant refreshes the spectrum every step and uses log-sum-exp over
+    all modes. The historical retained-mode study lives in experiments.
+    """
+
+    from scipy.special import logsumexp
+
+    values, vectors = np.linalg.eigh(nx.to_numpy_array(graph, weight=None))
+    order = {node: i for i, node in enumerate(graph)}
+    estimates = []
+    for move in pool:
+        sign = 1 if 'added' in move else -1
+        u, v = (move.get('added') or move['removed'])[0]
+        shifts = 2 * sign * vectors[order[u]] * vectors[order[v]]
+        estimates.append((move, logsumexp(values + shifts) - np.log(len(graph))))
+    sign = 1 if direction == 'maximize' else -1
+    return [move for move, _ in islice(_rank(estimates, sign), keep)]
+
+
+def _screen(graph, pool, objective, direction, keep):
+    """Shortlist signed edits by first-order shifts of a simple eigenvalue."""
+
+    laplacian = objective == 'algebraic_connectivity'
+    matrix = nx.to_numpy_array(graph, weight=None)
+    if laplacian:
+        matrix = np.diag(matrix.sum(axis=1)) - matrix
+    values, vectors = np.linalg.eigh(matrix)
+    if objective == 'natural_connectivity':
+        weights = np.exp(values - values[-1])
+        kernel = (vectors * (weights / weights.sum())) @ vectors.T
+    else:
+        if laplacian:
+            values, vectors = values[::-1], vectors[:, ::-1]
+        rank = 2 if objective in ['algebraic_connectivity', 'spectral_gap'] else 1
+        if len(values) < rank or any(abs(values[i] - values[i - 1]) < 1e-10
+                                     for i in range(len(values) - 1, max(0, len(values) - rank - 1), -1)):
+            return pool
+        q = vectors[:, -rank]
+        kernel = np.outer(q, q)
+        if objective == 'spectral_gap':
+            kernel = np.outer(vectors[:, -1], vectors[:, -1]) - kernel
+
+    order = {node: i for i, node in enumerate(graph)}
+
+    def edge_score(edge):
+        i, j = map(order.get, edge)
+        if laplacian:
+            return kernel[i, i] + kernel[j, j] - 2 * kernel[i, j]
+        return 2 * kernel[i, j]
+
+    def estimate(action):
+        gain = sum(map(edge_score, action.get('added', []))) - sum(map(edge_score, action.get('removed', [])))
+        return -gain if direction == 'maximize' else gain
+
+    scores = [(action, estimate(action)) for action in pool]
+    return [action for action, _ in islice(_rank(scores, -1), keep)]
+
+
+def optimize(graph, action, budget, objective, direction, method='greedy', mode=None,
+             candidates=None, spend='up_to', budget_unit='replacements', solver=None,
+             connectivity='allow', disconnected='by_measure', measure_options=None,
+             scenarios=None, aggregate=None, at=None, seed=None, backend='cpu',
+             max_evaluations=100000, numerics=None, trials=1, beam_width=10,
+             reducers=None, weight=None, weight_kind='distance', floors=None):
+    """Select a replayable plan on a bounded, simple, undirected graph.
+
+    :param graph: graph to preserve throughout the search
+    :param action: remove_node, remove_edge, add_edge, rewire_edge, protect_node, protect_edge or portfolio
+    :param budget: nonnegative integer cost limit
+    :param objective: registered scalar or graph callback
+    :param direction: maximize or minimize
+    :param method: ranked, greedy, joint, edgerewire or miobi
+    :param mode: replacement, fixed_endpoint or degree_preserving for rewire_edge
+    :param candidates: fixed pool of nodes, edges or rewiring dictionaries
+    :param spend: up_to for improvement or exact for a required spend
+    :param budget_unit: replacements or swaps for degree-preserving moves
+    :param solver: enumerate or beam for joint search
+    :param beam_width: maximum partial sets retained at each beam depth
+    :param reducers: named trajectory reducers passed to evaluate
+    :param weight: positive edge attribute, use portfolio attributes for weighted additions
+    :param weight_kind: distance, strength or conductance
+    :param floors: per-case minimum scores for selected plans
+    :param connectivity: allow, preserve or require
+    :param disconnected: by_measure, raise or largest_component
+    :param measure_options: keyword arguments per measure
+    :param scenarios: fixed cases or timelines sharing one advance decision
+    :param aggregate: mean, min or max across cases
+    :param at: name of the decision slot
+    :param seed: shared seed for evaluating every plan and the baseline
+    :param backend: cpu, auto or gpu
+    :param max_evaluations: cap on search evaluations and on candidate pool size
+    :param numerics: optional first-order screen or low_rank update with direct verification
+    :param trials: matched trials per scenario
+    :return: actions, costs, scores, stopping reason and search metadata
+    """
+
+    _validate_graph(graph, weight)
+    if action not in ['remove_node', 'remove_edge', 'add_edge', 'rewire_edge',
+                      'protect_node', 'protect_edge', 'portfolio']:
+        raise ValueError('unknown action')
+    if mode not in (['replacement', 'fixed_endpoint', 'degree_preserving']
+                    if action == 'rewire_edge' else [None]):
+        raise ValueError('provide a valid mode only for rewire_edge')
+    if direction not in ['maximize', 'minimize'] or spend not in ['up_to', 'exact']:
+        raise ValueError('invalid direction or spend')
+    if method not in ['ranked', 'greedy', 'joint', 'edgerewire', 'miobi'] or solver not in (
+            [None, 'enumerate', 'beam'] if method == 'joint' else [None]):
+        raise ValueError('unsupported method or solver')
+    if budget_unit != 'replacements' and not (budget_unit == 'swaps' and mode == 'degree_preserving'):
+        raise ValueError('swaps require degree_preserving mode')
+    if not isinstance(budget, Integral) or budget < 0:
+        raise ValueError('budget must be a nonnegative integer')
+    if not isinstance(max_evaluations, Integral) or max_evaluations < 1:
+        raise ValueError('max_evaluations must be a positive integer')
+    cost = 2 if mode == 'degree_preserving' and budget_unit != 'swaps' else 1
+    if spend == 'exact' and budget % cost:
+        raise ValueError('exact budget cannot be spent on complete swaps')
+
+    if solver == 'beam' and (not isinstance(beam_width, Integral) or beam_width < 1):
+        raise ValueError('beam_width must be a positive integer')
+    if action == 'portfolio' and candidates is None:
+        raise ValueError('supply candidates for portfolio search')
+    if weight is not None and (numerics or method in ['miobi', 'edgerewire']):
+        raise ValueError('weighted plans require direct search')
+    if floors and (not all(math.isfinite(v) for v in floors.values()) or method != 'joint'):
+        raise ValueError('finite scenario floors require joint search')
+    numerics = _snapshot(numerics or {})
+    screen = numerics.get('screen')
+    low_rank = numerics.get('update') == 'low_rank'
+    if low_rank and (method != 'greedy' or scenarios is not None or measure_options
+                     or backend != 'cpu' or disconnected != 'by_measure'
+                     or action not in ['add_edge', 'remove_edge', 'rewire_edge']
+                     or objective not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']):
+        raise ValueError('low_rank requires direct CPU tree or resistance edge search')
+    if method == 'miobi':
+        if (objective != 'natural_connectivity' or action not in ['add_edge', 'remove_edge']
+                or scenarios is not None or screen is not None or measure_options or len(graph) > 2000):
+            raise ValueError('miobi requires natural connectivity edge edits on at most 2000 nodes')
+        screen = {'method': 'miobi', 'keep': 5}
+    if (set(numerics) - {'screen', 'verify', 'update'} or numerics.get('verify', 'direct') != 'direct'
+            or numerics.get('update', 'auto') not in ['auto', 'rebuild', 'low_rank']):
+        raise ValueError('unsupported update or verification option')
+    if screen is not None and screen.get('method') == 'probes':
+        if (method != 'greedy' or scenarios is not None or action != 'add_edge'
+                or objective not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']
+                or set(screen) - {'method', 'keep', 'probes'} or not isinstance(screen.get('keep'), Integral)
+                or screen['keep'] < 1 or measure_options or backend != 'cpu'):
+            raise ValueError('probe screening requires a direct CPU resistance or tree addition search')
+    elif screen is not None and method != 'miobi':
+        if (set(screen) != {'method', 'keep'} or screen.get('method') != 'first_order'
+                or not isinstance(screen.get('keep'), Integral) or screen['keep'] < 1
+                or method != 'greedy' or scenarios is not None or action not in ['add_edge', 'remove_edge', 'rewire_edge']
+                or objective not in ['algebraic_connectivity', 'spectral_radius', 'spectral_gap', 'natural_connectivity']):
+            raise ValueError('unsupported first-order screen')
+        if len(graph) > 2000:
+            raise ValueError('dense screening is limited to 2000 nodes')
+
+    if candidates is not None:
+        candidates = _snapshot(list(islice(candidates, max_evaluations + 1)))
+    if scenarios is not None and not isinstance(scenarios, dict):
+        scenarios = list(scenarios)
+    scenarios = _snapshot(scenarios)
+    measure_options = _snapshot(measure_options)
+    floors = _snapshot(floors)
+    if not isinstance(objective, str) and not callable(objective):
+        raise ValueError('objective must be a metric name or graph callback')
+    name = _metric_name(objective)
+    if seed is None:
+        seed = Random().randrange(2**31)
+    options = dict(metrics=[objective] + [key for key in (floors or {}) if key != name],
+                   scenarios=scenarios, aggregate=aggregate, at=at, reducers=reducers,
+                   weight=weight, weight_kind=weight_kind,
+                   connectivity=connectivity, disconnected=disconnected,
+                   measure_options=measure_options, seed=seed, backend=backend, trials=trials)
+    sign = 1 if direction == 'maximize' else -1
+    size = budget // cost
+    metadata = dict(method=method, objective=name, direction=direction, at=at, seed=seed,
+                    restricted=candidates is not None, evaluations=0, candidates=0,
+                    optimal=False, skipped=0, updates=0, fallbacks=0, numerics=numerics, budget_unit=budget_unit,
+                    reference=_fingerprint(graph, weight), trials=trials, aggregate=aggregate,
+                    solver=(solver or 'enumerate') if method == 'joint' else None,
+                    beam_width=beam_width if solver == 'beam' else None, floors=floors or {},
+                    weight=weight, weight_kind=weight_kind,
+                    measure_options=measure_options or {}, backend=backend,
+                    connectivity=connectivity, disconnected=disconnected)
+
+    def score(actions):
+        if actions:
+            if metadata['evaluations'] >= max_evaluations:
+                raise ValueError('search exceeds max_evaluations, restrict candidates or budget')
+            metadata['evaluations'] += 1
+        try:
+            report = evaluate(graph, {'actions': actions}, **options)
+        except _Infeasible:
+            return None
+        if floors:
+            feasible = all(case['scores'][key] is not None and case['scores'][key] >= floor
+                           for case in report['cases'] for key, floor in floors.items())
+            if not actions:
+                metadata['baseline_feasible'] = feasible
+            elif not feasible:
+                return None
+        value = report['scores'][name]
+        if value is None or not math.isfinite(value):
+            metadata['skipped'] += 1
+            return None
+        return value
+
+    def pool_for(current):
+        moves = _pool(current, action, mode, candidates)
+        pool = list(islice(moves, max_evaluations + 1))
+        if len(pool) > max_evaluations:
+            raise ValueError('candidate pool exceeds max_evaluations, restrict candidates')
+        metadata['candidates'] += len(pool)
+        return pool
+
+    if method == 'edgerewire':
+        if (mode != 'degree_preserving' or objective != 'algebraic_connectivity'
+                or direction != 'maximize' or scenarios is not None or candidates is not None
+                or measure_options or backend != 'cpu' or reducers or at is not None
+                or disconnected not in ['by_measure', 'raise'] or not graph or not nx.is_connected(graph)):
+            raise ValueError('edgerewire requires connected degree-preserving algebraic connectivity maximization')
+        if connectivity not in ['require', 'preserve', 'allow'] or not isinstance(trials, Integral) or trials < 1:
+            raise ValueError('invalid connectivity or trial count')
+    if method == 'edgerewire' and size and len(graph) >= 4:
+        # The verified initial eigenpair also supplies the first ranking.
+        matrix = get_laplacian(graph)
+        before, q = _fiedler(matrix)
+    else:
+        before = score([])
+    if before is None:
+        raise ValueError('baseline objective must be finite and defined')
+    best, selected, spent = before, [], 0
+    reason = 'budget'
+    if floors and not metadata['baseline_feasible']:
+        best = -sign * math.inf
+
+    if method == 'edgerewire':
+        current = graph.copy()
+        metadata['gains'] = []
+        metadata['connectivity'] = 'require'
+        options['connectivity'] = 'require'
+        index = {u: i for i, u in enumerate(current)}
+        for step in range(size):
+            proposals = _verified_swaps(current, q) if len(current) >= 4 else ()
+            check = None
+            rejected = 0
+            for move, estimate in proposals:
+                metadata['candidates'] += 1
+                # Pairing two leaves isolates them. The other possible
+                # reconnection only exchanges their labels and has zero gain.
+                leaves = sum(current.degree(v) == 1 for e in move['removed'] for v in e)
+                if leaves >= 2:
+                    continue
+                if rejected == 20 and len(current) > 100 and current.size() < 3 * len(current):
+                    check = _swap_filter(matrix, index, best)
+                rejected += 1
+                if check is not None and not check(move):
+                    continue
+                trial = _trial_swap(matrix, index, move, q, best)
+                if trial is None:
+                    continue
+                if metadata['evaluations'] >= max_evaluations:
+                    raise ValueError('search exceeds max_evaluations')
+                metadata['evaluations'] += 1
+                value, vector = _fiedler(trial, best)
+                if value > best + 1e-10:
+                    matrix, q = trial, vector
+                    _apply(current, [move], 'require', (set(), set()), set())
+                    metadata['gains'].append({'estimated': estimate, 'verified': value - best})
+                    selected.append(move)
+                    spent += cost
+                    best = value
+                    break
+            else:
+                reason = 'shortlist_exhausted'
+                break
+    elif method == 'joint' and (action == 'portfolio' or solver == 'beam'):
+        pool = pool_for(graph) if size else []
+        width = beam_width if solver == 'beam' else None
+        for group, total, value in _sets(pool, budget, cost, score, sign, spend == 'exact', width, max_evaluations):
+            if (spend == 'exact' and not selected) or sign * (value - best) > 1e-10:
+                selected, best, spent = [group], value, total
+        metadata['optimal'] = (width is None and not metadata['skipped'] and math.isfinite(best)
+                               and (spend != 'exact' or spent == budget))
+        if spent < budget:
+            reason = 'incomplete' if width or metadata['skipped'] else (
+                'infeasible' if spend == 'exact' else 'no_improvement')
+    elif method == 'joint':
+        pool = pool_for(graph) if size else []
+        sizes = [size] if spend == 'exact' else range(1, min(size, len(pool)) + 1)
+        required = 0
+        for k in sizes:
+            required += math.comb(len(pool), k)
+            if required > max_evaluations:
+                raise ValueError('joint search exceeds max_evaluations, restrict candidates or budget')
+        for k in sizes:
+            if k == 0:
+                continue
+            for moves in combinations(pool, k):
+                group = _combine(moves)
+                if group is None:
+                    continue
+                value = score([group])
+                if value is None:
+                    continue
+                if (spend == 'exact' and not selected) or sign * (value - best) > 1e-10:
+                    selected, best, spent = [group], value, cost * k
+        metadata['optimal'] = not metadata['skipped'] and (spend != 'exact' or spent == budget)
+        if spent < budget:
+            reason = 'incomplete' if metadata['skipped'] else (
+                'infeasible' if spend == 'exact' else 'no_improvement')
+    else:
+        current = graph.copy()
+        ranking = None
+        for step in range(size):
+            if method != 'ranked' or ranking is None:
+                pool = pool_for(current) if candidates is None else pool_for(graph)
+                if step and (candidates is not None or action.startswith('protect_')):
+                    pool = [move for move in pool if _combine(selected + [move]) is not None]
+                if action == 'portfolio':
+                    pool = [move for move in pool if move not in selected and move['cost'] <= budget - spent]
+                if method == 'miobi' and pool:
+                    pool = _miobi(current, pool, direction, screen['keep'])
+                elif screen and screen['method'] == 'probes' and pool:
+                    estimates = resistance_estimates(current, [move['added'][0] for move in pool],
+                                                     probes=screen.get('probes', 30), seed=seed)
+                    gains = -estimates['decrease'] if objective == 'effective_resistance' else estimates['log_tree_gain']
+                    pool = [move for move, gain in islice(_rank(list(zip(pool, gains)), sign), screen['keep'])]
+                elif screen is not None and pool:
+                    pool = _screen(current, pool, objective, direction, screen['keep'])
+
+                ranking = None
+                if low_rank and pool:
+                    updated = _low_rank_scores(current, pool, objective, best)
+                    if updated is not None:
+                        metadata['updates'] += len(updated)
+                        move, predicted = next(_rank(updated, sign))
+                        verified = score(selected + [move])
+                        if verified is not None and np.isclose(verified, predicted, atol=1e-9, rtol=1e-9):
+                            ranking = [(move, verified)]
+                    if ranking is None:
+                        metadata['fallbacks'] += 1
+                if ranking is None:
+                    ranking = []
+                    for move in pool:
+                        value = score(selected + [move])
+                        if value is not None:
+                            ranking.append((move, value))
+                    ranking = list(_rank(ranking, sign))
+
+            chosen = None
+            for index, (move, value) in enumerate(ranking):
+                if move.get('cost', cost) > budget - spent:
+                    continue
+                if method == 'ranked' and step:
+                    if _combine(selected + [move]) is None:
+                        continue
+                    value = score(selected + [move])
+                    if value is None:
+                        continue
+                if spend == 'exact' or sign * (value - best) > 1e-10:
+                    chosen = move
+                    best = value
+                    ranking = ranking[index + 1:]
+                    break
+            if chosen is None:
+                if spend == 'exact':
+                    reason = 'incomplete'
+                elif screen is not None:
+                    reason = 'shortlist_exhausted'
+                else:
+                    reason = 'no_improvement' if ranking else 'no_feasible_move'
+                break
+
+            selected.append(chosen)
+            spent += chosen.get('cost', cost)
+            if spent == budget:
+                break
+            if action != 'portfolio':
+                # Scenario constraints were already checked at the decision time.
+                _apply(current, [chosen], 'allow', (set(), set()), {}, weight)
+
+    if not math.isfinite(best):
+        best = None
+        metadata['optimal'] = False
+        reason = 'incomplete' if solver == 'beam' or metadata['skipped'] else 'infeasible'
+    for move in selected:
+        move['cost'] = spent if method == 'joint' else move.get('cost', cost)
+    return {'actions': selected, 'before': before, 'after': best, 'spent': spent,
+            'remaining': budget - spent, 'stop_reason': reason, 'metadata': metadata}

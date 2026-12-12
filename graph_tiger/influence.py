@@ -74,7 +74,8 @@ class Influence(Simulation):
             self.node_pos, self.edge_pos = self.get_graph_coordinates()
 
         self.save_dir = os.path.join(os.getcwd(), 'plots', self.get_plot_title(steps))
-        os.makedirs(self.save_dir, exist_ok=True)
+        if kwargs.get('_prepare_plots', True):
+            os.makedirs(self.save_dir, exist_ok=True)
         self.reset_simulation()
 
     def validate_parameters(self):
@@ -127,15 +128,31 @@ class Influence(Simulation):
             if self.prm['tie_break'] not in {'random', 'priority'}:
                 raise ValueError("tie_break must be 'random' or 'priority'")
             if self.prm['tie_break'] == 'priority':
-                if set(self.prm['priority'] or ()) != set(message_seeds):
+                priority = self.prm['priority'] or ()
+                if len(priority) != len(message_seeds) or set(priority) != set(message_seeds):
                     raise ValueError('priority must contain every message exactly once')
 
-        if model in {'independent_cascade', 'competitive_cascade'}:
-            self._validate_probabilities()
+        self._validate_links(self.graph_og)
         if model == 'linear_threshold':
             self._validate_linear_threshold()
 
-    def _validate_probabilities(self):
+    def _validate_links(self, graph):
+        """Apply the same link checks at initialization and after timeline edits."""
+
+        if self.prm['model'] == 'linear_threshold':
+            weight = self.prm['weight']
+            if weight is not None and not isinstance(weight, str):
+                raise ValueError('weight must be an edge-attribute name or None')
+            if weight is not None:
+                for _, _, data in graph.edges(data=True):
+                    value = data.get(weight, 1.0)
+                    if (not isinstance(value, Real) or not np.isfinite(value)
+                            or value < 0):
+                        raise ValueError('linear-threshold weights must be nonnegative')
+            return
+        if self.prm['model'] not in {'independent_cascade', 'competitive_cascade'}:
+            return
+
         probability = self.prm['probability']
         if self.prm['model'] == 'competitive_cascade' and isinstance(probability, dict):
             if set(probability) != set(self.prm['message_seeds']):
@@ -146,7 +163,7 @@ class Influence(Simulation):
 
         for value in values:
             if isinstance(value, str):
-                for _, _, data in self.graph_og.edges(data=True):
+                for _, _, data in graph.edges(data=True):
                     edge_probability = data.get(value)
                     if (not isinstance(edge_probability, Real)
                             or not np.isfinite(edge_probability)
@@ -157,16 +174,6 @@ class Influence(Simulation):
                 raise ValueError('probability must be in [0, 1]')
 
     def _validate_linear_threshold(self):
-        weight = self.prm['weight']
-        if weight is not None and not isinstance(weight, str):
-            raise ValueError('weight must be an edge-attribute name or None')
-        if weight is not None:
-            for _, _, data in self.graph_og.edges(data=True):
-                value = data.get(weight, 1.0)
-                if (not isinstance(value, Real) or not np.isfinite(value)
-                        or value < 0):
-                    raise ValueError('linear-threshold weights must be nonnegative')
-
         threshold = self.prm['threshold']
         if isinstance(threshold, dict):
             if set(threshold) != set(self.graph_og.nodes):

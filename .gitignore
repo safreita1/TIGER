@@ -72,3 +72,8 @@ gpu-distance-20000-exact-probe.csv
 gpu-distance-20000-exact-probe.metadata.json
 gpu-distance-20000-direct-probe.csv
 gpu-distance-20000-direct-probe.metadata.json
+.venv/
+docs/_build/
+/output/tiger-*/
+/output/pdf/miobi-reproduction.pdf
+/results/miobi/

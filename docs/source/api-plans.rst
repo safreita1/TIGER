@@ -1,0 +1,214 @@
+Optimization and evaluation API
+===============================
+
+See :doc:`plans` for worked examples and limitations.
+
+Evaluation
+----------
+
+.. autofunction:: graph_tiger.evaluation.evaluate
+
+An empty plan evaluates the baseline. A plan dictionary contains an ordered
+``actions`` list. Each entry can have ``removed_nodes``, ``removed`` and
+``added`` edge lists, or ``protected_nodes`` and ``protected_edges``.
+Each entry is committed atomically. Use ``connectivity='preserve'`` to keep
+previously connected survivors connected or ``'require'`` for one component.
+The default ``'allow'`` permits splits. At measurement time use
+``disconnected='by_measure'`` for the full graph, ``'raise'`` for a connected
+input, or ``'largest_component'`` to restrict the observation.
+Replay inherits the plan's connectivity rule, observation scope and backend.
+Pass any of these options explicitly to compare a different setting.
+For example, a diameter measured on the largest component can be finite
+while the diameter of the full disconnected graph is undefined.
+
+A scenario can give ``remove_nodes`` and ``remove_edges`` after the decision,
+or a ``timeline`` of ordered single-operation dictionaries. Use ``decision``
+for one named slot, ``attack`` and ``defense`` for policy names with optional
+``budget``, ``start`` for one supported model with its options, and ``advance``
+for a nonnegative number of rounds. A positive ``weight`` applies to a
+scenario in a mean. Supply the same scenarios for selection and replay.
+
+The result includes ``scores`` and individual ``cases``. Each case records
+the observed and reference populations, child seed, status per metric and
+optional trace. An undefined value or timeout prevents aggregation of that
+metric. The service metrics ``reachable_pair_retention`` and
+``retained_efficiency`` divide by the reference graph's reachable pairs and
+inverse-distance sum respectively. A zero denominator yields an undefined
+score. Other outcomes include ``operating_fraction``, ``component_count``
+and ``reachable_pairs``.
+
+When no sites survive, node and edge connectivity are undefined. The
+evaluator reports ``None`` for those scores and still returns the other
+metrics. Supply ``seed`` and ``backend`` once at the top level. Per-measure
+options accept settings such as ``k`` and ``timeout``. The evaluator always
+uses full precision. Choose a new name for each custom reducer so it
+cannot replace a built-in metric or process outcome.
+
+Timeline outcomes
+-----------------
+
+Order simultaneous events in the timeline. Use one start event and any
+number of advances. Plans and named policies see the current topology.
+Use ``trials`` to average independent trials before reducing across cases.
+With repeated trials each case includes ``trials`` and the standard error of
+each finite mean. Set the same seed when comparing strategies. A new seed
+provides a separate evaluation.
+
+Finite iterators in timelines, outages, infection seeds and trip tables are
+read once per call. All trials and candidate plans use the same inputs.
+For a separate replay call, keep the original data in lists or supply fresh
+iterators. The returned plan and trace retain their own input containers.
+
+* ``motter_lai`` fixes capacities at start with parameter ``r``.
+  ``crucitti`` also reports ``network_efficiency`` for weighted routes.
+* ``local_load_sharing`` accepts ``initial_load``, ``capacities``,
+  ``allocation``, ``beta`` and ``overload_tolerance``. The last defaults to
+  zero. A positive value multiplies the larger of one and capacity in
+  the overload comparison. Report ``served_load``, ``pending_load``
+  and ``lost_load``. An equal split uses degree allocation with zero beta.
+  A failed site transfers once over its remaining links to functioning
+  neighbors. Link changes before the failure affect that transfer. An
+  independent link outage can also cut a pending route before the next
+  ``advance``. Without an eligible neighbor the pending load becomes lost.
+* ``SIS`` and ``SIR`` accept ``infected`` or starting fraction ``c``,
+  transmission probability ``b`` and recovery probability ``d``.
+  Outcomes include ``prevalence`` on current nodes, ``infected_count``,
+  ``peak_infected`` and ``recovered_count``. Use ``d=0`` for SI.
+* ``independent_cascade``, ``linear_threshold``, ``voter`` and
+  ``competitive_cascade`` accept the corresponding settings from
+  :doc:`api-influence`. Report ``active_count`` for the tracked state.
+  When probabilities come from an edge field, supply that field on every
+  added link. For example, use ``{'added': [(0, 3)], 'attributes': [{'p': 0.4}]}``
+  with ``probability='p'``. A competing message priority must list each message
+  exactly once.
+
+Timed epidemic and influence steps run on the CPU. Node and edge protection
+block explicit removals. They do not change transmission or overload capacity.
+Replaying a plan fixes its actions. When a timeline contains a named policy,
+the policy makes a new selection on the state it encounters.
+NetMelt and NetGel require a connected graph at selection time. A preceding
+cascade can split an initially connected graph. Check the trace through
+that round before choosing the next policy.
+NetGel skips links that failed independently. A link to a site that has
+since gone offline no longer occupies a candidate position.
+
+Failure samples
+---------------
+
+.. autofunction:: graph_tiger.failures.sample_failures
+
+Use the same generated list for matched comparisons. A group budget counts
+groups. Overlapping members fail once. The number of scenarios drawn by
+``sample_failures`` is independent of the number of process trials per case.
+
+Optimization
+------------
+
+.. autofunction:: graph_tiger.optimization.optimize
+
+Use the registered metric names in :doc:`api-measures`, a service metric
+above or a callback accepting a graph and returning a scalar. Metric and
+observation callbacks receive private copies of the graph attributes.
+Use the function name for a score or floor, including the wrapped function
+name for a partial. A callable instance defaults to its class name. Output
+fields are ``actions``, ``before``, ``after``, ``spent``, ``remaining``,
+``stop_reason`` and ``metadata``. The metadata distinguishes evaluations,
+candidate proposals, restricted pools and completed exhaustive searches.
+The default bound is 100,000 evaluations. Lower the bound or supply an
+explicit candidate list to manage time and memory.
+
+Supply nodes for removal or protection, pairs for edge operations, and
+dictionaries containing ``removed`` and ``added`` lists for rewires.
+Use ``budget_unit='swaps'`` only for ``mode='degree_preserving'``.
+Example 7 in :doc:`plans` shows the optional numerical screen.
+
+Spectral edge selection
+-----------------------
+
+.. autofunction:: graph_tiger.edge_manipulation.leading_eigenpair
+.. autofunction:: graph_tiger.edge_manipulation.get_edge_spectral_scores
+.. autofunction:: graph_tiger.edge_manipulation.get_edge_netgel
+.. autofunction:: graph_tiger.edge_manipulation.get_edge_netmelt
+.. autofunction:: graph_tiger.edge_manipulation.spectral_candidates
+
+Costed actions and service
+--------------------------
+
+Use ``action='portfolio'`` with a fixed list of dictionaries. One dictionary
+is an atomic action. A positive integer ``cost`` defaults to one. Ranked and
+greedy searches compare absolute objective changes among affordable moves.
+Joint enumeration evaluates sets in the supplied pool. A beam bounds the
+number of retained partial sets with ``beam_width`` and never certifies
+optimality. Joint ``floors`` are lower bounds on each case's trial mean.
+Check ``after`` and ``stop_reason`` before replaying an infeasible result.
+
+* ``relays`` names new sites. Supply incident ``added`` links in the same
+  action before starting a process. Reference populations exclude relays.
+* ``attributes`` is a list of dictionaries in the order of ``added``.
+  ``capacity`` holds triples of endpoints and a positive increment to
+  an existing link capacity. ``repaired`` restores a previously failed
+  edge and its attributes if both endpoints survive.
+  ``repaired_nodes`` restores sites and surviving incident links before
+  process initialization. Independently failed links require their own
+  repair. The ``degrade`` event takes triples of endpoints and the
+  retained capacity fraction in [0, 1].
+* ``monitors`` records first infection or activation at a monitored site.
+  Set ``measure_options={'detection_delay': {'miss': 6}}`` to charge six
+  time units for a miss. ``blocked_nodes`` and ``blocked_edges`` suppress
+  transmission without deleting physical links. Protection blocks explicit
+  attempts. Attack events default to counting attempts. Use
+  ``budget_rule='successes'`` to continue down the returned ranking.
+* An ``observe`` callback receives a graph copy. A subsequent ``policy``
+  receives only that callback's return value and must return actions
+  within its event's ``budget``. The observation is consumed once.
+  Keep future information out of callback closures. A timeline ``actions``
+  event replays committed moves without using the search decision slot.
+* Each named ``reducers`` function maps a trial's event history to a scalar.
+  Request the name as a metric. Trials are reduced before scenarios.
+  ``termination`` distinguishes the horizon, extinction, stability and a
+  detected cycle. Repetition of deterministic cascade states is reported
+  at the observation time. Further scheduled events still run.
+
+With ``weight='minutes'`` every active and added edge must have a positive
+travel time. Weighted CPU distances support diameter, radius, average
+distance, pair service and delivery. ``weight_kind='strength'`` selects
+adjacency radius, gap or natural connectivity. Use ``'conductance'`` for
+algebraic connectivity, total or pair resistance and ordinary or log tree
+weight. Explicit weights require direct evaluation. Named policies and
+timed processes require an unweighted projection. Use the same field,
+interpretation, cases and callbacks for replay.
+
+Pass triples in ``measure_options={'delivered': {'trips': trips}}``.
+The same options apply to ``delivery_fraction``, ``lost_demand`` and
+``reachable_demand`` unless a metric has its own options. Distances enter
+``detour_fraction`` through the
+``stretch`` option. A disconnected original pair never enters a retention
+denominator. Service may improve above one for efficiency.
+
+.. autofunction:: graph_tiger.service.delivery
+.. autofunction:: graph_tiger.service.alternative_paths
+.. autofunction:: graph_tiger.service.pair_service
+
+Reference indices and screening
+--------------------------------
+
+Use ``pair_resistance`` with ``source`` and ``target`` in its measure
+options. ``log_spanning_trees`` uses a grounded determinant and is negative
+infinity for a disconnected graph. ``bridges`` and ``articulation_points``
+return counts. The exact cut metrics are ``edge_expansion``, ``toughness``,
+``scattering_number``, ``vertex_integrity`` and ``vertex_tenacity``.
+For additions, ``numerics={'screen': {'method': 'probes', 'probes': 30,
+'keep': 5}}`` uses common signs to rank candidates. Direct verification
+or a verified low-rank update scores the shortlist.
+
+Maximize ``resistance_decrease`` to compare the total resistance before
+and after a small set of link changes. The baseline score is zero. A
+positive result is a reduction in the Kirchhoff index. The signed update
+uses a sparse grounded factorization and one dense column per changed
+link. This CPU metric supports up to 128 changed unit links on a fixed set
+of sites. It is undefined if either graph is disconnected or the set of
+sites changes. See example 12 for a comparison on selected replacements.
+
+.. autofunction:: graph_tiger.indices.cut_indices
+.. autofunction:: graph_tiger.indices.natural_bounds
+.. autofunction:: graph_tiger.indices.resistance_estimates
