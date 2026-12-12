@@ -78,3 +78,18 @@
   .document .py.function dl.field-list > dd { margin-left: 0; padding-left: 0; }
   .document .py.function dl.field-list > dt { float: none; }
 }
+
+/* Keep long option names and prose within the guide column. */
+.document table.support-table { width: 100%; table-layout: fixed; }
+.document table.support-table th,
+.document table.support-table td,
+.document table.support-table code,
+.document table.support-table .pre {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+@media (max-width: 640px) {
+  .document table.support-table th,
+  .document table.support-table td { padding: 7px 6px; }
+}

@@ -1,6 +1,9 @@
 Attack types
 ============
 
+See :doc:`parallelism` for the CPU and GPU support table by key and
+:doc:`combinations` for using these operations in a timeline.
+
 Attack applies advance edge changes in order before ranking any targets. Each protected node blocks an attempted removal. The attempt still consumes a step. See :doc:`plans` for a worked example.
 
 .. raw:: html

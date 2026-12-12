@@ -120,7 +120,9 @@ For larger CPU experiments, pass `n_jobs=4` to `optimize`, `evaluate`,
 `run_simulation` or `alternative_betweenness`. The default is one worker.
 Use `n_jobs=-1` for all available CPUs. Set a seed to compare the same
 trials across worker counts. Each worker needs room for its own graph.
-See the [parallel experiment example](examples/06_process.py).
+See the [parallel experiment example](examples/06_process.py),
+[CPU and GPU support tables](https://graph-tiger.readthedocs.io/en/latest/parallelism.html)
+and [experiment combinations](https://graph-tiger.readthedocs.io/en/latest/combinations.html).
 
 ![Three additions selected by ranked, greedy and joint search. The final scores are 1, 1 and 2.](docs/source/_extra/plan-results/selection.svg)
 

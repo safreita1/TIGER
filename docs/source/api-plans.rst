@@ -1,7 +1,8 @@
 Optimization and evaluation API
 ===============================
 
-See :doc:`plans` for worked examples and limitations.
+See :doc:`plans` for worked examples, :doc:`combinations` for supported
+interactions and :doc:`parallelism` for CPU and GPU options.
 
 Pass ``n_jobs`` at the top level for :ref:`parallel-experiments`. Each call
 chooses its own worker count. Replaying a parallel search defaults to one
@@ -96,6 +97,81 @@ cascade can split an initially connected graph. Check the trace through
 that round before choosing the next policy.
 NetGel skips links that failed independently. A link to a site that has
 since gone offline no longer occupies a candidate position.
+
+Structural and reference scores
+-------------------------------
+
+Request any key below in ``evaluate`` or as an ``optimize`` objective.
+The structural registry uses simple unit graphs. Pass arguments under the
+metric name in ``measure_options``. See :ref:`structural-scores` for the
+difference between surviving and original populations.
+
+.. list-table:: Structural score options
+   :name: structural-keys
+   :class: support-table
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Metric
+     - Required inputs and conventions
+   * - ``binary_connectivity``, ``largest_component_fraction``
+     - No arguments. The first returns one for a nonempty connected graph.
+       The second divides the largest component size by the observed order.
+       Both return zero on an empty graph.
+   * - ``specified_pair_reachability``
+     - ``pairs`` of endpoints or triples with nonnegative demand. Zero
+       total demand gives an undefined value.
+   * - ``disjoint_paths``, ``eccentricity``
+     - Supply ``source`` and ``target`` for path count. Use ``kind='vertex'``
+       or ``'edge'``. Eccentricity takes ``node`` and requires connectivity.
+   * - ``vertex_score``, ``edge_score``
+     - Supply a ``node`` or ``edge`` and ``kind``. See the choices below.
+   * - ``alternative_betweenness``
+     - Choose a node or edge, positive ``k`` and optional ``q``.
+       See :ref:`alternative-score-api`.
+   * - ``transitivity``, ``modularity``
+     - Transitivity needs no arguments. Modularity takes ``communities``
+       whose intersections with the observed graph form a partition.
+   * - ``boundary_size``, ``conductance``
+     - Supply ``group``. Omit it only for minimum conductance, which
+       enumerates cuts and defaults to ``limit=16``.
+   * - ``subgraph_size``, ``fault_tolerant_routes``
+     - Supply ``kind`` and ``k`` for subgraph order. Supply ``hops`` and
+       ``failures`` for the route test, which defaults to ``limit=16``.
+
+Standalone helpers
+~~~~~~~~~~~~~~~~~~
+
+The following functions can also be called directly. For a missing target,
+vertex and edge scores return ``None``. Use ``degree``, ``eigenvector``,
+``katz``, ``pagerank``, ``harmonic``, ``betweenness`` or ``core`` for a
+vertex. For an edge use ``degree`` (degree sum minus two), ``product``,
+``sum``, ``min``, ``max`` or ``betweenness``. For subgraphs choose ``core``,
+``shell``, ``truss``, ``vertex`` or ``edge``.
+
+.. autofunction:: graph_tiger.structure.specified_pair_reachability
+.. autofunction:: graph_tiger.structure.disjoint_paths
+.. autofunction:: graph_tiger.structure.vertex_score
+.. autofunction:: graph_tiger.structure.edge_score
+.. autofunction:: graph_tiger.structure.modularity
+.. autofunction:: graph_tiger.structure.conductance
+.. autofunction:: graph_tiger.structure.subgraph_size
+.. autofunction:: graph_tiger.structure.fault_tolerant_routes
+
+Additional evaluator keys
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* ``reachable_pair_fraction`` counts connected pairs among observed sites.
+  ``reference_pair_fraction`` counts original pairs still connected out of
+  all original pairs. ``reachable_pair_retention`` uses only pairs connected
+  initially as its denominator.
+* ``reference_efficiency_ratio`` uses reciprocal unit distances between
+  original sites, allowing routes through new relays. It is undefined
+  when the original efficiency sum is zero.
+* ``radius`` is the minimum eccentricity on a connected graph.
+  ``articulation_points`` and ``bridges`` return counts. The five exact
+  cut indices below require a nonempty graph of at most 16 sites when
+  called through the evaluator.
 
 .. _alternative-score-api:
 

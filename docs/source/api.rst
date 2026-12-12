@@ -1,6 +1,9 @@
 API reference
 =============
 
+For supported parameter combinations see :doc:`combinations`. The
+:doc:`parallelism` tables list every measure, attack and defense by device.
+
 .. raw:: html
 
    <p>Choose a module to browse signatures, parameters, return values, and source code.</p>

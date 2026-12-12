@@ -1,6 +1,10 @@
 GPU acceleration
 ================
 
+For CPU workers, GPU eligibility by policy and supported combinations of
+``backend`` and ``n_jobs``, start with :doc:`parallelism`. Use this guide
+to install the optional backends and measure their performance.
+
 TIGER can use CuPy for spectral calculations, exact distance reductions,
 connected components, NetShield, and synchronous state-transition models. It
 can also use the ``nx-cugraph`` NetworkX backend for supported centrality and
@@ -78,8 +82,9 @@ Choose a backend
 ----------------
 
 ``run_measure``, ``run_attack_method``, ``run_defense_method``, ``Attack``,
-``Defense``, ``Cascading``, ``Diffusion``, and ``Influence`` accept
-``backend``:
+``Defense``, ``Cascading``, ``Diffusion``, ``Influence``, ``evaluate`` and
+``optimize`` accept ``backend``. For ``'gpu'`` or ``'auto'`` keep
+``n_jobs=1`` on calls that accept a worker count.
 
 .. list-table::
    :header-rows: 1
@@ -91,9 +96,10 @@ Choose a backend
      - Always use the NumPy/SciPy/NetworkX implementation. This remains the
        default.
    * - ``"gpu"``
-     - Require a working CUDA device and, for dispatched graph algorithms, an
-       installed ``nx-cugraph`` backend. TIGER raises instead of silently
-       substituting the CPU.
+     - GPU-dispatched calculations require a working CUDA device and,
+       for NetworkX dispatch, a usable ``nx-cugraph`` backend. Unsupported
+       standalone measures raise. CPU-only policy selection and the search
+       loop can still run on the host. Check :doc:`parallelism` for each key.
    * - ``"auto"``
      - Use a measured per-operation policy. Marginal or unsupported workloads
        stay on CPU. Spectral calls also require the estimated eigensolver
@@ -151,7 +157,11 @@ threshold is eligible for GPU execution; a smaller graph stays on the CPU.
 Eligibility is not a guarantee: the CUDA runtime and required GPU backend must
 also be ready, and spectral operations must pass the device-memory check.
 
-The parameter accepts ``None`` or a nonnegative integer:
+Most calls accept ``None`` or a nonnegative integer. The direct
+``Cascading`` constructor takes a nonnegative threshold and defaults
+to 1,000. Timed epidemic and influence updates inside ``evaluate`` and
+``optimize`` use the CPU. Choose the direct simulation classes below
+to request GPU transitions.
 
 .. list-table::
    :header-rows: 1
@@ -286,7 +296,8 @@ not currently implement the NetworkX connectivity calls TIGER uses for them.
 Supported application areas
 ---------------------------
 
-* PageRank, eigenvector, betweenness, and NetShield node or line-graph attacks;
+* PageRank, eigenvector and NetShield node and line-graph attacks,
+  plus betweenness node and edge attacks,
 * matching centrality defenses and centrality-based edge additions;
 * unweighted Motter--Lai load recomputation;
 * synchronous SIS and SIR epidemics;

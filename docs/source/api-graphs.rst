@@ -29,7 +29,7 @@ graph_tiger.graphs
        else:
            raise ValueError(&quot;Graph not supported. Select from one of the following graphs: {}&quot;.format(get_graph_options()))
 
-       return graph</code></pre></details></div></details><details class="api-entry" id="api-graphs-download_dataset"><summary><code>download_dataset(dataset)</code></summary><div class="api-body"><p>Reading the dataset from the web.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>dataset</code></td><td>a string representing the dataset to download</td></tr></tbody></table></div><p><strong>Returns</strong> See the implementation below for the exact return contract.</p><details class="source-code"><summary>View source code</summary><pre><code>def download_dataset(dataset):
+       return graph</code></pre></details></div></details><details class="api-entry" id="api-graphs-download_dataset"><summary><code>download_dataset(dataset)</code></summary><div class="api-body"><p>Reading the dataset from the web.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>dataset</code></td><td>a string representing the dataset to download</td></tr></tbody></table></div><p><strong>Returns</strong> <code>None</code>. A complete dataset is cached for later loads. A failed transfer leaves no partial file at the destination.</p><details class="source-code"><summary>View source code</summary><pre><code>def download_dataset(dataset):
        &quot;&quot;&quot;
        Reading the dataset from the web.
 

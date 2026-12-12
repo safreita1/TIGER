@@ -1,6 +1,9 @@
 Defense measures
 ================
 
+See :doc:`parallelism` for the CPU and GPU support table by key and
+:doc:`combinations` for using these operations in a timeline.
+
 Defense chooses edge changes on the surviving graph. Failed links cannot be rebuilt by a routine addition. Node protection takes effect before removals. Random-neighbor rewiring samples a nonisolated node first and then a neighbor. Preferential-random rewiring breaks degree ties randomly. See :doc:`plans` for a worked example.
 
 .. raw:: html

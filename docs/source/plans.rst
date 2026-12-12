@@ -18,6 +18,9 @@ See :ref:`structural-scores` for named local, group and population scores.
 Parallel experiments
 --------------------
 
+See :doc:`parallelism` for a per-operation CPU and GPU guide and
+:doc:`combinations` for matching objectives, policies and simulations.
+
 Start with ``n_jobs=1``, the default. For longer CPU experiments try two or
 four workers. Use ``n_jobs=-1`` to use all CPUs available to the process.
 This example checks that serial and parallel replay produce the same

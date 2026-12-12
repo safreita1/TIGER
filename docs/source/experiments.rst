@@ -1,6 +1,9 @@
 Choosing an experiment
 ======================
 
+Use :doc:`combinations` for the rules governing actions, timelines and
+weighted graphs. See :doc:`parallelism` for CPU workers and GPU support.
+
 Start with the outcome you want to compare. For example, a network can
 keep most of its reachable pairs while a few trips become much longer.
 In that case, report both reachability and detour length.

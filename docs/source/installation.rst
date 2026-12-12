@@ -1,6 +1,10 @@
 Installation
 ============
 
+CPU workers are included with the base package through Joblib.
+See :doc:`parallelism` to choose an execution mode and :doc:`gpu`
+to install optional CUDA support.
+
 The intervention tutorials require TIGER 0.9.0 or later. Choose either
 the package installation below or a source checkout in a fresh environment.
 For a checkout, run ``python -m pip install -e .`` from its root. Verify it with

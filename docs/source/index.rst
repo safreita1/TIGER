@@ -42,6 +42,10 @@ From a graph to a defensible result
 Where to go next
 ----------------
 
+Use :doc:`combinations` to match a search method, policy, measure and
+simulation. See :doc:`parallelism` to distribute cases, repeat simulations
+or check which computations can use a GPU.
+
 .. raw:: html
 
    <p>Try the <a href="plans.html">13 worked experiments</a> for selecting and evaluating interventions. Begin with <a href="installation.html">installation and first steps</a>, then learn how to <a href="network-inputs.html">load graphs</a> and <a href="measures.html">choose robustness measures</a>. Continue to the attack, defense, epidemic, influence, or cascade guide that matches the process you need to study. The <a href="visualization.html">visualization guide</a> shows how to inspect network states and results, while the <a href="reproducibility.html">reproducibility guide</a> records the conventions used by the documentation experiments. After selecting the relevant measures and models, see <a href="gpu.html">GPU acceleration</a> for optional backend selection and performance results.</p>
@@ -55,6 +59,8 @@ Where to go next
    installation
    network-inputs
    plans
+   combinations
+   parallelism
    experiments
    measures
    attacks

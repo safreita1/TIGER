@@ -1,6 +1,9 @@
 Cascading failures
 ==================
 
+See :doc:`parallelism` for CPU worker and GPU options and :doc:`combinations`
+for the differences between standalone runs and timed interventions.
+
 The plan evaluator supports a scheduled intervention during Motter–Lai propagation. Capacities are fixed at process start, and only an advance event moves the clock. See :doc:`plans` for a worked example.
 
 .. raw:: html

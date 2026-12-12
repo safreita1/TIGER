@@ -1,6 +1,9 @@
 Epidemic simulations
 ====================
 
+See :doc:`parallelism` for CPU worker and GPU options and :doc:`combinations`
+for the differences between standalone runs and timed interventions.
+
 .. raw:: html
 
    <div class="tag">Guide</div>

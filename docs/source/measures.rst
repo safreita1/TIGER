@@ -1,6 +1,9 @@
 Robustness measures
 ===================
 
+See :doc:`parallelism` for the CPU and GPU support table by key and
+:doc:`combinations` for using these operations in a timeline.
+
 Use ``run_measure(..., raw=True)`` for full precision in numerical comparisons.
 The plan evaluator uses this setting for every registered measure. An explicit
 spectral rank selects that many modes even on small graphs. For total resistance

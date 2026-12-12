@@ -1,6 +1,9 @@
 Information diffusion
 =====================
 
+See :doc:`parallelism` for CPU worker and GPU options and :doc:`combinations`
+for the differences between standalone runs and timed interventions.
+
 .. raw:: html
 
    <p class="lead">Use these models when a node represents an adopter, opinion, message, or decision rather than an infected individual. The model determines whether activation is permanent, whether several neighbors reinforce one another, whether states can reverse, and how competing messages resolve a simultaneous arrival.</p><div class="table-scroll"><table><thead><tr><th>Model</th><th>Node change</th><th>Update schedule</th><th>Primary result</th></tr></thead><tbody><tr><th>Independent cascade</th><td>An active node gets one probabilistic attempt to activate each inactive target.</td><td>Synchronous rounds</td><td>Total active nodes</td></tr><tr><th>Linear threshold</th><td>A node activates when accumulated incoming influence reaches its threshold.</td><td>Synchronous rounds</td><td>Total active nodes</td></tr><tr><th>Voter</th><td>One selected node copies one selected neighbor, so either state can replace the other.</td><td>One asynchronous node update per step</td><td>Nodes in the tracked state</td></tr><tr><th>Competitive cascade</th><td>The first message to activate a node is permanent; a declared rule resolves same-round collisions.</td><td>Synchronous rounds</td><td>Nodes holding the tracked message</td></tr></tbody></table></div><p>The four models share the <code>Influence</code> class, but their parameters are not interchangeable. Directed independent, threshold, and competitive cascades move along outgoing edges. The voter implementation currently requires an undirected graph.</p>

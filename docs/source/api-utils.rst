@@ -17,7 +17,7 @@ GPU-eligible. Runtime availability and spectral memory checks still apply.
 The override does not affect sampling, numerical accuracy, or random seeds.
 Explicit ``backend='cpu'`` and ``backend='gpu'`` requests ignore the crossover;
 GPU requests remain strict and raise when the required runtime is unavailable.
-See :doc:`gpu` for examples, workload thresholds, and propagation through
+See :doc:`parallelism` for CPU worker settings and :doc:`gpu` for examples, workload thresholds, and propagation through
 attacks, defenses, cascades, epidemics, and influence simulations.
 
 .. automodule:: graph_tiger.utils

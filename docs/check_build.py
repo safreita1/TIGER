@@ -1,5 +1,6 @@
 """Check published navigation and assets against a freshly built HTML directory."""
 
+import ast
 import builtins
 import json
 from pathlib import Path
@@ -38,6 +39,70 @@ def python_examples(readme, pages):
             code = block.get_text().strip()
             if not code.startswith(('python ', 'tiger-gpu-status')):
                 yield name, code
+
+
+def check_api(root, pages):
+    """Compare rendered entries and option tables with the library being built."""
+
+    from graph_tiger import attacks, defenses, graphs, measures, structure
+    from graph_tiger.influence import Influence
+
+    entries = {entry['id']: entry for name, page in pages.items() if name.startswith('api-')
+               for entry in page.select('details.api-entry[id], dt.sig[id]')}
+    count = 0
+    for path in sorted((root / 'graph_tiger').glob('[a-z]*.py')):
+        module = path.stem
+        tree = ast.parse(path.read_text(encoding='utf8'))
+        definitions = {}
+        for item in tree.body:
+            if isinstance(item, ast.FunctionDef) and not item.name.startswith('_'):
+                if item.name != 'main' or module == 'gpu':
+                    definitions[item.name] = item
+            if isinstance(item, ast.ClassDef) and not item.name.startswith('_'):
+                for method in item.body:
+                    if not isinstance(method, ast.FunctionDef):
+                        continue
+                    if method.name == '__init__':
+                        definitions[item.name] = method
+                    elif not method.name.startswith('_'):
+                        # A property and its setter share one reference entry.
+                        definitions.setdefault(item.name + '.' + method.name, method)
+        for name, item in definitions.items():
+            count += 1
+            key = 'graph_tiger.{}.{}'.format(module, name)
+            if key in entries:
+                continue
+            # The collapsible pages render their signatures from the package,
+            # but their explanatory parameter tables are maintained separately.
+            entry = entries.get('api-' + module + '-' + name.replace('.', '-'))
+            assert entry is not None, 'missing API entry for ' + key
+            expected = {a.arg for a in item.args.args + item.args.kwonlyargs} - {'self'}
+            if name in ['Simulation', 'Attack', 'Defense', 'Cascading', 'Diffusion', 'Influence']:
+                expected.add('n_jobs')
+                if name != 'Simulation':
+                    expected.update(['backend', 'min_gpu_nodes'])
+            listed = {cell.get_text(strip=True) for cell in entry.select('tbody tr td:first-child')}
+            assert expected <= listed, (key, 'missing parameters', sorted(expected - listed))
+
+    def column(table, number):
+        return {c.get_text(strip=True) for c in table.select('tbody tr td:nth-child({}) code'.format(number))}
+
+    devices = pages['parallelism.html']
+    scores = devices.select_one('#measure-devices')
+    policies = devices.select_one('#policy-devices')
+    assert column(scores, 2) == set(measures.get_measures())
+    gpu = {key.get_text() for row in scores.select('tbody tr') if row.td.get_text(strip=True) != 'CPU'
+           for key in row.select('td:nth-child(2) code')}
+    assert gpu == measures._GPU_CAPABLE_MEASURES, 'GPU measure support table is out of date'
+    assert column(policies, 2) == set(attacks.get_attack_methods())
+    assert column(policies, 3) == set(defenses.get_defense_methods())
+    assert column(pages['api-plans.html'].select_one('#structural-keys'), 1) == set(structure.structural_scores)
+    models = column(pages['combinations.html'].select_one('#timeline-models'), 1)
+    assert models == set(Influence.models) | {'SIS', 'SIR', 'motter_lai', 'crucitti', 'local_load_sharing'}
+    inputs = pages['network-inputs.html'].get_text(' ', strip=True)
+    for group in json.loads(graphs.get_graph_options()).values():
+        assert all(re.search(r'(?<!\w)' + re.escape(key) + r'(?!\w)', inputs) for key in group)
+    print(count, 'API entries checked against the source and registered options')
 
 
 def main():
@@ -112,7 +177,8 @@ def main():
         check('search.html', entry['url'])
     assert {p.stem + '.html' for p in (root / 'docs/source').glob('*.rst')} <= {
         entry['url'] for entry in entries}
-    for term in ['NetMelt', 'NetGel', 'optimize', 'evaluate', 'GPU']:
+    check_api(root, pages)
+    for term in ['NetMelt', 'NetGel', 'optimize', 'evaluate', 'GPU', 'n_jobs', 'timeline', 'low_rank']:
         assert any(term.lower() in (r['title'] + r['text']).lower() for r in entries), term
     assert not errors, errors
     print(len(examples), 'Python examples checked for missing names')
