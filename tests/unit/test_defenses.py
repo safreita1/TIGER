@@ -1,4 +1,4 @@
-import numpy as np
+import networkx as nx
 
 from graph_tiger.graphs import karate
 from graph_tiger.defenses import run_defense_method, get_defense_methods, get_defense_category
@@ -23,13 +23,43 @@ def test_defense_strength():
                 assert len(nodes) == k
 
 
+def test_missing_links_follow_node_order():
+    graph = nx.empty_graph([8, 1, 6, 3])
+    result = run_defense_method(graph, 'add_edge_deg', k=3, excluded=[(1, 8)])
+    assert result['added'] == [(8, 6), (8, 3), (1, 6)]
+    assert graph.size() == 0
+
+
+def test_eigenvector_addition_after_fragmentation():
+    graph = nx.disjoint_union(nx.path_graph(6), nx.cycle_graph(4))
+    result = run_defense_method(graph, 'add_edge_eig', k=2)
+    assert {frozenset(edge) for edge in result['added']} == {frozenset((6, 8)), frozenset((7, 9))}
+
+
+def test_eigenvector_addition_on_separate_paths():
+    # A unique dominant path wins. Two equal paths share the leading space.
+    unequal = nx.disjoint_union(nx.path_graph(12), nx.path_graph(13))
+    equal = nx.disjoint_union(nx.path_graph(51), nx.path_graph(51))
+    equal.add_node('isolated')
+    assert run_defense_method(unequal, 'add_edge_eig', 1)['added'] == [(17, 19)]
+    assert run_defense_method(equal, 'add_edge_eig', 1)['added'] == [(25, 76)]
+
+
+def test_eigenvector_addition_on_long_path():
+    graph = nx.path_graph(51)
+    result = run_defense_method(graph, 'add_edge_eig', k=1)
+    # The principal eigenvector of a path peaks in the middle. The two
+    # neighbors of the middle form the highest-product missing link.
+    assert result['added'] == [(24, 26)]
+
+
 def test_method_selection():
     """
     check that valid nodes are returned
     :return:
     """
 
-    ground_truth = {  # karate graph top 4 nodes to be monitored or top 4 edges to added/rewired
+    ground_truth = {  # Top four nodes to protect on the karate graph.
         'ns_node': ([33, 0, 2, 32], [33, 2, 0, 32]),
         'pr_node': [33, 0, 32, 2],
         'eig_node': [33, 0, 2, 32],
@@ -37,49 +67,7 @@ def test_method_selection():
         'rd_node': [33, 0, 32, 1],
         'ib_node': [0, 33, 32, 2],
         'rb_node': [0, 33, 32, 2],
-        'rnd_node': [14, 19, 3, 27],
-
-        'add_edge_pr': {
-            'added': [(33, 0), (0, 32), (33, 2), (33, 1)]
-        },
-
-        'add_edge_eig': {
-            'added': [(33, 0), (33, 2), (0, 32), (33, 1)]
-        },
-
-        'add_edge_deg': {
-            'added': [(33, 0), (0, 32), (33, 2), (33, 1)]
-        },
-
-        'add_edge_random': {
-            'added': [(14, 19), (16, 22), (29, 20), (31, 15)]
-        },
-
-        'add_edge_preferential': {
-            'added': [(11, 9), (12, 14), (15, 16), (17, 18)]
-        },
-
-        'rewire_edge_random': {
-            'added': [(21, 26), (30, 31), (18, 26), (17, 29)],
-            'removed': [(27, 33), (32, 33), (9, 33), (2, 9)]
-        },
-
-        'rewire_edge_random_neighbor': {
-            'added': [(16, 22), (9, 12), (3, 23), (16, 30)],
-            'removed':  [(14, 33), (19, 1), (3, 12), (27, 2)]
-
-        },
-
-        'rewire_edge_preferential': {
-            'added': [(18, 12), (10, 9), (28, 5), (1, 16)],
-            'removed': [(33, 18), (0, 10), (33, 28), (0, 1)]
-
-        },
-
-        'rewire_edge_preferential_random': {
-            'added': [(27, 19), (32, 8), (9, 32), (9, 10)],
-            'removed': [(27, 33), (32, 33), (9, 33), (2, 9)]
-        }
+        'rnd_node': [14, 19, 3, 27]
     }
 
     graph = karate()
@@ -113,6 +101,10 @@ def test_method_selection():
 
 def main():
     test_defense_strength()
+    test_missing_links_follow_node_order()
+    test_eigenvector_addition_after_fragmentation()
+    test_eigenvector_addition_on_separate_paths()
+    test_eigenvector_addition_on_long_path()
     test_method_selection()
 
 

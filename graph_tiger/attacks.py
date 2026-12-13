@@ -1,18 +1,27 @@
+import os
+import networkx as nx
 import scipy
 import heapq
+from itertools import combinations
 import numpy as np
 from scipy.sparse.linalg import eigsh
-from scipy.interpolate import interp1d
 
 from graph_tiger.simulations import Simulation
 from graph_tiger.measures import run_measure, _betweenness_samples
-from graph_tiger.graphs import *
+from graph_tiger.graphs import graph_loader
 from graph_tiger.utils import (
     get_adjacency_spectrum,
     get_sparse_graph,
     networkx_backend_kwargs
 )
 from graph_tiger.edge_manipulation import get_edge_netmelt, _apply_defense_step
+
+
+def _component_status(original, current):
+    components = sorted(nx.connected_components(current), key=len, reverse=True)
+    colors = np.linspace(0.15, 1., len(components), endpoint=False)
+    status = {node: color for group, color in zip(components, colors) for node in group}
+    return [status.get(node, 1.) for node in original]
 
 
 def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
@@ -136,7 +145,10 @@ def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None):
     if scipy.sparse.issparse(graph):
         if backend != 'cpu':
             raise ValueError('GPU NetShield requires a NetworkX graph')
-        lam, u = eigsh(sparse_graph, k=1, which='LA')
+        if not sparse_graph.count_nonzero():
+            return nodes_graph[:k]
+        lam, u = eigsh(sparse_graph.astype(float), k=1, which='LA',
+                       v0=np.random.default_rng(29).normal(size=len(nodes_graph)))
     else:
         lam, u = get_adjacency_spectrum(
             graph, k=1, which='LA', backend=backend,
@@ -160,7 +172,8 @@ def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None):
             score = score - 2 * b * u
 
         score[nodes] = -np.inf
-        nodes.append(int(np.argmax(score)))
+        # Resolve numerical ties in graph order, including on symmetric graphs.
+        nodes.append(int(np.argmax(np.isclose(score, score.max(), rtol=1e-12, atol=0.))))
 
     return [nodes_graph[idx] for idx in nodes]
 
@@ -256,7 +269,7 @@ def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     samples = _betweenness_samples(graph, approx, vertex=True)
     dispatch = networkx_backend_kwargs(
         graph, backend, min_gpu_nodes,
-        operation='average_vertex_betweenness'
+        operation='average_vertex_betweenness', exact=samples is None
     )
     centrality = nx.betweenness_centrality(
         graph, k=samples, seed=seed, **dispatch
@@ -307,6 +320,25 @@ def get_node_rnd(graph, k=3, rng=None):
     return [nodes[i] for i in rng.choice(len(nodes), k, replace=False)]
 
 
+def _line_graph(graph):
+    """Keep the input edge order when line-graph centralities tie."""
+    if graph.is_directed() or graph.is_multigraph():
+        return nx.line_graph(graph)
+
+    # NetworkX builds an undirected line graph from a set of edge pairs.
+    line = nx.Graph()
+    incident = {node: [] for node in graph}
+    for edge in graph.edges:
+        line.add_node(edge)
+        u, v = edge
+        incident[u].append(edge)
+        if u != v:
+            incident[v].append(edge)
+    for edges in incident.values():
+        line.add_edges_from(combinations(edges, 2))
+    return line
+
+
 def get_edge_line_ns(graph, k=3, backend='cpu', min_gpu_nodes=None):
     """
     Get k edges to attack using Netshield by transforming the graph into a line graph :cite:`tong2010vulnerability,tong2012gelling`
@@ -316,7 +348,7 @@ def get_edge_line_ns(graph, k=3, backend='cpu', min_gpu_nodes=None):
 
     :return: a list of edge tuples to attack
     """
-    line_graph = nx.line_graph(graph)
+    line_graph = _line_graph(graph)
 
     return get_node_ns(
         line_graph, k=k, backend=backend, min_gpu_nodes=min_gpu_nodes
@@ -332,7 +364,7 @@ def get_edge_line_pr(graph, k=3, backend='cpu', min_gpu_nodes=None):
 
     :return: a list of edge tuples to attack
     """
-    line_graph = nx.line_graph(graph)
+    line_graph = _line_graph(graph)
 
     return get_node_pr(
         line_graph, k=k, backend=backend, min_gpu_nodes=min_gpu_nodes
@@ -348,7 +380,7 @@ def get_edge_line_eig(graph, k=3, backend='cpu', min_gpu_nodes=None):
 
     :return: a list of edge tuples to attack
     """
-    line_graph = nx.line_graph(graph)
+    line_graph = _line_graph(graph)
 
     return get_node_eig(
         line_graph, k=k, backend=backend, min_gpu_nodes=min_gpu_nodes
@@ -364,7 +396,7 @@ def get_edge_line_deg(graph, k=3):
 
     :return: a list of edge tuples to attack
     """
-    line_graph = nx.line_graph(graph)
+    line_graph = _line_graph(graph)
 
     return get_node_id(line_graph, k=k)
 
@@ -536,8 +568,10 @@ class Attack(Simulation):
     :param kwargs: see parent class Simulation for additional options
     """
 
+    _batch_history = 'last'
+
     def __init__(self, graph, runs=10, steps=50, attack='id_node', defense=None, k_d=0, **kwargs):
-        super().__init__(graph, runs, steps, **kwargs)
+        super().__init__(graph, runs, steps, k_d=k_d, **kwargs)
         self.graph = self.graph_og.copy()
 
         self.prm.update({
@@ -563,7 +597,8 @@ class Attack(Simulation):
             self.node_pos, self.edge_pos = self.get_graph_coordinates()
 
         self.save_dir = os.path.join(os.getcwd(), 'plots', self.get_plot_title(steps))
-        os.makedirs(self.save_dir, exist_ok=True)
+        if kwargs.get('_prepare_plots', True):
+            os.makedirs(self.save_dir, exist_ok=True)
 
         self.attacked = []
         self.protected = []
@@ -627,26 +662,18 @@ class Attack(Simulation):
             min_gpu_nodes=self.prm['min_gpu_nodes']
         )
 
-        ccs = list(nx.connected_components(self.graph_))
-        ccs.sort(key=len, reverse=True)
-        m = interp1d([0, len(ccs)], [0.15, 1]) if len(ccs) > 0 else None
+        if not self._record_history:
+            self.sim_info[step] = {'measure': measure}
+            return
 
-        status = {}
-        for n in self.graph:
-            status[n] = 0
-            for idx, cc in enumerate(ccs):
-                if n in self.attacked[0:step] and n not in self.protected:
-                    status[n] = 1
-                    break
-                elif n in cc:
-                    status[n] = float(m(idx))
-                    break
-
-        failed = set(self.attacked[0:step]).difference(self.protected)
+        attempted = self.attacked[:step]
+        failed = set(attempted)
+        if get_attack_category(self.prm['attack']) == 'node':
+            failed.difference_update(self.protected)
         self.sim_info[step] = {
-            'status':  list(status.values()),
+            'status': _component_status(self.graph, self.graph_),
             'failed': len(failed),
-            'blocked': step - len(failed),
+            'blocked': len(attempted) - len(failed),
             'edges_added': self.edge_changes.get('added', []),
             'edges_removed': self.edge_changes.get('removed', []),
             'measure': measure,

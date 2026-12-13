@@ -6,6 +6,7 @@ vectors. Every row and column has a finite off-diagonal reciprocal, so the
 entire correction vanishes. Keep the vectors fixed until the next eigensolve.
 """
 
+from functools import partial
 from time import perf_counter
 
 import numpy as np
@@ -63,7 +64,8 @@ def break_edge(adj, limit, rc):
         i = scores.argmin()
         active[i] = False
         e -= 2 * vec[p[i]] * vec[r[i]]
-        yield lambda: graph(adj.shape[0], p[active], r[active])
+        keep = active.copy()
+        yield lambda p=p, r=r, keep=keep: graph(adj.shape[0], p[keep], r[keep])
 
 
 def break_node(adj, limit, rc):
@@ -92,7 +94,7 @@ def break_node(adj, limit, rc):
         degree[neighbors] -= 1
         degree[i] = 0
         removed[i] = True
-        yield lambda: without_nodes(adj, removed)
+        yield partial(without_nodes, adj, removed.copy())
 
 
 def best_addition(vec, order, weights, present, size):
@@ -143,7 +145,7 @@ def make_edge(adj, limit, rc):
         present[a, b] = present[b, a] = True
         degree[a] += 1
         degree[b] += 1
-        yield lambda: graph(n, p[:m], r[:m])
+        yield partial(graph, n, p[:m], r[:m])
 
 
 def measure(initial, final, table, budget, before, seconds):

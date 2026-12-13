@@ -3,12 +3,15 @@
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 import os
+from itertools import islice
+from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
 from scipy.sparse.linalg import eigsh
 from scipy.special import logsumexp
 
+from graph_tiger._parallel import init_worker
 from .baselines import ranked_pairs
 from .core import break_node, graph, robustness
 from .data import GRAPHS, METHODS, TARGETS, budgets, load_graph
@@ -41,8 +44,7 @@ def cutoff(archive, snap_dir):
     out = []
     for rc, method in enumerate(METHODS):
         k = TARGETS[3]['budget']['O-A']
-        for snapshot in break_node(adj, k, rc):
-            pass
+        snapshot = next(islice(break_node(adj, k, rc), k - 1, None))
         e = np.linalg.eigvalsh(snapshot().toarray())
         boundary = np.sort(abs(e))[-25]
         tied = e[abs(abs(e) - boundary) < 1e-9]
@@ -96,9 +98,8 @@ if __name__ == '__main__':
     parser.add_argument('--out', type=Path, default=Path('results/miobi'))
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    for var in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS'):
-        os.environ[var] = '1'
-    with ProcessPoolExecutor(max_workers=min(16, os.cpu_count() or 1)) as pool:
+    with ProcessPoolExecutor(max_workers=min(16, os.cpu_count() or 1), mp_context=get_context('spawn'),
+                             initializer=init_worker) as pool:
         alt = pool.submit(oregon_i, args.archive, args.snap_dir)
         ties = pool.submit(cutoff, args.archive, args.snap_dir)
         cases = [pool.submit(netgel, name, args.archive, args.snap_dir) for name in GRAPHS]

@@ -1,18 +1,84 @@
 import os
+import subprocess
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+from unittest.mock import patch
 
 import networkx as nx
 import numpy as np
 import pytest
 from scipy.linalg import expm
+from threadpoolctl import threadpool_info, threadpool_limits
 
+from graph_tiger import _parallel
 from graph_tiger.attacks import Attack
 from graph_tiger.cascading import Cascading
-from graph_tiger.defenses import Defense
+from graph_tiger.defenses import Defense, get_defense_category, get_defense_methods
 from graph_tiger.diffusion import Diffusion
 from graph_tiger.evaluation import evaluate
 from graph_tiger.influence import Influence
+from graph_tiger.measures import run_measure
 from graph_tiger.optimization import optimize
 from graph_tiger.structure import alternative_betweenness
+
+
+_THREAD_ENV = dict(OPENBLAS_NUM_THREADS='4', OMP_NUM_THREADS='4', MKL_NUM_THREADS='4')
+
+
+def _worker_pid():
+    for pool in threadpool_info():
+        assert pool['num_threads'] == 1, pool
+    assert os.environ['OPENBLAS_NUM_THREADS'] == '1'
+    return os.getpid()
+
+
+def _check_threads(graph):
+    # Exercise SciPy before inspecting the loaded numerical libraries.
+    value = run_measure(graph, 'effective_resistance', raw=True)
+    assert abs(value - (len(graph) ** 3 - len(graph)) / 6) < 1e-9
+    return _worker_pid()
+
+
+def test_native_worker_limits():
+    from tests.experiments.robustness import scalability_experiments as sweep
+
+    measure_time = sweep.measure_time
+
+    def timed(graph, measure, timeout):
+        size, seconds = measure_time(graph, measure, timeout)
+        assert seconds is not None
+        return size, _worker_pid()
+
+    def serial(graph):
+        assert threadpool_info() == before
+        return os.getpid()
+
+    graphs = [nx.watts_strogatz_graph(n, 6, 0.12, seed=53) for n in [130, 132]]
+    with patch.dict(os.environ, _THREAD_ENV), threadpool_limits(limits=4):
+        before = threadpool_info()
+        for jobs in [1, 2]:
+            # A single trial stays in the caller even when more workers are available.
+            assert evaluate(graphs[0], metrics=serial, n_jobs=jobs)['scores']['serial'] == os.getpid()
+        result = evaluate(nx.path_graph(5), metrics=_check_threads, n_jobs=2, trials=2)
+        assert all(t['scores']['_check_threads'] != os.getpid() for t in result['cases'][0]['trials'])
+        with patch.object(sweep, 'measure_time', timed):
+            for measure in ['natural_connectivity_approx', 'spectral_scaling', 'number_spanning_trees']:
+                pids = sweep.parallelize_evaluation(graphs, measure, 10, n_jobs=2)
+                assert len(pids) == 2 and os.getpid() not in pids
+        assert os.environ['OPENBLAS_NUM_THREADS'] == '4'
+        assert threadpool_info() == before
+
+
+def test_reproduction_worker_limits():
+    # Fork inherits the loaded library. Spawn reads the environment.
+    with patch.dict(os.environ, _THREAD_ENV), threadpool_limits(limits=4):
+        before = threadpool_info()
+        with ProcessPoolExecutor(max_workers=1, mp_context=get_context('spawn'),
+                                 initializer=_parallel.init_worker) as pool:
+            assert pool.submit(_check_threads, nx.path_graph(4)).result() != os.getpid()
+        assert os.environ['OPENBLAS_NUM_THREADS'] == '4'
+        assert threadpool_info() == before
 
 
 def test_scenario_trial_order_and_nested_calls():
@@ -104,6 +170,28 @@ def test_repeated_simulation_streams():
     assert nx.utils.graphs_equal(graph, nx.cycle_graph(10))
 
 
+def test_line_graph_attacks_with_string_labels():
+    graph = nx.relabel_nodes(nx.star_graph(12), lambda v: 'port-{}'.format(v))
+    for method in ['deg_line_edge', 'pr_line_edge', 'eig_line_edge', 'ns_line_edge']:
+        scenario = {'timeline': [{'attack': method, 'budget': 2}]}
+        options = dict(scenarios=scenario, trace=True, trials=3, seed=17)
+        assert evaluate(graph, n_jobs=2, **options) == evaluate(graph, **options)
+
+
+def test_seeded_defenses_with_string_labels():
+    graph = nx.relabel_nodes(nx.barbell_graph(4, 4), lambda v: 'station-{}'.format(v))
+    for method in ['add_edge_random', 'add_edge_deg', 'rewire_edge_random_neighbor']:
+        scenario = {'timeline': [{'defense': method, 'budget': 2}]}
+        options = dict(scenarios=scenario, metrics='average_inverse_distance',
+                       trace=True, trials=5, seed=17)
+        assert evaluate(graph, n_jobs=2, **options) == evaluate(graph, **options)
+
+    prepared = Defense.prepare_graph(graph)
+    params = dict(runs=7, steps=3, seed=59, attack='rnd_node', k_a=1,
+                  defense='add_edge_random', k_d=3)
+    assert Defense(prepared, **params).run_simulation(2) == Defense(prepared, **params).run_simulation()
+
+
 def test_constructor_setting_and_first_run_figures():
     graph = nx.path_graph(8)
     options = dict(runs=5, steps=4, seed=23, b=0.4, d=0.2, c=0.25)
@@ -140,11 +228,75 @@ def test_worker_settings_and_errors():
         evaluate(graph, metrics='unknown_metric', trials=2, n_jobs=2)
 
 
+def _replay_policies():
+    graph = nx.barbell_graph(4, 4)
+    labels = {v: ('port', v) if v % 2 else 'station-{}'.format(v) for v in graph}
+    graph = nx.relabel_nodes(graph, labels)
+    attacks = ['deg_line_edge', 'pr_line_edge', 'eig_line_edge', 'ns_line_edge']
+    cases = [[{'attack': method, 'budget': 2}] for method in attacks]
+    cases.extend([{'defense': method, 'budget': 2}] for method in get_defense_methods()
+                 if get_defense_category(method) == 'edge')
+    cases.append([{'attack': 'rnd_node'}, {'defense': 'add_edge_random', 'budget': 3}])
+    for events in cases:
+        result = evaluate(graph, scenarios={'timeline': events}, metrics='reachable_pairs',
+                          seed=17, trace=True, trials=3)
+        print(result['cases'][0]['trials'])
+
+
+def test_replay_across_hash_seeds():
+    command = [sys.executable, '-c', 'from tests.integration.test_parallel import _replay_policies; _replay_policies()']
+    first, second = [subprocess.check_output(command, env=dict(os.environ, PYTHONHASHSEED=seed))
+                     for seed in ['1', '29']]
+    assert first and first == second
+
+
+def test_worker_initialization_limits_loaded_and_late_libraries():
+    before = threadpool_info()
+    with patch.dict(os.environ, _THREAD_ENV), threadpool_limits(limits=4):
+        _parallel.init_worker()
+        assert _worker_pid() == os.getpid()
+        for name in ['OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'BLIS_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS']:
+            assert os.environ[name] == '1'
+    assert threadpool_info() == before
+
+
+def test_alternative_paths_preserve_mixed_labels_in_single_batch():
+    graph = nx.path_graph([0, 'stop', (2, 3)])
+    expected = {0: 0., 'stop': 1., (2, 3): 0.}
+    assert alternative_betweenness(graph, k=1, n_jobs=2) == expected
+    # The one sampled pair joins the endpoints and represents all three pairs.
+    expected['stop'] = 3.
+    assert alternative_betweenness(graph, k=1, q=1, seed=0, n_jobs=2) == expected
+
+
+def test_recovery_after_worker_error():
+    graph = nx.path_graph(8)
+    parent = os.getpid()
+
+    def fail(g):
+        assert os.getpid() != parent
+        raise RuntimeError('trial failed')
+
+    with pytest.raises(RuntimeError, match='trial failed'):
+        evaluate(graph, metrics=fail, trials=3, n_jobs=2)
+    options = dict(trials=4, scenarios={'timeline': [{'attack': 'rnd_node'}]},
+                   metrics='reachable_pairs', seed=23, trace=True)
+    assert evaluate(graph, n_jobs=2, **options) == evaluate(graph, **options)
+
+
 def main():
+    test_recovery_after_worker_error()
+    test_worker_initialization_limits_loaded_and_late_libraries()
+    test_alternative_paths_preserve_mixed_labels_in_single_batch()
+    test_replay_across_hash_seeds()
+    test_native_worker_limits()
+    test_reproduction_worker_limits()
     test_scenario_trial_order_and_nested_calls()
     test_ordered_candidates_and_search_limits()
     test_parallel_alternative_paths()
     test_repeated_simulation_streams()
+    test_line_graph_attacks_with_string_labels()
+    test_seeded_defenses_with_string_labels()
     test_constructor_setting_and_first_run_figures()
     test_worker_settings_and_errors()
 

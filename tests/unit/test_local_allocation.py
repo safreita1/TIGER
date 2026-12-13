@@ -138,14 +138,14 @@ def test_local_allocation_validation():
         except ValueError:
             pass
         else:
-            assert False, options
+            raise AssertionError(options)
     for model in ['motter_lai', 'crucitti', 'legacy_redistribution']:
         try:
             Cascading(graph, model=model, allocation='max_flow')
         except ValueError:
             pass
         else:
-            assert False, model
+            raise AssertionError(model)
 
 
 def test_local_allocation_custom_labels_and_ties():
@@ -180,7 +180,7 @@ def test_random_local_workload_conservation():
         capacities = {node: loads[node] + float(rng.randint(0, 12)) for node in graph}
         for allocation in ['degree', 'greedy', 'proportional', 'max_flow']:
             cascade = make_cascade(graph, loads, capacities, [0, 1, 2], allocation)
-            for step in range(10):
+            for _ in range(10):
                 before = cascade.load.copy()
                 failed = cascade.failed.copy()
                 cascade.run_local_load_sharing_step()

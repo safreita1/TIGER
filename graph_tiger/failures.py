@@ -4,6 +4,8 @@ import math
 from numbers import Integral, Real
 from random import Random
 
+import networkx as nx
+
 
 def sample_failures(graph, asset='node', count=None, probability=None, weights=None,
                     groups=None, trials=1, seed=None, regimes=None, positions=None,
@@ -26,7 +28,7 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
     :return: list of fixed cases for evaluate or optimize
     """
 
-    if graph.is_directed() or graph.is_multigraph() or asset not in ['node', 'edge']:
+    if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph) or asset not in ['node', 'edge']:
         raise ValueError('choose node or edge failures on a simple undirected graph')
     if not isinstance(trials, Integral) or trials < 1:
         raise ValueError('trials must be a positive integer')
@@ -49,8 +51,12 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
 
     n = len(units)
     def probabilities(p):
-        rates = [p] * n if isinstance(p, Real) else list(p)
-        if len(rates) != n or any(not 0 <= rate <= 1 for rate in rates):
+        if isinstance(p, Real):
+            if not 0 <= p <= 1:
+                raise ValueError('probability must be between zero and one')
+            return [p] * n
+        rates = list(p)
+        if len(rates) != n or any(not isinstance(rate, Real) or not 0 <= rate <= 1 for rate in rates):
             raise ValueError('provide probabilities between zero and one for all sampling units')
         return rates
 

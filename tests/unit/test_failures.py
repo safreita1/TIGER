@@ -33,7 +33,18 @@ def test_common_causes():
         raise AssertionError(options)
 
 
+def test_probability_vectors_match_the_sampling_units():
+    import pytest
+
+    graph = nx.path_graph(4)
+    groups = [[0, 1], [2, 3]]
+    for rates in [[.5], [.5, .5, .5, .5], [0., 2.], [1., float('nan')]]:
+        with pytest.raises(ValueError, match='sampling units'):
+            sample_failures(graph, probability=rates, groups=groups, seed=7)
+
+
 def main():
+    test_probability_vectors_match_the_sampling_units()
     test_failure_samples()
     test_common_causes()
 

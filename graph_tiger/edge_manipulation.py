@@ -44,6 +44,8 @@ def _perron_vector(vector):
     if np.iscomplexobj(vector):
         raise RuntimeError('the leading eigenvector was not numerically real')
     vector = np.asarray(vector, dtype=float).reshape(-1)
+    if not np.isfinite(vector).all():
+        raise RuntimeError('the leading eigenvector was not finite')
     if vector.sum() < 0:
         vector = -vector
     tolerance = 1e-10 * max(1.0, float(np.max(np.abs(vector))))
@@ -102,6 +104,8 @@ def leading_eigenpair(graph):
         left = right.copy()
 
     inner_product = float(left @ right)
+    if not np.isfinite(value):
+        raise RuntimeError('the leading eigenvalue was not finite')
     if inner_product <= 0:
         raise RuntimeError('leading eigenvectors have a nonpositive inner product')
     left = left / inner_product
@@ -301,7 +305,7 @@ def spectral_candidates(graph, modes=5, per_end=10, minimum_degree=2, retirement
         values, vectors = eigsh(matrix, k=modes + 1, sigma=-.001, which='LM', OPinv=inverse,
                                 tol=1e-9, v0=np.random.default_rng(234).normal(size=n))
     values, vectors = values[1:modes + 1], vectors[:, 1:modes + 1]
-    if np.max(np.linalg.norm(matrix @ vectors - vectors * values, axis=0)) > 1e-6:
+    if not np.all(np.linalg.norm(matrix @ vectors - vectors * values, axis=0) <= 1e-6):
         raise ArithmeticError('low Laplacian modes failed residual check')
     nodes = list(graph)
     index = {v: i for i, v in enumerate(nodes)}
@@ -346,7 +350,7 @@ def _fiedler(matrix, start=0):
                     break
                 scale = 1 / np.sqrt(degree - start)
                 op = LinearOperator(matrix.shape, dtype=float,
-                                    matvec=lambda x: scale * (adjacency @ (scale * x)))
+                                    matvec=lambda x, scale=scale: scale * (adjacency @ (scale * x)))
                 vals, vecs = eigsh(op, k=3, which='LA', tol=1e-11, v0=initial)
                 q = scale * vecs[:, 1]
                 value = start + (1 - vals[1]) / (vals[1] * (q @ q))
@@ -360,7 +364,7 @@ def _fiedler(matrix, start=0):
         values, vectors = eigsh(matrix, k=3, sigma=-0.001, OPinv=inverse,
                                 which='LM', tol=1e-12, v0=initial)
     q = vectors[:, 1]
-    if np.linalg.norm(matrix @ q - values[1] * q) > 1e-8:
+    if not np.linalg.norm(matrix @ q - values[1] * q) <= 1e-8:
         raise ArithmeticError('unreliable Fiedler vector')
     if values[2] - values[1] <= 1e-11:
         raise ValueError('repeated Fiedler eigenvalue, use direct greedy search')

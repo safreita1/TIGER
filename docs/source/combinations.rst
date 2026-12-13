@@ -34,6 +34,8 @@ mean trajectory with its built-in attack or defense schedule.
 A complete example
 ------------------
 
+A **scenario** describes one sequence of events. A **trial** repeats that sequence with a fresh random draw. The two scenarios below each run three times. Search uses the mean across those six trials to choose one common plan.
+
 A defender can protect one site after two epidemic rounds. A degree-based
 attack then targets two sites. Choose protection for pair connectivity,
 then report the infection peak as a second outcome. The two delays below
@@ -66,10 +68,14 @@ change when the attack occurs relative to protection.
 Protection prevents explicit removal. A protected site can still become
 infected. To interrupt transmission use ``blocked_nodes`` or ``blocked_edges``.
 For a new assessment keep the plan fixed and supply fresh scenarios or seeds.
-See :doc:`parallelism` for how the two calls divide work.
+See :ref:`worker-settings` for how the two calls divide work.
+
+.. _event-guide:
 
 Timing, failures and responses
 ------------------------------
+
+The example needs a timeline because the same action can have a different effect before and after an attack. Use a fixed scenario when only the final graph matters.
 
 A fixed case applies the plan **before** ``remove_nodes`` and then
 ``remove_edges``. A timeline uses list order. Events at the same time
@@ -97,7 +103,7 @@ a positive ``weight`` in either form. Do not mix fixed outage keys and
        and blocked attempts. Retiring an asset in a plan is a different
        operation from failing it in an outage.
    * - ``attack``, ``defense``
-     - Use a :doc:`named policy <parallelism>` and optional ``budget``
+     - Use a `named policy <parallelism.html#policy-devices>`_ and optional ``budget``
        (default one). An attack counts attempts by default. Set
        ``budget_rule='successes'`` to continue past protected targets where
        the ranking permits. A node defense protects future targets.
@@ -126,8 +132,12 @@ groups, and an overlapping failed asset appears once. Pass the resulting
 list to both calls. Ten sampled cases and five trials per case mean fifty
 realizations per evaluated plan.
 
+.. _process-start:
+
 What changes when a process starts
 ----------------------------------
+
+The start event creates the state that later rounds will update. An epidemic tracks infection, an influence model tracks adoption, and a cascade tracks load. Choose an outcome that the selected process records.
 
 .. list-table:: Timeline models and useful outcomes
    :name: timeline-models
@@ -183,13 +193,17 @@ models require a node attack when using an attack selector. Explicit
 returns infected counts for SIS and recovered counts for SIR. Use the
 timeline metrics above to compare both models on the same outcome.
 
+.. _search-numerics:
+
 Choosing the search and its numerical options
 ---------------------------------------------
+
+Once you can score a fixed plan, decide how much of the candidate pool to search. A method chooses actions, a screen narrows the pool, and an update reuses work from the previous graph.
 
 Use a simple undirected graph without self-loops. Supply ``remove_node``,
 ``remove_edge``, ``add_edge``, ``rewire_edge``, ``protect_node``,
 ``protect_edge`` or ``portfolio``. A portfolio accepts explicit, costed
-candidate dictionaries. See :doc:`api-plans` for the action fields.
+candidate dictionaries. See :ref:`costed-actions` for the action fields.
 
 .. list-table:: Search combinations
    :name: search-combinations
@@ -251,7 +265,7 @@ supported measures. A screen changes which proposals receive a full score.
 An update changes how a score is computed. For betweenness, ``k`` samples
 source nodes, while the attack selector uses ``approx`` for sources and
 ``k`` for the number of targets. The alternative-path score uses ``k``
-for routes and ``q`` for pairs. See :doc:`measures` for spectral truncation.
+for routes and ``q`` for pairs. See `spectral truncation <measures.html#approximation-and-runtime>`_.
 
 For a rewire choose ``replacement``, ``fixed_endpoint`` or
 ``degree_preserving``. One degree-preserving swap replaces two edges and
@@ -260,8 +274,12 @@ costs two by default. Use ``budget_unit='swaps'`` to count it once.
 ``after`` and ``stop_reason`` before interpreting a result. The default
 ``max_evaluations`` is 100,000. Restrict ``candidates`` before raising it.
 
+.. _weighted-plans:
+
 Weights, outages and replay
 ---------------------------
+
+A larger edge value can mean a longer trip or a stronger connection. Specify the meaning before searching, then keep it fixed for the comparison. The table applies to explicit edge weights in the plan API.
 
 .. list-table:: Interpreting a positive edge field with ``weight_kind``
    :class: support-table
@@ -316,5 +334,5 @@ flow or delivery and does not by itself specify route length.
   Override ``measure_options`` explicitly when rescoring an approximate
   plan exactly. A new worker count changes execution only.
 
-See :doc:`plans` for the thirteen downloadable studies and :doc:`api-plans`
+See :ref:`the first of thirteen downloadable studies <plan-01>` and :doc:`api-plans`
 for signatures, action dictionaries and metric options.

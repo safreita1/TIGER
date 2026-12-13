@@ -70,10 +70,13 @@ def read_oregon_graph(path):
     """Read a whitespace- or colon-delimited undirected Oregon edge list."""
 
     path = Path(path)
-    delimiter = ':' if ':' in path.read_text(encoding='utf-8', errors='ignore')[:4096] else None
-    graph = nx.read_edgelist(path, comments='#', delimiter=delimiter, nodetype=str)
+    with path.open(encoding='utf-8') as stream:
+        lines = (line.partition('#')[0].strip() for line in stream)
+        first = next((line for line in lines if line), '')
+    delimiter = ':' if ':' in first else None
+    graph = nx.read_edgelist(path, comments='#', delimiter=delimiter, nodetype=str.strip)
     graph.remove_edges_from(nx.selfloop_edges(graph))
-    if not nx.is_connected(graph):
+    if not graph or not nx.is_connected(graph):
         raise ValueError('{} is not connected'.format(path))
     return graph
 
@@ -125,6 +128,8 @@ def approximation_correlation(graph, budget, trials=100, seed=0):
 
     if budget <= 0 or budget > graph.number_of_edges():
         raise ValueError('budget must be between 1 and the number of edges')
+    if budget == graph.number_of_edges():
+        raise ValueError('deleting all edges leaves no variation for a correlation')
     if trials < 2:
         raise ValueError('trials must be at least 2 to compute a correlation')
 
@@ -141,6 +146,9 @@ def approximation_correlation(graph, budget, trials=100, seed=0):
         changed.remove_edges_from(removed)
         actual.append(_spectral_radius(changed))
         approximate.append(leading - sum(scores[edge] for edge in removed))
+    for values in (actual, approximate):
+        if not np.isfinite(values).all() or np.allclose(values, values[0], atol=1e-12, rtol=1e-12):
+            raise ValueError('correlation requires finite values with variation in both series')
     return float(np.corrcoef(actual, approximate)[0, 1])
 
 
@@ -150,6 +158,7 @@ def run_dataset(name, graph, budgets=PAPER_BUDGETS, trials=100, seed=0,
 
     if require_paper_fingerprint:
         verify_paper_fingerprint(name, graph)
+    matches = (graph.number_of_nodes(), graph.number_of_edges()) == PAPER_FINGERPRINTS.get(name)
     study_graph = graph.to_directed() if bidirected else graph
     rows = []
     for budget in budgets:
@@ -159,7 +168,7 @@ def run_dataset(name, graph, budgets=PAPER_BUDGETS, trials=100, seed=0,
             study_graph, budget, trials=trials, seed=seed + budget
         )
         reported = None
-        if name in PAPER_CORRELATIONS and budget in PAPER_BUDGETS:
+        if matches and budget in PAPER_BUDGETS:
             reported = PAPER_CORRELATIONS[name][PAPER_BUDGETS.index(budget)]
         rows.append({
             'dataset': name,
@@ -175,11 +184,10 @@ def run_dataset(name, graph, budgets=PAPER_BUDGETS, trials=100, seed=0,
             'paper_correlation': reported,
             'absolute_difference': (None if reported is None
                                     else abs(observed - reported)),
-            'exact_paper_fingerprint': (
-                (graph.number_of_nodes(), graph.number_of_edges())
-                == PAPER_FINGERPRINTS.get(name)
-            ),
+            'exact_paper_fingerprint': matches,
         })
+    if not rows:
+        raise ValueError('no requested budget fits the graph')
     return rows
 
 

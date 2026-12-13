@@ -1,15 +1,32 @@
+import os
+import networkx as nx
 import numpy as np
 from collections import defaultdict
 from collections.abc import Mapping
 from numbers import Real
 
 from graph_tiger.simulations import Simulation
-from graph_tiger.graphs import *
-from graph_tiger.measures import run_measure
+from graph_tiger.graphs import electrical
+from graph_tiger.measures import run_measure, _betweenness_samples
 from graph_tiger.attacks import run_attack_method, get_attack_category
 from graph_tiger.defenses import run_defense_method, get_defense_category
 from graph_tiger.edge_manipulation import _apply_defense_step
 from graph_tiger.utils import networkx_backend_kwargs
+
+
+def _largest_surviving_component(graph, remaining):
+    """Count components directly on the original adjacency, consuming a fresh survivor set."""
+
+    largest = 0
+    while len(remaining) > largest:
+        before = len(remaining)
+        stack = [remaining.pop()]
+        while stack and remaining:
+            neighbors = remaining.intersection(graph[stack.pop()])
+            remaining.difference_update(neighbors)
+            stack.extend(neighbors)
+        largest = max(largest, before - len(remaining))
+    return largest
 
 
 class Cascading(Simulation):
@@ -62,6 +79,8 @@ class Cascading(Simulation):
     :param kwargs: see parent class Simulation for additional options
     """
 
+    _batch_history = 'none'
+
     def __init__(self, graph, model='motter_lai', runs=10, steps=100, l=0.8, r=0.2,
                  beta=0, allocation='degree', initial_load=None, capacities=None,
                  initial_failures=None, overload_tolerance=0, **kwargs):
@@ -77,7 +96,7 @@ class Cascading(Simulation):
             'capacities': capacities,
             'initial_failures': initial_failures,
             'overload_tolerance': overload_tolerance,
-            'c': len(graph),
+            'c': len(self.graph_og),
 
             'robust_measure': 'largest_connected_component',
 
@@ -98,8 +117,6 @@ class Cascading(Simulation):
         if self.prm['model'] == 'crucitti':
             self.prm['robust_measure'] = 'network_efficiency'
 
-        self.graph = self.graph_og.copy()
-
         if self.prm['plot_transition'] or self.prm['gif_animation']:
             self.node_pos, self.edge_pos = self.get_graph_coordinates()
 
@@ -111,7 +128,7 @@ class Cascading(Simulation):
             self.capacity_og = (dict(self.graph_og.degree()) if self.prm['initial_load'] is None
                                 else self.prm['initial_load'].copy())
         else:
-            self.capacity_og = self.get_load(self.graph_og)
+            self.capacity_og = self._initial_load()
         self.capacity_initial = {n: (1.0 + self.prm['r']) * value
                                  for n, value in self.capacity_og.items()}
         if self.prm['capacities'] is not None:
@@ -140,9 +157,9 @@ class Cascading(Simulation):
             raise ValueError('unknown cascading model')
         if self.prm['backend'] not in ['auto', 'cpu', 'gpu']:
             raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-        if self.prm['min_gpu_nodes'] < 0:
+        if self.prm['min_gpu_nodes'] is not None and self.prm['min_gpu_nodes'] < 0:
             raise ValueError('min_gpu_nodes must be nonnegative')
-        if self.prm['l'] < 0 or self.prm['l'] > 1:
+        if not 0 <= self.prm['l'] <= 1:
             raise ValueError('l must satisfy 0 <= l <= 1')
         if not np.isfinite(self.prm['r']) or self.prm['r'] < 0:
             raise ValueError('r must be nonnegative')
@@ -183,8 +200,31 @@ class Cascading(Simulation):
             if self.prm['attack'] is not None and self.prm['initial_failures'] is None:
                 if get_attack_category(self.prm['attack']) != 'node':
                     raise ValueError('the selected cascading model requires a node attack')
-        if len(self.graph_og) > 0 and self.prm['c'] is not None and self.prm['c'] <= 0:
-            raise ValueError('c must be positive')
+        if self.prm['defense'] is not None and self.prm['k_d'] and not get_defense_category(self.prm['defense']):
+            raise ValueError('unknown defense')
+        if self.graph_og and self.prm['c'] is not None and self.prm['model'] != 'local_load_sharing':
+            _betweenness_samples(self.graph_og, self.prm['c'], vertex=True)
+
+    def _initial_load(self):
+        """Reuse intact CPU betweenness across sweeps, never the evolving load."""
+
+        if self._prepared is None or self.prm['backend'] != 'cpu' or type(self) is not Cascading:
+            return self.get_load(self.graph_og)
+
+        samples = self.prm['c']
+        sampled = samples is not None and samples < len(self.graph_og)
+        if sampled and self.prm['seed'] is None:
+            return self.get_load(self.graph_og)
+
+        key = (samples, self.prm['seed']) if sampled else None
+        cached = self._prepared.cascade_load
+        if cached is None or cached[0] != key:
+            load = self.get_load(self.graph_og)
+            self._prepared.cascade_load = (key, load.copy())
+            return load
+        if sampled:
+            self.get_random_seed()  # Match the sampled centrality draw on a cache miss.
+        return cached[1].copy()
 
     def get_load(self, graph, weight=None):
         """
@@ -284,7 +324,10 @@ class Cascading(Simulation):
 
         self.begin_reset()
 
-        self.graph = self.graph_og.copy()
+        # Node failures change sets, whereas edge policies and Crucitti change the graph.
+        edits = (self.prm['model'] == 'crucitti' or get_attack_category(self.prm['attack']) == 'edge'
+                 or get_defense_category(self.prm['defense']) == 'edge')
+        self.graph = self.graph_og.copy() if edits or self._record_history else self.graph_og
         self.protected = set()
         self.failed = set()
         self.failed_edges = set()
@@ -331,6 +374,7 @@ class Cascading(Simulation):
                                                         min_gpu_nodes=self.prm['min_gpu_nodes']))
                 for n in self.protected:
                     self.capacity[n] = 2 * self.capacity[n]
+                self.prm['max_val'] = max(self.capacity.values(), default=0)
 
             elif get_defense_category(self.prm['defense']) == 'edge':
                 # Keep failed sources for load accounting, but only select
@@ -368,6 +412,11 @@ class Cascading(Simulation):
 
         nodes_functioning = set(self.graph.nodes).difference(self.failed)
 
+        if (not self._record_history and self.prm['backend'] == 'cpu'
+                and self.prm['robust_measure'] == 'largest_connected_component'):
+            self.sim_info[step] = {'measure': _largest_surviving_component(self.graph, nodes_functioning)}
+            return
+
         measure = 0
         if len(nodes_functioning) > 0:
             graph_ = self.graph.subgraph(nodes_functioning)
@@ -380,6 +429,10 @@ class Cascading(Simulation):
                     backend=self.prm['backend'],
                     min_gpu_nodes=self.prm['min_gpu_nodes']
                 )
+
+        if not self._record_history:
+            self.sim_info[step] = {'measure': measure}
+            return
 
         self.sim_info[step] = {
             'status': [self.load.get(n, 0) for n in self.graph_og.nodes],

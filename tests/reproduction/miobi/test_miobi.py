@@ -14,7 +14,7 @@ from tests.reproduction.miobi.run import jobs
 @pytest.fixture
 def adj():
     g = nx.barabasi_albert_graph(90, 3, seed=17)
-    return sparse.csr_matrix(nx.to_scipy_sparse_array(g, dtype=float))
+    return sparse.csr_matrix(nx.to_numpy_array(g, dtype=float))
 
 
 def test_input_mapping_and_printed_budgets():
@@ -127,3 +127,58 @@ def test_ranked_pairs_realize_distinct_full_budget(adj):
     v = baselines.perron(adj)
     u, w = np.where(np.triu(adj.toarray() == 0, 1))
     np.testing.assert_allclose(v[p] * v[r], np.sort(v[u] * v[w])[::-1][:35])
+
+
+def test_saved_snapshots_retain_their_own_budget(adj):
+    for method in [core.break_edge, core.break_node, core.make_edge]:
+        snapshots = list(method(adj, 3, False))
+        sizes = [snapshot().nnz for snapshot in snapshots]
+        if method == core.make_edge:
+            assert sizes == [adj.nnz + 2 * k for k in [1, 2, 3]]
+        else:
+            assert adj.nnz > sizes[0] > sizes[1] > sizes[2]
+
+
+def test_random_pairs_reject_unavailable_budget():
+    from unittest.mock import Mock
+
+    graph = core.graph(3, [0, 1], [1, 2])
+    rng = Mock()
+    rng.integers.side_effect = AssertionError('infeasible sampling should not start')
+    with pytest.raises(ValueError, match='nonedges'):
+        baselines.random_pairs(graph, 2, rng)
+
+
+def test_validate_cached_results():
+    import json
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from tests.reproduction.miobi.run import execute
+
+    job = ('O-A', 2, 'MIOBI-Naive', 0, (1,))
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        path = root / 'O-A-2-MIOBI-Naive-0-1.json'
+        row = dict(graph=job[0], table=2, method=job[2], trial=0, k=1, seconds=.2)
+        path.write_text(json.dumps([row]))
+        assert execute('timing', job, root, root, 2.) == [row]
+        for fields in [{}, dict(change_pct=True), dict(change_pct=1., seconds=np.inf),
+                       dict(change_pct=1., seconds=-1.), dict(change_pct=np.nan)]:
+            path.write_text(json.dumps([dict(row, **fields)]))
+            with pytest.raises(ValueError, match='Bad cache'):
+                execute('miobi', job, root, root, 2.)
+
+
+def test_netgel_report_requires_one_valid_comparison_per_graph():
+    import pandas as pd
+    from tests.reproduction.miobi.report import check_netgel
+
+    table = data.TARGETS[4]
+    rows = [dict(graph=g, k=k, unique_edges=(k + 1) // 2, paper_pct=table['NetGel'][g],
+                 change_pct=table['NetGel'][g], gap_pp=0.) for g, k in table['budget'].items()]
+    check_netgel(pd.DataFrame(rows))
+    for change in [rows[1], dict(unique_edges=6), dict(k=7), dict(gap_pp=np.nan),
+                   dict(change_pct=np.inf), dict(change_pct=0.), dict(paper_pct=0.)]:
+        invalid = [dict(rows[0], **change)] + rows[1:]
+        with pytest.raises(ValueError, match='NetGel'):
+            check_netgel(pd.DataFrame(invalid))

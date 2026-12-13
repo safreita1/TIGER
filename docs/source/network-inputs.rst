@@ -16,7 +16,7 @@ What is supported out of the box?
 
 .. raw:: html
 
-   <p>TIGER 0.9.0 provides four generators, fourteen named datasets, and ten toy graphs. Names are case-sensitive. Print the installed version’s catalog rather than guessing a loader key:</p><pre><code>from graph_tiger.graphs import graph_loader, get_graph_options
+   <p>Use a toy graph to check a calculation, a generator to vary one property, or a dataset to study a particular network. TIGER 0.9.0 provides four generators, fourteen named datasets, and ten toy graphs. Names are case-sensitive. Print the installed version’s catalog rather than guessing a loader key:</p><pre><code>from graph_tiger.graphs import graph_loader, get_graph_options
 
    print(get_graph_options())
    G = graph_loader(&quot;karate&quot;)
@@ -46,6 +46,8 @@ Generate a synthetic network
 
    <span id="datasets"></span>
 
+.. _dataset-catalog:
+
 Load a named dataset
 --------------------
 
@@ -56,6 +58,21 @@ Load a named dataset
    G = graph_loader(&quot;ky2&quot;)
    power = graph_loader(&quot;electrical&quot;)
    internet = graph_loader(&quot;as_733&quot;)</code></pre><div class="table-scroll"><table><thead><tr><th>Loader key</th><th>Network</th><th>Preprocessing / notes</th></tr></thead><tbody><tr><td>karate</td><td>Zachary’s 34-node karate-club social network</td><td>Available through NetworkX; no download. Preserves its supplied edge weights.</td></tr><tr><td>ky2</td><td>Kentucky water-distribution network</td><td>Junction-to-junction pipe links, node positions, integer relabeling, largest connected component. Not a road network or a hydraulic simulator.</td></tr><tr><td>electrical</td><td>Western-US power-grid topology</td><td>Reads power.gml and retains its largest component; 4,941 nodes in the documented study.</td></tr><tr><td>as_733</td><td>Internet autonomous systems, AS-733 snapshot as19971108</td><td>Largest component; integer relabeling.</td></tr><tr><td>oregon_1</td><td>Internet autonomous systems, Oregon-1</td><td>Largest component; a different dataset from AS-733.</td></tr><tr><td>p2p_gnuetella08</td><td>Gnutella peer-to-peer network</td><td>Converts to undirected; largest component. Use this exact loader spelling.</td></tr><tr><td>wiki_vote</td><td>Wikipedia voting network</td><td>Converts to undirected; largest component. Vote direction is discarded.</td></tr><tr><td>email_eu_all</td><td>EU email network</td><td>Converts to undirected; largest component.</td></tr><tr><td>enron_email</td><td>Enron email network</td><td>Undirected edge list; largest component.</td></tr><tr><td>dblp</td><td>DBLP coauthorship network</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_grqc</td><td>General relativity / quantum cosmology collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_hep_th</td><td>High-energy theory collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_astro_ph</td><td>Astrophysics collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>cit_hep_th</td><td>High-energy theory citations</td><td>Converts to undirected; largest component. Citation direction is discarded.</td></tr></tbody></table></div><p>Most empirical loaders retain only the largest connected component. That changes the population under study; their returned graphs are not necessarily the complete raw datasets. KY-2 contains 809 nodes in the documented experiments. <a href="guide-results/manifest.json">Recorded dataset fingerprints and preprocessing</a> identify the exact study inputs.</p>
+
+Some source files include links from a node to itself. For example, the
+AS-733 loader preserves those links. To use that graph with ``evaluate`` or
+``optimize``, remove self-loops on a copy and keep the source graph for
+comparison.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.graphs import graph_loader
+
+   original = graph_loader("as_733")
+   simple = original.copy()
+   simple.remove_edges_from(list(nx.selfloop_edges(simple)))
+   assert nx.number_of_selfloops(simple) == 0
 
 .. _network-inputs-dataset-files:
 
@@ -93,7 +110,7 @@ Load a small toy graph
    <p>These examples require no downloads and are useful for checking a measure or following individual simulation steps.</p><div class="table-scroll"><table><thead><tr><th>Key</th><th>Structure</th></tr></thead><tbody><tr><td>o4</td><td>Four isolated nodes</td></tr><tr><td>p4</td><td>Four-node path</td></tr><tr><td>s4</td><td>Four-node star</td></tr><tr><td>c4</td><td>Four-node cycle</td></tr><tr><td>k4-1</td><td>Four-node complete graph minus one edge</td></tr><tr><td>k4-2</td><td>Four-node complete graph</td></tr><tr><td>c4_no_bridge</td><td>Two disconnected four-node cycles</td></tr><tr><td>c4_1_bridge</td><td>Two cycles joined by one link</td></tr><tr><td>c4_2_bridge</td><td>Two cycles joined by two links</td></tr><tr><td>c4_3_bridge</td><td>Two cycles joined by three parallel links; returns a MultiGraph</td></tr></tbody></table></div><pre><code>from graph_tiger.graphs import graph_loader
 
    G = graph_loader(&quot;p4&quot;)
-   print(list(G.edges()))</code></pre><p>The parallel-link example <code>c4_3_bridge</code> is an exception to the simple-graph convention. Its availability does not imply that every measure, attack, or simulation supports parallel edges. Use a simple undirected graph for the main workflows in these guides.</p>
+   print(list(G.edges()))</code></pre><p>The parallel-link example <code>c4_3_bridge</code> is an exception to the simple-graph convention. For unweighted vertex betweenness, parallel links represent one neighbor. Average edge betweenness divides the total by the number of individual links. Other measures, attacks and simulations may require a simple graph. Use a simple undirected graph for the main workflows in these guides.</p>
 
 .. _network-inputs-your-own:
 
@@ -101,8 +118,12 @@ Load a small toy graph
 
    <span id="your-own"></span>
 
+.. _network-file:
+
 Load your own network
 ---------------------
+
+Choose a reader that preserves the information you will need. A list of links is enough for reachability. Travel times, node locations or isolated sites need extra fields or a richer file format.
 
 .. _network-inputs-edge-list:
 
@@ -159,6 +180,8 @@ Read CSV, weighted edges, GraphML, or GML
 Check representation before analysis
 ------------------------------------
 
+Before measuring the graph, compare its node count, edge count and direction with the data you started from. A change in any of these can alter what a score means.
+
 .. raw:: html
 
    <p>Directed-to-undirected conversion discards direction; collapsing parallel edges discards multiplicity and needs an explicit rule for combining weights. Retaining only the largest component discards other nodes. Make these choices because they fit the study, not because the loader happens to do them. Disconnected graphs are valid inputs for some measures, but not for all path-based quantities.</p>
@@ -169,10 +192,16 @@ Check representation before analysis
 
    <span id="section-1"></span>
 
+.. _graph-weights:
+
 Which operations read weights?
 ------------------------------
 
+A link weight can mean distance, strength or capacity. The table describes
+direct calls and simulation classes. For ``evaluate`` and ``optimize``,
+:ref:`specify what the weights mean <weighted-plans>` explicitly.
+
 .. raw:: html
 
-   <div class="table-scroll"><table><thead><tr><th>Operation</th><th>TIGER 0.9.0 behavior</th></tr></thead><tbody><tr><td>Spectral measures and NetShield</td><td>Read the NetworkX weight attribute; missing weights mean 1.</td></tr><tr><td>Path measures, ID/IB/RD/RB attacks</td><td>Use unweighted degree or hop-based paths. Edge-degree attack score is d(u)d(v).</td></tr><tr><td>SIS and SIR</td><td>Use one transmission probability b per infected–susceptible edge; ignore edge weights.</td></tr><tr><td>Influence models</td><td>Independent and competitive cascades may follow directed edges and edge-specific probabilities. Linear threshold reads edge weights and node thresholds. Voter currently requires an undirected graph.</td></tr><tr><td>Motter–Lai</td><td>Unweighted shortest-path betweenness; input edge weights are not traffic distances.</td></tr><tr><td>Local load sharing</td><td>Defaults use intact unweighted degree for initial load and recipient weights; supplied loads, capacities, failures, and headroom-based allocation policies are also supported.</td></tr><tr><td>Crucitti</td><td>Initial incident-edge efficiency is 1; simulated efficiencies determine routing distances.</td></tr></tbody></table></div><p>A spectral diagnostic computed from weighted contacts need not describe an unweighted epidemic on those same links. For an unweighted study, set every weight to 1 before both selection and simulation. Some karate-club examples retain NetworkX’s supplied weights; the preventive-defense and SIR-ensemble studies explicitly use unit weights.</p>
+   <div class="table-scroll"><table><thead><tr><th>Operation</th><th>TIGER 0.9.0 behavior</th></tr></thead><tbody><tr><td>Spectral measures and NetShield</td><td>Read the NetworkX weight attribute; missing weights mean 1.</td></tr><tr><td>Direct path measures, degree and betweenness attacks</td><td>Use unweighted degree or hop-based paths. Edge-degree attack score is d(u)d(v).</td></tr><tr><td>SIS and SIR</td><td>Use one transmission probability b per infected–susceptible edge; ignore edge weights.</td></tr><tr><td>Influence models</td><td>Independent and competitive cascades may follow directed edges and edge-specific probabilities. Linear threshold reads edge weights and node thresholds. Voter currently requires an undirected graph.</td></tr><tr><td>Motter–Lai</td><td>Unweighted shortest-path betweenness; input edge weights are not traffic distances.</td></tr><tr><td>Local load sharing</td><td>Defaults use intact unweighted degree for initial load and recipient weights; supplied loads, capacities, failures, and headroom-based allocation policies are also supported.</td></tr><tr><td>Crucitti</td><td>Initial incident-edge efficiency is 1; simulated efficiencies determine routing distances.</td></tr></tbody></table></div><p>A spectral diagnostic computed from weighted contacts need not describe an unweighted epidemic on those same links. For an unweighted study, set every weight to 1 before both selection and simulation. Some karate-club examples retain NetworkX’s supplied weights; the preventive-defense and SIR-ensemble studies explicitly use unit weights.</p>
     <p><a href="api-graphs.html">Graph loader API and source</a> · <a href="measures.html">Robustness measures</a></p>

@@ -2,7 +2,7 @@
 
 from email.parser import BytesParser
 from importlib.metadata import version as installed_version
-from importlib.util import find_spec
+from importlib import import_module
 import json
 from pathlib import Path
 import re
@@ -20,9 +20,10 @@ def check_install(version):
     assert len(TARGETS) == 3
     for module in ['experiments.attack.attack_experiments', 'experiments.defense.defense_experiments',
                    'experiments.cascading.local_allocation', 'experiments.diffusion.sim_diffusion',
-                   'experiments.robustness.gpu_benchmarks', 'experiments.gpu_application_benchmarks']:
-        assert find_spec(module), module
-    result = subprocess.run(['tiger-gpu-status', '--json'], capture_output=True)
+                   'experiments.robustness.gpu_benchmarks', 'experiments.gpu_application_benchmarks',
+                   'experiments.robustness.approximation_experiments', 'experiments.robustness.miobi.run']:
+        import_module(module)
+    result = subprocess.run(['tiger-gpu-status', '--json'], capture_output=True, check=False)
     available = json.loads(result.stdout)['cupy']['available']
     assert result.returncode == (0 if available else 1)
     print('Installed', version, graph_tiger.__file__, 'GPU ready', available)
@@ -45,7 +46,6 @@ def main():
         assert not any(p.startswith('tests/') for p in wheel.namelist()), 'top-level tests package in wheel'
         assert not any(Path(p).name.startswith('test_') for p in wheel.namelist())
         data = (root / reference).read_bytes().replace(b'\r\n', b'\n')
-        assert not any(Path(name).name.startswith('test_') for name in wheel.namelist())
         assert wheel.read('experiments/robustness/miobi/published.csv').replace(b'\r\n', b'\n') == data
         assert source.extractfile(prefix + '/' + reference).read().replace(b'\r\n', b'\n') == data
         for name in files:

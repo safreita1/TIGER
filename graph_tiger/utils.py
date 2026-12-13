@@ -16,18 +16,18 @@ _AUTO_GPU_THRESHOLDS = {
     'average_distance': 250,
     'average_inverse_distance': 250,
     'diameter': 250,
-    'average_vertex_betweenness': 500,
+    'average_vertex_betweenness': {True: 250, False: 500},
     'average_edge_betweenness': 5000,
-    'average_clustering_coefficient': 5000,
+    'average_clustering_coefficient': 1000,
     'pagerank': 5000,
     'eigenvector': 5000,
     'motter_lai': 1000,
     'spectral_radius': 20000,
     'spectral_gap': 20000,
     'algebraic_connectivity': 20000,
-    'natural_connectivity': {True: 250, False: None},
-    'number_spanning_trees': {True: 250, False: 20000},
-    'effective_resistance': {True: 250, False: 20000},
+    'natural_connectivity': {True: 500, False: None},
+    'number_spanning_trees': {True: 500, False: 20000},
+    'effective_resistance': {True: 500, False: 20000},
     'spectral_scaling': None,
     'generalized_robustness_index': None,
     'largest_connected_component': None,
@@ -175,13 +175,14 @@ def networkx_gpu_status():
 
 
 def select_networkx_backend(
-        graph, backend='auto', min_gpu_nodes=None, operation=None):
+        graph, backend='auto', min_gpu_nodes=None, operation=None, exact=True):
     """Resolve CPU NetworkX or its optional nx-cugraph backend.
 
     :param graph: NetworkX graph supplied to a dispatchable algorithm
     :param backend: auto, cpu, or gpu
     :param min_gpu_nodes: optional user override for the automatic threshold
     :param operation: algorithm name used by the measured automatic policy
+    :param exact: whether betweenness uses all sources
     :return: dictionary describing the selection
     """
 
@@ -190,10 +191,11 @@ def select_networkx_backend(
     if min_gpu_nodes is not None and min_gpu_nodes < 0:
         raise ValueError('min_gpu_nodes must be nonnegative')
 
-    threshold = (automatic_gpu_threshold(operation)
+    threshold = (automatic_gpu_threshold(operation, exact=exact)
                  if min_gpu_nodes is None else min_gpu_nodes)
 
-    status = networkx_gpu_status()
+    status = (networkx_gpu_status() if backend != 'cpu'
+              else dict(available=None, device_name=None))
     result = {
         'requested': backend,
         'selected': 'cpu',
@@ -228,18 +230,18 @@ def select_networkx_backend(
 
 
 def networkx_backend(
-        graph, backend='auto', min_gpu_nodes=None, operation=None):
+        graph, backend='auto', min_gpu_nodes=None, operation=None, exact=True):
     """Return the explicit NetworkX backend name for one graph algorithm."""
 
     selected = select_networkx_backend(
         graph, backend=backend, min_gpu_nodes=min_gpu_nodes,
-        operation=operation
+        operation=operation, exact=exact
     )['selected']
     return 'cugraph' if selected == 'gpu' else 'networkx'
 
 
 def networkx_backend_kwargs(
-        graph, backend='auto', min_gpu_nodes=None, operation=None):
+        graph, backend='auto', min_gpu_nodes=None, operation=None, exact=True):
     """Return backend-dispatch keywords compatible with the installed NetworkX.
 
     NetworkX releases before backend dispatch do not accept a ``backend``
@@ -249,7 +251,7 @@ def networkx_backend_kwargs(
     """
 
     selected = networkx_backend(
-        graph, backend, min_gpu_nodes, operation=operation
+        graph, backend, min_gpu_nodes, operation=operation, exact=exact
     )
     if selected == 'networkx' and not hasattr(nx, 'config'):
         return {}
@@ -304,7 +306,8 @@ def select_backend(
     if min_gpu_nodes is not None and min_gpu_nodes < 0:
         raise ValueError('min_gpu_nodes must be nonnegative')
 
-    status = gpu_status().copy()
+    status = (gpu_status() if backend != 'cpu'
+              else dict(available=None, device_name=None, free_memory=None))
     n = len(graph)
     exact = np.isinf(k) or k >= n
     threshold = (automatic_gpu_threshold(operation, exact=exact)
@@ -587,6 +590,12 @@ def _restore_laplacian_zero_modes(graph, eigpairs, k, eigvals_only):
     return restored_values, restored_vectors
 
 
+def _zero_spectrum(n, k, eigvals_only):
+    # ARPACK cannot start on the zero matrix. Any orthonormal basis works.
+    values = np.zeros(k)
+    return values if eigvals_only else (values, np.eye(n, k))
+
+
 def get_adjacency_spectrum(
         graph, k=np.inf, eigvals_only=False, which='LA', backend='cpu',
         min_gpu_nodes=None, use_gpu=None, operation=None):
@@ -632,25 +641,14 @@ def get_adjacency_spectrum(
         return np.array([]), np.empty((n, 0))
 
     matrix = get_sparse_graph(graph)
+    if not matrix.count_nonzero():
+        return _zero_spectrum(n, k, eigvals_only)
     if selected == 'gpu':
         return _gpu_sparse_spectrum(matrix, k, which, eigvals_only)
 
-    if n < 100:
-        dense = matrix.toarray()
-        values, vectors = eigh(dense)
-        if which in {'LM', 'SM'}:
-            order = np.abs(values).argsort()
-        else:
-            order = values.argsort()
-        if which in {'LA', 'LM'}:
-            order = order[::-1]
-        order = order[:k]
-        if eigvals_only:
-            return values[order]
-        return values[order], vectors[:, order]
-
     return eigsh(
-        matrix, k=k, which=which, return_eigenvectors=not eigvals_only
+        matrix, k=k, which=which, return_eigenvectors=not eigvals_only,
+        v0=np.random.default_rng(29).normal(size=n)
     )
 
 
@@ -696,6 +694,8 @@ def get_laplacian_spectrum(
     else:
         matrix = get_laplacian(graph)
         k = min(int(k), n - 1)
+        if not matrix.count_nonzero():
+            return _zero_spectrum(n, k, eigvals_only)
         if selected == 'gpu':
             # CuPy does not support SciPy's ``SM`` selector.  A graph
             # Laplacian is positive semidefinite, so ``SA`` is equivalent.

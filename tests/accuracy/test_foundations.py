@@ -81,7 +81,50 @@ def test_disruption_and_target_selection():
         assert run_attack_method(ring.copy(), method=method, k=2, seed=29) == expected
 
 
+def test_graph_atlas_measures():
+    """Check connected, fragmented and singleton graphs through seven nodes."""
+
+    for graph in nx.graph_atlas_g():
+        n = len(graph)
+        if not n:
+            continue
+        components = list(nx.connected_components(graph))
+        connected = len(components) == 1
+        distances = [d for _, paths in nx.all_pairs_shortest_path_length(graph) for d in paths.values() if d]
+        pairs = len(distances) // 2
+        adjacency = nx.to_numpy_array(graph)
+        lap = np.diag(adjacency.sum(axis=0)) - adjacency
+        values = np.linalg.eigvalsh(adjacency)
+        expected = {
+            'diameter': max(distances, default=0) if connected else None,
+            'average_distance': sum(distances) / max(1, len(distances)) if connected else None,
+            'average_inverse_distance': sum(1 / d for d in distances) / max(1, n * (n - 1)),
+            'spectral_radius': values[-1],
+            'spectral_gap': values[-1] - values[-2] if n > 1 else 0.,
+            'natural_connectivity': np.log(np.exp(values).mean()),
+            'algebraic_connectivity': np.linalg.eigvalsh(lap)[1] if n > 1 else 0.,
+            'number_spanning_trees': round(np.linalg.det(lap[1:, 1:])),
+            'effective_resistance': n * np.trace(np.linalg.pinv(lap)) if connected else np.inf,
+            'largest_connected_component': max(map(len, components)),
+            'component_count': len(components),
+            'reachable_pairs': pairs,
+            'average_vertex_betweenness': (sum(distances) / 2 - pairs) / n,
+            'average_edge_betweenness': sum(distances) / (2 * max(1, graph.size())),
+            'average_clustering_coefficient': np.mean([
+                graph.subgraph(graph[v]).size() / max(1, len(graph[v]) * (len(graph[v]) - 1) / 2)
+                for v in graph])
+        }
+        result = evaluate(graph, metrics=list(expected), seed=9)
+        for name, value in expected.items():
+            actual = result['scores'][name]
+            if value is None:
+                assert actual is None
+            else:
+                assert np.isclose(actual, value, rtol=1e-8, atol=1e-9), (name, graph.edges, actual, value)
+
+
 def main():
+    test_graph_atlas_measures()
     test_routes_and_order()
     test_grounded_and_projected_identities()
     test_dense_sparse_boundary()

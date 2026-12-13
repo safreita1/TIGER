@@ -110,7 +110,41 @@ def test_priority_permutation():
              tie_break='priority', priority=[1, 2, 1])
 
 
+def test_sampled_centralities_follow_trial_seeds():
+    graph = nx.path_graph(12)
+    options = dict(vertex_score=dict(kind='betweenness', node=3, k=3),
+                   edge_score=dict(kind='betweenness', edge=(4, 5), k=3))
+    result = evaluate(graph, metrics=list(options), measure_options=options, trials=4, seed=17)
+    for trial in result['cases'][0]['trials']:
+        seed = trial['seed']
+        assert trial['scores']['vertex_score'] == nx.betweenness_centrality(graph, k=3, seed=seed)[3]
+        assert trial['scores']['edge_score'] == nx.edge_betweenness_centrality(graph, k=3, seed=seed)[4, 5]
+    assert result == evaluate(graph, metrics=list(options), measure_options=options, trials=4,
+                              seed=17, n_jobs=2)
+
+
+def test_oversized_exact_budget_is_infeasible():
+    plan = optimize(nx.path_graph(3), 'remove_edge', 2**64, 'diameter', 'minimize',
+                    method='joint', spend='exact')
+    assert plan['stop_reason'] == 'infeasible'
+    assert not plan['actions'] and not plan['metadata']['optimal']
+
+
+def test_centrality_sample_counts():
+    graph = nx.path_graph(5)
+    options = dict(vertex_score=dict(kind='betweenness', node=2, k=1))
+    rejected(evaluate, graph, metrics='vertex_score', measure_options=options)
+    options['vertex_score']['k'] = 6
+    options['edge_score'] = dict(kind='betweenness', edge=(1, 2), k=6)
+    result = evaluate(graph, metrics=list(options), measure_options=options)
+    assert result['scores']['vertex_score'] == nx.betweenness_centrality(graph)[2]
+    assert result['scores']['edge_score'] == nx.edge_betweenness_centrality(graph)[1, 2]
+
+
 def main():
+    test_oversized_exact_budget_is_infeasible()
+    test_centrality_sample_counts()
+    test_sampled_centralities_follow_trial_seeds()
     test_scaling_domain()
     test_complete_loss()
     test_betweenness_samples()

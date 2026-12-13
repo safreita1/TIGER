@@ -1,6 +1,7 @@
 """Replay graph decisions and compare outcomes on matched scenarios."""
 
 from collections.abc import Iterator
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from copy import deepcopy
 from functools import partial
 from hashlib import sha256
@@ -254,6 +255,8 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
             if weight is not None or backend == 'gpu':
                 raise ValueError('structural scores require a CPU unit graph')
             options = measure_options.get(name, {})
+            if name in ['vertex_score', 'edge_score'] and options.get('kind') == 'betweenness':
+                options = dict(options, seed=seed)
             if name == 'alternative_betweenness':
                 if options.get('node') is None and options.get('edge') is None:
                     raise ValueError('alternative_betweenness requires a node or edge for scalar evaluation')
@@ -309,11 +312,11 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
                     if name not in families[weight_kind] | {'largest_connected_component'}:
                         raise ValueError('unsupported weight interpretation for {}'.format(name))
                     working = graph.copy()
-                    for u, v, data in working.edges(data=True):
+                    for _, _, data in working.edges(data=True):
                         data['weight'] = data[weight]
                 value = run_measure(working, name, raw=True, seed=seed, backend=backend,
                                     **measure_options.get(name, {}))
-            except TimeoutError:
+            except (FutureTimeoutError, TimeoutError):
                 status[name] = 'timeout'
                 value = None
 
@@ -376,7 +379,6 @@ def _start_process(graph, event, seed, backend):
                 raise _Infeasible('initial infection requires operating nodes')
             process.infected = set(infected)
         process.peak_infected = len(process.infected)
-        process.random_offset = 0
         return process
     if model in Influence.models:
         if set(options) - {'seeds', 'probability', 'weight', 'threshold', 'initial_state',
@@ -405,8 +407,7 @@ def _advance(current, process):
         process.infected.intersection_update(current)
         process.vaccinated.intersection_update(current)
         if current:
-            process._run_array_simulation('cpu', offset=process.random_offset)
-            process.random_offset += len(current) + 2 * current.size()
+            process._run_array_simulation('cpu')
         process.peak_infected = max(process.peak_infected, len(process.infected))
     else:
         process.node_order = tuple(current)
@@ -568,7 +569,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
                     period = clock - seen[signature] if signature in seen else None
                 elif model == 'local_load_sharing':
                     period = 1 if not failed and not (process.failed - process.processed) else None
-                record(event, [v for v in graph if v in failed])
+                record(event, [v for v in process.graph_og if v in failed])
             continue
         elif key in ['remove_nodes', 'remove_edges', 'attack']:
             nodes = key == 'remove_nodes'
@@ -577,7 +578,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
                 if weight is not None:
                     raise ValueError('named attacks require an unweighted projection')
                 attempts = event.get('budget', 1)
-                if event.get('budget_rule') == 'successes':
+                if attempts and event.get('budget_rule') == 'successes':
                     attempts = min(len(current) if nodes else current.size(),
                                    attempts + len(protected[0 if nodes else 1]))
                 value = run_attack_method(current, value, k=attempts,
@@ -623,8 +624,9 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
         elif key == 'defense':
             if weight is not None:
                 raise ValueError('named defenses require an unweighted projection')
-            changes = run_defense_method(current, value, k=event.get('budget', 1),
-                                         seed=rng.randrange(2**31), backend=backend,
+            budget = event.get('budget', 1)
+            changes = run_defense_method(current, value, k=budget,
+                                         seed=rng.randrange(2**31) if budget else None, backend=backend,
                                          excluded=set(unavailable))
             if get_defense_category(value) == 'node':
                 protected[0].update(changes)

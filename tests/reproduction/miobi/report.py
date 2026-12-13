@@ -21,6 +21,20 @@ COLORS = ['#939FA9', '#936F99', '#6A8B4E', '#48788B', '#E0A64D', '#755438',
           '#CA81A1', '#755ECB', '#A2AC49', '#DB7127', '#4C4E62', '#B6864F', '#4D8B8E']
 
 
+def check_netgel(rows):
+    """Check the half-budget interpretation against each printed Table 4 value."""
+    check = rows.dropna(subset=['paper_pct'])
+    if len(check) != len(GRAPHS) or set(check.graph) != set(GRAPHS):
+        raise ValueError('Expected one NetGel result per graph')
+    for row in check.itertuples():
+        budget = TARGETS[4]['budget'][row.graph]
+        paper = TARGETS[4]['NetGel'][row.graph]
+        gap = row.change_pct - paper
+        if (row.k != budget or row.unique_edges != (budget + 1) // 2 or row.paper_pct != paper
+                or abs(gap) >= .005 or not np.isclose(row.gap_pp, gap, rtol=0, atol=1e-12)):
+            raise ValueError(f'Recheck NetGel interpretation for {row.graph}')
+
+
 def aggregate(out):
     phases = {}
     key = ['graph', 'table', 'method', 'trial', 'k']

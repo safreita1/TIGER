@@ -8,9 +8,9 @@ from graph_tiger.cascading import Cascading
 
 
 def plot_results(graph, params, results, xlabel='Steps', line_label='', experiment=''):
-    plt.figure(figsize=(6.4, 4.8))
+    fig = plt.figure(figsize=(6.4, 4.8))
 
-    title = '{}:step={},model={},r={},k_a={},attack={},k_d={},defense={}'.format(experiment, params['steps'], params['model'],
+    title = '{}--step={},model={},r={},k_a={},attack={},k_d={},defense={}'.format(experiment, params['steps'], params['model'],
                                                                                  params['r'], params['k_a'], params['attack'],
                                                                                  params['k_d'], params['defense'])
     for strength, result in results.items():
@@ -34,7 +34,7 @@ def plot_results(graph, params, results, xlabel='Steps', line_label='', experime
     plt.savefig(save_dir + title + '.pdf')
     plt.show()
 
-    plt.clf()
+    plt.close(fig)
 
 
 def experiment_redundancy(graph):

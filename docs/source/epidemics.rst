@@ -1,13 +1,10 @@
 Epidemic simulations
 ====================
 
-See :doc:`parallelism` for CPU worker and GPU options and :doc:`combinations`
-for the differences between standalone runs and timed interventions.
-
 .. raw:: html
 
    <div class="tag">Guide</div>
-   <p class="lead">Use SIS when recovery returns a node to susceptibility and reinfection is possible. Use SIR when recovery produces lasting immunity. These histories require different outcomes and interpretations.</p>
+   <p class="lead">Can someone who recovers become infected again? That choice determines the model. It also changes what the simulation returns. Prevalence is the fraction currently infected. Outbreak size counts everyone infected over the course of an outbreak.</p>
    <p>The classical SIR framework was introduced by <a href="references.html#ref-kermack">Kermack and McKendrick (1927)</a>. TIGER implements discrete-time network transitions; its per-step probabilities are distinct from the rates in the original continuous-time equations.</p>
 
 .. _epidemics-models:
@@ -18,6 +15,8 @@ for the differences between standalone runs and timed interventions.
 
 Choose an epidemic model
 ------------------------
+
+Each node starts susceptible or infected. Follow what happens after recovery to choose among the following models.
 
 .. _epidemics-sis-model:
 
@@ -30,7 +29,7 @@ SIS: reinfection is possible
 
 .. raw:: html
 
-   <p>Susceptible nodes can become infected, and recovered nodes immediately become susceptible again. Use SIS when infection can recur and current prevalence or extinction is the primary outcome.</p>
+   <p>In the susceptible–infected–susceptible (SIS) model, recovery puts a node back at risk. Use SIS when infection can recur and current prevalence or extinction is the primary outcome.</p>
 
 .. _epidemics-sir-model:
 
@@ -43,7 +42,7 @@ SIR: recovery is lasting
 
 .. raw:: html
 
-   <p>Recovered nodes enter an absorbing state and cannot be infected again. Use SIR when the questions concern current prevalence, the timing of the outbreak, or the total fraction eventually infected.</p>
+   <p>In the susceptible–infected–recovered (SIR) model, recovered nodes stay immune. Use SIR when the questions concern current prevalence, the timing of the outbreak, or the total fraction eventually infected.</p>
 
 .. _epidemics-si-limit:
 
@@ -56,10 +55,20 @@ SI: the no-recovery limit
 
 .. raw:: html
 
-   <p>SI permits transmission but no recovery, so the infected set can only grow. TIGER exposes <code>SIS</code> and <code>SIR</code> as named models; use <code>model="SIS"</code> with <code>d=0</code> for the same SI state transitions. <code>model="SI"</code> is not an accepted value.</p>
+   <p>The susceptible–infected (SI) model permits transmission but no recovery, so the infected set can only grow. TIGER exposes <code>SIS</code> and <code>SIR</code> as named models; set the recovery probability <code>d</code> to zero with <code>model="SIS"</code> for the same SI state transitions. <code>model="SI"</code> is not an accepted value.</p>
+.. _epidemic-first-run:
+
+Compare the two trajectories
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Even on the same graph the two curves count different groups. Decide
+which group to track before reading the results.
+
+.. raw:: html
+
    <div class="table-scroll"><table><thead><tr><th>Setting</th><th>Model</th><th>Report</th><th>Interpretation</th></tr></thead><tbody>
    <tr><td>No lasting immunity</td><td><code>SIS</code></td><td>Infected fraction over time; persistence/extinction</td><td>A finite realization reaching zero cannot restart without external infection.</td></tr>
-   <tr><td>Lasting immunity</td><td><code>SIR</code></td><td>Prevalence and final recovered fraction</td><td>Final recovered fraction is outbreak size, not current prevalence.</td></tr></tbody></table></div>
+   <tr><td>Lasting immunity</td><td><code>SIR</code></td><td>Prevalence and final recovered fraction</td><td>After infection dies out, subtract any initially vaccinated fraction from the recovered fraction to measure outbreak size.</td></tr></tbody></table></div>
    <div class="call"><strong>Parameters.</strong> <code>b</code> is the per-step transmission probability to each susceptible neighbor, <code>d</code> is the per-step recovery probability for each infected node, and <code>c</code> is the initially infected fraction. State what one time step represents.</div>
    <pre><span class="kw">from</span> graph_tiger.diffusion <span class="kw">import</span> Diffusion
    <span class="kw">from</span> graph_tiger.graphs <span class="kw">import</span> karate
@@ -86,6 +95,8 @@ SI: the no-recovery limit
 Simulation rule and time scale
 ------------------------------
 
+The curves depend on who can infect whom during one step and on how long that step lasts.
+
 .. _epidemics-transition:
 
 .. raw:: html
@@ -95,9 +106,19 @@ Simulation rule and time scale
 Synchronous transitions
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-.. raw:: html
+At the start of a step, a susceptible node has :math:`m` infected
+neighbors. Each transmits independently with probability :math:`b`.
+The node escapes infection only if every attempt fails. Its chance of
+infection is therefore
 
-   <p>TIGER uses synchronous discrete-time updates. If a susceptible node has m infected neighbors at the beginning of a step, independent transmission attempts give infection probability 1 − (1−b)<sup>m</sup>. Nodes already infected recover independently with probability d. All changes are then applied together, so newly infected nodes begin transmitting on the next step. Recovery returns a node to S in SIS or to the absorbing R state in SIR.</p>
+.. math::
+
+   P(\text{infection in one step}) = 1 - (1-b)^m
+
+Each previously infected node recovers independently with probability
+:math:`d`. All changes take effect together. A newly infected node can
+first transmit in the next step. Recovery returns the node to susceptibility
+in SIS and to lasting immunity in SIR.
 
 .. _epidemics-time-calibration:
 
@@ -108,9 +129,17 @@ Synchronous transitions
 Calibrate the time step
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-.. raw:: html
+Using a daily probability in an hourly simulation gives a contact 24
+chances to transmit in a day. Choose the duration :math:`\Delta t` first.
+For constant per-contact transmission rate :math:`\lambda` and recovery
+rate :math:`\mu`, convert each rate to a per-step probability.
 
-   <p>The probabilities <code>b</code> and <code>d</code> apply once per simulation step, so define what one step represents. Reusing a daily probability in an hourly simulation creates 24 opportunities per day and changes the process. Under constant transmission and recovery rates λ and μ, convert rates to probabilities for a step of duration Δt:</p><div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block" aria-label="Transmission probability for one time step"><mrow><msub><mi>b</mi><mrow><mi>Δ</mi><mi>t</mi></mrow></msub><mo>=</mo><mn>1</mn><mo>−</mo><msup><mi>e</mi><mrow><mo>−</mo><mi>λ</mi><mi>Δ</mi><mi>t</mi></mrow></msup></mrow></math><math xmlns="http://www.w3.org/1998/Math/MathML" display="block" aria-label="Recovery probability for one time step"><mrow><msub><mi>d</mi><mrow><mi>Δ</mi><mi>t</mi></mrow></msub><mo>=</mo><mn>1</mn><mo>−</mo><msup><mi>e</mi><mrow><mo>−</mo><mi>μ</mi><mi>Δ</mi><mi>t</mi></mrow></msup></mrow></math></div><p>TIGER does not perform this conversion or attach physical units to a step; supply probabilities calibrated to the time scale of the study.</p>
+.. math::
+
+   b = 1 - e^{-\lambda \Delta t}, \qquad d = 1 - e^{-\mu \Delta t}
+
+TIGER takes those probabilities as inputs. Keep the units of the rates
+and the duration consistent.
 
 .. _epidemics-strength:
 
@@ -121,9 +150,20 @@ Calibrate the time step
 Effective strength
 ~~~~~~~~~~~~~~~~~~
 
-.. raw:: html
+The same transmission probability can produce different outcomes on a
+chain and a dense contact network. Effective strength combines the
+spectral radius of the adjacency matrix :math:`A` with transmission
+relative to recovery. It requires a positive recovery probability.
 
-   <div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block" aria-label="Effective epidemic strength"><mrow><mi>s</mi><mo>=</mo><msub><mi>λ</mi><mtext>max</mtext></msub><mo>(</mo><mi>A</mi><mo>)</mo><mfrac><mi>b</mi><mi>d</mi></mfrac><mo>,</mo><mspace width='1em'/><mi>d</mi><mo>&gt;</mo><mn>0</mn></mrow></math></div><p>The value combines network connectivity with transmission relative to recovery. A threshold near s=1 comes from a linearized mean-field description; it is not an exact persistence guarantee for a finite stochastic network. A finite closed SIS process can eventually go extinct even when it remains active for a long time.</p><p><code>get_effective_strength()</code> computes the score from the simulation graph. With node vaccination, vaccinated nodes remain in that graph, so the score does not automatically measure the susceptible contact subgraph.</p>
+.. math::
+
+   s = \lambda_{\max}(A)\,\frac{b}{d}
+
+A value near one marks a threshold in a linearized mean-field model.
+Even above that threshold a finite SIS simulation can die out.
+``get_effective_strength()`` uses the simulation graph, which still
+contains vaccinated nodes. Check that its weights match the contacts
+you intend to model. See `Wang et al. <references.html#ref-wang2003epidemic>`_.
 
 .. _epidemics-outputs:
 
@@ -136,13 +176,9 @@ Initial conditions, runs, and outputs
 
 .. raw:: html
 
-   <p><code>c</code> is the initially infected fraction; TIGER selects <code>floor(c × n)</code> nodes uniformly at random before applying vaccination. <code>run_single_sim()</code> returns one trajectory and leaves its per-step state in <code>sim_info</code>. <code>run_simulation()</code> runs the requested number of realizations and returns their mean primary trajectory.</p><p>For SIS, the primary trajectory is the current infected count. For SIR, it is the recovered count; read <code>sim_info[t]["failed"]</code> for current infection. Use repeated runs when reporting extinction probability, peak prevalence, outbreak size, or uncertainty. A mean curve alone does not show the distribution of outcomes.</p>
+   <p><code>c</code> is the initially infected fraction; TIGER selects <code>floor(c × n)</code> nodes uniformly at random before applying vaccination. <code>run_single_sim()</code> returns one trajectory and leaves its per-step state in <code>sim_info</code>. A second call continues the same outbreak. Call <code>reset_simulation()</code> first to begin an independent outbreak. <code>run_simulation()</code> runs the requested number of realizations and returns their mean primary trajectory.</p><p>For SIS, the primary trajectory is the current infected count. For SIR, it is the recovered count; read <code>sim_info[t]["failed"]</code> for current infection. Use repeated runs when reporting extinction probability, peak prevalence, outbreak size, or uncertainty. A mean curve alone does not show the distribution of outcomes.</p>
 
 .. _epidemics-interventions:
-
-.. raw:: html
-
-   <span id="interventions"></span>
 
 Interventions
 -------------
@@ -153,12 +189,10 @@ Interventions
 
 .. _epidemics-sis-studies:
 
-.. raw:: html
-
-   <span id="sis-studies"></span>
-
 SIS studies
 -----------
+
+The first study removes transmission opportunities through vaccination. The second adds contacts. In both, the outcome is the fraction currently infected.
 
 .. _epidemics-intervention-study:
 
@@ -196,7 +230,7 @@ Vaccination and transmission sweep
        plt.ylabel("Infected fraction")
        plt.ylim(0, 1)
        plt.legend()
-   plt.show()</code></pre></details><figure class="study-figure" id="epidemic-results"><a href="guide-results/epidemics-none.svg" target="_blank"><img src="guide-results/epidemics-none.svg" alt="SIS prevalence without vaccination for three transmission probabilities" loading="lazy"></a><a href="guide-results/epidemics-rnd_node.svg" target="_blank"><img src="guide-results/epidemics-rnd_node.svg" alt="SIS prevalence with five randomly vaccinated nodes" loading="lazy"></a><a href="guide-results/epidemics-ns_node.svg" target="_blank"><img src="guide-results/epidemics-ns_node.svg" alt="SIS prevalence with five NetShield vaccinated nodes" loading="lazy"></a><figcaption>Means and 10th–90th percentile ranges across seeds 0–19; b=0.02, 0.04, 0.08, d=0.2, c=0.1. All panels share the same axes. Vaccinated initial infections are removed rather than replaced, so vaccination can change both initial prevalence and subsequent transmission. <a href="guide-results/epidemics.csv">Run data (CSV)</a> · <a href="guide-results/epidemics.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Complete experiment script</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">Higher curves mean more infection is present at that time, not that more distinct people have ever been infected: SIS permits reinfection. Shading shows variability between runs, and a finite-time plateau is not proof of indefinite persistence.</p><p>At b=0.04, mean prevalence at step 150 is 17.4% without vaccination, 15.3% with random vaccination, and 0.0% with NetShield. These finite-horizon results are not universal epidemic thresholds.</p><details><summary>Optional larger AS-733 benchmark</summary><p>Start with two runs of 100 steps. To run the full experiment, set <code>runs, steps = 10, 5000</code>. That setting takes several minutes and uses more memory. The figures above use the smaller network described there.</p><pre><code>import numpy as np
+   plt.show()</code></pre></details><figure class="study-figure" id="epidemic-results"><a href="guide-results/epidemics-none.svg" target="_blank"><img src="guide-results/epidemics-none.svg" alt="SIS prevalence without vaccination for three transmission probabilities" loading="lazy"></a><a href="guide-results/epidemics-rnd_node.svg" target="_blank"><img src="guide-results/epidemics-rnd_node.svg" alt="SIS prevalence with five randomly vaccinated nodes" loading="lazy"></a><a href="guide-results/epidemics-ns_node.svg" target="_blank"><img src="guide-results/epidemics-ns_node.svg" alt="SIS prevalence with five NetShield vaccinated nodes" loading="lazy"></a><figcaption>Means and 10th–90th percentile ranges across seeds 0–19; b=0.02, 0.04, 0.08, d=0.2, c=0.1. All panels share the same axes. Vaccinated initial infections are removed rather than replaced, so vaccination can change both initial prevalence and subsequent transmission. <a href="guide-results/epidemics.csv">Run data (CSV)</a> · <a href="guide-results/epidemics.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Core study script</a> · <a href="reproducibility.html#core-rerun">Run instructions</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">Higher curves mean more infection is present at that time, not that more distinct people have ever been infected: SIS permits reinfection. Shading shows variability between runs, and a finite-time plateau is not proof of indefinite persistence.</p><p>At b=0.04, mean prevalence at step 150 is 17.4% without vaccination, 15.3% with random vaccination, and 0.0% with NetShield. These finite-horizon results are not universal epidemic thresholds.</p><details><summary>Optional larger AS-733 benchmark</summary><p>Start with two runs of 100 steps. To run the full experiment, set <code>runs, steps = 10, 5000</code>. That setting takes several minutes and uses more memory. The figures above use the smaller network described there.</p><pre><code>import numpy as np
    import matplotlib.pyplot as plt
    from graph_tiger.graphs import graph_loader
    from graph_tiger.diffusion import Diffusion
@@ -229,7 +263,7 @@ Added-contact comparison
 
 .. raw:: html
 
-   <div class="study-introduction" data-study="spread-results"><p>Keep the karate network and SIS probabilities fixed (transmission 0.08, recovery 0.2, initial infection fraction 0.1), then compare its original contacts with five randomly added edges. The question is whether more contact opportunities increase current prevalence, which may be desirable for information spread but harmful for infection.</p><p>The code adds contacts before each simulation and runs both conditions for 150 steps over 20 seeds. It averages infected fractions at each step. Only edge addition is used here; this is not a comparison of all possible rewiring or targeting policies.</p></div><details class="study-code" data-for-figure="spread-results"><summary>Run the added-contact comparison — code</summary><pre><code>import numpy as np
+   <div class="study-introduction" data-study="spread-results"><p>To test the effect of adding contacts, switch to the 34-node karate club network. Hold the SIS probabilities fixed (transmission 0.08, recovery 0.2, initial infection fraction 0.1), then compare its original contacts with five randomly added edges. The question is whether more contact opportunities increase current prevalence, which may be desirable for information spread but harmful for infection.</p><p>The code adds contacts before each simulation and runs both conditions for 150 steps over 20 seeds. It averages infected fractions at each step. Only edge addition is used here; this is not a comparison of all possible rewiring or targeting policies.</p></div><details class="study-code" data-for-figure="spread-results"><summary>Run the added-contact comparison — code</summary><pre><code>import numpy as np
    import matplotlib.pyplot as plt
    from graph_tiger.graphs import karate
    from graph_tiger.diffusion import Diffusion
@@ -247,16 +281,14 @@ Added-contact comparison
    plt.xlabel("Simulation steps")
    plt.ylabel("Infected fraction")
    plt.legend()
-   plt.show()</code></pre></details><figure class="study-figure" id="spread-results"><a href="guide-results/epidemics-spread.svg" target="_blank"><img src="guide-results/epidemics-spread.svg" alt="SIS prevalence on unchanged karate network and with five extra random edges" loading="lazy"></a><figcaption>Twenty runs, seeds 0–19, b=0.08, d=0.2 and c=0.1. The same parameters are used with and without five added edges. Shading shows run-to-run variability; this small experiment does not establish a universally beneficial intervention. <a href="guide-results/epidemics-spread.csv">Run data (CSV)</a> · <a href="guide-results/epidemics-spread.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Complete experiment script</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">The mean curves summarize the observed direction, while their overlapping run ranges show that individual outcomes vary substantially. A change in mean prevalence is not a universal guarantee for every seed or every network.</p><p>Mean step-150 prevalence is 32.2% without added links and 38.4% with five random added links. Wide run ranges caution against judging an intervention from a single realization.</p>
+   plt.show()</code></pre></details><figure class="study-figure" id="spread-results"><a href="guide-results/epidemics-spread.svg" target="_blank"><img src="guide-results/epidemics-spread.svg" alt="SIS prevalence on unchanged karate network and with five extra random edges" loading="lazy"></a><figcaption>Twenty runs, seeds 0–19, b=0.08, d=0.2 and c=0.1. The same parameters are used with and without five added edges. Shading shows run-to-run variability; this small experiment does not establish a universally beneficial intervention. <a href="guide-results/epidemics-spread.csv">Run data (CSV)</a> · <a href="guide-results/epidemics-spread.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Core study script</a> · <a href="reproducibility.html#core-rerun">Run instructions</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">The mean curves summarize the observed direction, while their overlapping run ranges show that individual outcomes vary substantially. A change in mean prevalence is not a universal guarantee for every seed or every network.</p><p>Mean step-150 prevalence is 32.2% without added links and 38.4% with five random added links. Wide run ranges caution against judging an intervention from a single realization.</p>
 
 .. _epidemics-sir-studies:
 
-.. raw:: html
-
-   <span id="sir-studies"></span>
-
 SIR studies
 -----------
+
+With lasting immunity, the final outbreak size and the peak number infected can tell different stories. Start with a single run, then compare it with a distribution of runs.
 
 .. _epidemics-sir-history:
 
@@ -286,7 +318,7 @@ One SIR trajectory
    plt.xlabel("Simulation steps")
    plt.ylabel("Fraction of original nodes")
    plt.legend()
-   plt.show()</code></pre></details><figure class="study-figure" id="sir-results"><a href="guide-results/epidemics-sir.svg" target="_blank"><img src="guide-results/epidemics-sir.svg" alt="Susceptible infected and recovered fractions in one karate-club SIR realization" loading="lazy"></a><figcaption>A single realization, seed 17, on the 34-node karate-club graph. b=0.08, d=0.2, c=0.1; no vaccination. Susceptible, infected and recovered fractions sum to one at every step. The recovered curve accumulates past infections; it is not current prevalence. <a href="guide-results/epidemics-sir.csv">Run data (CSV)</a> · <a href="guide-results/epidemics-sir.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Complete experiment script</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">In this realization the initially infected nodes recover without transmitting onward. That is a valid stochastic fadeout, not evidence that these parameters always prevent an outbreak. The repeated-run section below tests how representative this single outcome is.</p><p>This realization finishes with 8.8% recovered and 0.0% infected. The repeated-run study below places the single trajectory in its outbreak-size distribution.</p><p>With pre-vaccination, the recovered field includes vaccinated nodes. Subtract the initially vaccinated count when measuring cumulative recoveries caused by the simulated outbreak. If infection remains at the last step, the final recovered fraction is not yet the completed outbreak size.</p>
+   plt.show()</code></pre></details><figure class="study-figure" id="sir-results"><a href="guide-results/epidemics-sir.svg" target="_blank"><img src="guide-results/epidemics-sir.svg" alt="Susceptible infected and recovered fractions in one karate-club SIR realization" loading="lazy"></a><figcaption>A single realization, seed 17, on the 34-node karate-club graph. b=0.08, d=0.2, c=0.1; no vaccination. Susceptible, infected and recovered fractions sum to one at every step. The recovered curve accumulates past infections; it is not current prevalence. <a href="guide-results/epidemics-sir.csv">Run data (CSV)</a> · <a href="guide-results/epidemics-sir.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Core study script</a> · <a href="reproducibility.html#core-rerun">Run instructions</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">In this realization the initially infected nodes recover without transmitting onward. That is a valid stochastic fadeout, not evidence that these parameters always prevent an outbreak. The repeated-run section below tests how representative this single outcome is.</p><p>This realization finishes with 8.8% recovered and 0.0% infected. The repeated-run study below places the single trajectory in its outbreak-size distribution.</p><p>With pre-vaccination, the recovered field includes vaccinated nodes. Subtract the initially vaccinated count when measuring cumulative recoveries caused by the simulated outbreak. If infection remains at the last step, the final recovered fraction is not yet the completed outbreak size.</p>
 
 .. _epidemics-outbreak-distribution:
 
@@ -311,7 +343,7 @@ Repeated SIR outbreaks
                        runs=1, steps=300, seed=seed)
        sim.run_single_sim()
        outbreaks.append(sim.sim_info[300][&quot;recovered&quot;] / len(G))
-       infected_runs.append([sim.sim_info[t][&quot;failed&quot;] / len(G) for t in range(301)])</code></pre></details><figure class="study-figure" id="sir-ensemble-results"><a href="guide-results/sir-outbreak-distribution.svg" target="_blank"><img src="guide-results/sir-outbreak-distribution.svg" alt="Distribution of final recovered fractions across 100 SIR runs" loading="lazy"></a><a href="guide-results/sir-ensemble-prevalence.svg" target="_blank"><img src="guide-results/sir-ensemble-prevalence.svg" alt="Mean SIR prevalence and run-to-run interval" loading="lazy"></a><figcaption>Seeds 0–99; b=0.08, d=0.2, c=0.1. The prevalence plot shows the first 80 of 300 simulated steps. <a href="guide-results/sir-prevalence.csv">Full prevalence trajectories (CSV)</a> contain all 301 timesteps for each of the 100 seeds, sufficient to reconstruct the mean and percentile band. The data link below contains final outbreak sizes. <a href="guide-results/sir-ensemble.csv">Data (CSV)</a> · <a href="guide-results/sir-ensemble.json">Parameters</a> · <a href="reproducibility.html">Rerun this study</a>.</figcaption></figure><p class="study-interpretation">These panels answer complementary questions: how large an outbreak ultimately becomes, and when infection is present. A modest mean prevalence curve can coexist with large final outbreaks because infections occur at different times and recovered nodes accumulate.</p><p>5 of 100 runs produced no secondary infections. Mean final outbreak size was 53.1%. All runs had zero infected nodes at the last step. Reporting the distribution avoids confusing one fadeout with the typical outcome.</p><p>For the spectral effective-strength heuristic, use a spectral radius consistent with the contact model’s weights. <a href="references.html#ref-wang2003epidemic">Reference</a></p>
+       infected_runs.append([sim.sim_info[t][&quot;failed&quot;] / len(G) for t in range(301)])</code></pre></details><figure class="study-figure" id="sir-ensemble-results"><a href="guide-results/sir-outbreak-distribution.svg" target="_blank"><img src="guide-results/sir-outbreak-distribution.svg" alt="Distribution of final recovered fractions across 100 SIR runs" loading="lazy"></a><a href="guide-results/sir-ensemble-prevalence.svg" target="_blank"><img src="guide-results/sir-ensemble-prevalence.svg" alt="Mean SIR prevalence and run-to-run interval" loading="lazy"></a><figcaption>Seeds 0–99; b=0.08, d=0.2, c=0.1. The prevalence plot shows the first 80 of 300 simulated steps. <a href="guide-results/sir-prevalence.csv">Full prevalence trajectories (CSV)</a> contain all 301 timesteps for each of the 100 seeds, sufficient to reconstruct the mean and percentile band. The data link below contains final outbreak sizes. <a href="guide-results/sir-ensemble.csv">Data (CSV)</a> · <a href="guide-results/sir-ensemble.json">Parameters</a> · <a href="reproducibility.html#extended-rerun">Rerun this study</a>.</figcaption></figure><p class="study-interpretation">These panels answer complementary questions: how large an outbreak ultimately becomes, and when infection is present. A modest mean prevalence curve can coexist with large final outbreaks because infections occur at different times and recovered nodes accumulate.</p><p>5 of 100 runs produced no secondary infections. Mean final outbreak size was 53.1%. All runs had zero infected nodes at the last step. Reporting the distribution avoids confusing one fadeout with the typical outcome.</p><p>The effective-strength heuristic describes a different question from final outbreak size. <a href="references.html#ref-wang2003epidemic">Reference</a></p>
 
 .. _epidemics-epidemic-snapshots:
 
@@ -353,4 +385,6 @@ SIR network states
        ax.set_aspect("equal")
        ax.legend(handles=[Line2D([], [], marker="o", linestyle="", color=color,
                                  label=label) for color, label in legend])
-       plt.show()</code></pre></details><figure class="study-figure" id="epidemic-state-results"><a href="guide-results/sir-state-0.svg" target="_blank"><img src="guide-results/sir-state-0.svg" alt="SIR node states at step 0" loading="lazy"></a><a href="guide-results/sir-state-3.svg" target="_blank"><img src="guide-results/sir-state-3.svg" alt="SIR node states at step 3" loading="lazy"></a><a href="guide-results/sir-state-10.svg" target="_blank"><img src="guide-results/sir-state-10.svg" alt="SIR node states at step 10" loading="lazy"></a><a href="guide-results/sir-state-30.svg" target="_blank"><img src="guide-results/sir-state-30.svg" alt="SIR node states at step 30" loading="lazy"></a><figcaption>Graph seed 17, simulation seed 17; b=0.15, d=0.08, c=0.1. This is a separate illustration, not the karate outbreak-size study. <a href="guide-results/sir-snapshots.csv">Data (CSV)</a> · <a href="guide-results/sir-snapshots.json">Parameters</a> · <a href="reproducibility.html">Rerun this study</a>.</figcaption></figure><p class="study-interpretation">At the four displayed steps, infected counts are 6, 21, 29, 3 and recovered counts are 0, 3, 21, 51. Orange nodes show current infection, while blue nodes record past infections that have recovered. A decline in orange therefore need not mean a small outbreak: many nodes may already be blue. This illustration uses a different graph and parameters from the karate-club outbreak-size experiment.</p><p><a href="visualization.html#plotting-options">Shared plotting and export options</a>.</p>
+       plt.show()</code></pre></details><figure class="study-figure" id="epidemic-state-results"><a href="guide-results/sir-state-0.svg" target="_blank"><img src="guide-results/sir-state-0.svg" alt="SIR node states at step 0" loading="lazy"></a><a href="guide-results/sir-state-3.svg" target="_blank"><img src="guide-results/sir-state-3.svg" alt="SIR node states at step 3" loading="lazy"></a><a href="guide-results/sir-state-10.svg" target="_blank"><img src="guide-results/sir-state-10.svg" alt="SIR node states at step 10" loading="lazy"></a><a href="guide-results/sir-state-30.svg" target="_blank"><img src="guide-results/sir-state-30.svg" alt="SIR node states at step 30" loading="lazy"></a><figcaption>Graph seed 17, simulation seed 17; b=0.15, d=0.08, c=0.1. This is a separate illustration, not the karate outbreak-size study. <a href="guide-results/sir-snapshots.csv">Data (CSV)</a> · <a href="guide-results/sir-snapshots.json">Parameters</a> · <a href="reproducibility.html#extended-rerun">Rerun this study</a>.</figcaption></figure><p class="study-interpretation">At the four displayed steps, infected counts are 6, 21, 29, 3 and recovered counts are 0, 3, 21, 51. Orange nodes show current infection, while blue nodes record past infections that have recovered. A decline in orange therefore need not mean a small outbreak: many nodes may already be blue. This illustration uses a different graph and parameters from the karate-club outbreak-size experiment.</p><p><a href="visualization.html#plotting-options">Shared plotting and export options</a>.</p>
+
+To compare interventions at different times, see :ref:`the timed epidemic example <plan-06>`. For reversible opinions or competing messages, use :doc:`influence`.

@@ -31,6 +31,10 @@ def test_dataset_projections_without_downloads(tmp_path, monkeypatch):
 def test_sparse_netshield_contract():
     matrix = csr_matrix(nx.to_numpy_array(nx.star_graph(5)))
     assert get_node_ns(matrix, k=0) == []
+    assert get_node_ns(csr_matrix((6, 6)), k=3) == [0, 1, 2]
+    assert get_node_ns(matrix.astype(int), k=1) == [0]
+    path = csr_matrix(nx.to_numpy_array(nx.path_graph(3)))
+    assert get_node_ns(path * 1e-16, k=1) == [1]
     assert get_node_ns(matrix, k=1) == [0]
     with pytest.raises(ValueError, match='k must'):
         get_node_ns(matrix, k=7)
@@ -76,3 +80,126 @@ def test_process_parameters_and_limits(tmp_path, monkeypatch):
         Influence(graph, model='voter', initial_state=dict.fromkeys(graph, 1), tracked_state=2)
     with pytest.raises(ValueError, match='threshold'):
         Influence(graph, model='linear_threshold', seeds=[0], threshold={0: .5})
+
+
+def test_zero_order_and_edgeless_inputs():
+    assert len(graphs.graph_loader('ER', n=0)) == 0
+    assert sorted(d for _, d in graphs.graph_loader('s4').degree()) == [1, 1, 1, 3]
+    for model in ['independent_cascade', 'linear_threshold']:
+        process = Influence(nx.Graph(), model=model, steps=2)
+        assert process.run_single_sim() == [0, 0, 0]
+
+
+def test_competition_reserves_unclaimed_state():
+    with pytest.raises(ValueError, match='None'):
+        Influence(nx.path_graph(3), model='competitive_cascade',
+                  message_seeds={None: [0], 1: [2]})
+
+
+def test_competitive_draws_do_not_overlap():
+    from unittest.mock import patch
+    from graph_tiger.utils import counter_random
+
+    process = Influence(nx.path_graph(5), model='competitive_cascade', steps=4,
+                        message_seeds={1: [0], 2: [4]}, probability=.5)
+    used = set()
+
+    def draw(xp, size, seed, offset):
+        counters = range(offset, offset + size)
+        assert used.isdisjoint(counters)
+        used.update(counters)
+        return counter_random(xp, size, seed, offset)
+
+    with patch('graph_tiger.influence.counter_random', draw):
+        process.run_single_sim()
+
+
+def test_competitive_continuation_keeps_earlier_claims():
+    process = Influence(nx.path_graph(5, create_using=nx.DiGraph), model='competitive_cascade', steps=1,
+                        message_seeds={1: [0], 2: [4]}, probability=1)
+    process.run_competitive_cascade_step()
+    process.run_single_sim()
+    assert process.state[0] == 1 and process.state[4] == 2
+
+
+def test_attack_status_distinguishes_tuple_nodes_from_edges():
+    graph = nx.Graph([(0, 1), (1, 2), (2, (0, 1))])
+    process = Attack(graph, steps=3, attack='id_edge', defense='id_node', k_d=4)
+    process.run_single_sim()
+    assert process.sim_info[3]['failed'] == 3
+    assert process.sim_info[3]['blocked'] == 0
+    idle = Attack(graph, steps=1, attack=None)
+    idle.run_single_sim()
+    assert idle.sim_info[1]['blocked'] == 0
+
+
+def test_invalid_interventions_are_not_silent():
+    graph = nx.path_graph(6)
+    for cls in [Attack, Defense, Cascading]:
+        with pytest.raises(ValueError):
+            cls(graph, attack=None, defense='id_node', k_d=-1)
+    for options in [dict(diffusion='min', method='bad'), dict(diffusion='max', method='id_node')]:
+        with pytest.raises(ValueError):
+            Diffusion(graph, k=1, **options)
+    with pytest.raises(ValueError):
+        Cascading(graph, attack=None, k_d=1, defense='bad')
+
+
+def test_cascade_sampling_and_capacity_limits():
+    graph = nx.path_graph(6)
+    for invalid in [1, .5, 2.5, True, np.nan]:
+        with pytest.raises(ValueError):
+            Cascading(graph, attack=None, c=invalid)
+    process = Cascading(graph, attack=None, defense='id_node', k_d=5, min_gpu_nodes=None)
+    assert max(process.capacity.values()) <= process.prm['max_val']
+    process.get_visual_settings(0)
+
+
+def test_optional_layout_dependencies():
+    from unittest.mock import patch
+
+    for module, options in [('fa2', dict(node_style='force_atlas')),
+                            ('datashader.bundling', dict(node_style='spectral', edge_style='bundled'))]:
+        model = Diffusion(nx.path_graph(4), **options)
+        with patch.dict('sys.modules', {module: None}):
+            with pytest.raises(ImportError, match='visualization') as error:
+                model.get_graph_coordinates()
+            assert isinstance(error.value.__cause__, ImportError)
+
+
+def test_zero_budget_and_edge_diffusion():
+    graph = nx.path_graph(6)
+    protected = Diffusion(graph, diffusion='min', method='id_edge', k=2, seed=9)
+    assert protected.graph.size() == 3 and not protected.vaccinated
+    for key, invalid in [('runs', 0), ('steps', -1)]:
+        before = protected.prm[key]
+        protected.prm[key] = invalid
+        with pytest.raises(ValueError, match=key):
+            protected.validate_parameters()
+        protected.prm[key] = before
+    idle = Diffusion(graph, diffusion='min', method='id_edge', k=0, seed=9)
+    assert nx.utils.graphs_equal(graph, idle.graph)
+    model = Cascading(graph, attack='id_node', k_a=0, defense='id_node', k_d=0, seed=9)
+    assert not model.failed and not model.protected and graph.size() == 5
+    assert graphs.erdos_reyni(6, p=0., seed=2).size() == 0
+
+
+def test_threshold_attributes_and_competing_priorities():
+    graph = nx.path_graph(3)
+    nx.set_node_attributes(graph, {0: 2, 1: 1, 2: 2}, 'quota')
+    options = dict(model='linear_threshold', seeds=[0], weight=None, threshold='quota', steps=3)
+    model = Influence(graph, **options)
+    assert not model._absorbed()
+    model.run_linear_threshold_step()
+    assert model.active == {0, 1}
+    model.run_linear_threshold_step()
+    assert model._absorbed()
+    assert Influence(graph, **options).run_single_sim() == [1, 2, 2, 2]
+
+    model = Influence(graph, model='competitive_cascade', message_seeds={'a': [0], 'b': [2]},
+                      probability=1, tracked_state='b', tie_break='priority', priority=['b', 'a'])
+    assert not model._absorbed()
+    model.run_competitive_cascade_step()
+    assert model.state[1] == 'b'
+    model.run_competitive_cascade_step()
+    assert model._absorbed()

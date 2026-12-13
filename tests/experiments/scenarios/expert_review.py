@@ -144,8 +144,54 @@ def objectives():
     print(count, 'objective and replay checks')
 
 
+def labeled_policies():
+    """Replay every two-policy ordering on string and mixed node labels."""
+
+    original = nx.watts_strogatz_graph(17, 6, .2, seed=892)
+    count = 0
+    for mixed in [False, True]:
+        labels = {v: ('port', v) if mixed and v % 2 else 'port-{}'.format(v) for v in original}
+        graph = nx.relabel_nodes(original, labels)
+        baseline = graph.copy()
+        for attack, defense, reverse in product(get_attack_methods(), get_defense_methods(), [False, True]):
+            events = [dict(attack=attack, budget=2, budget_rule='successes' if reverse else 'attempts'),
+                      dict(defense=defense, budget=2)]
+            if reverse:
+                events.reverse()
+            options = dict(metrics=['reachable_pairs', 'operating_fraction', 'average_inverse_distance'],
+                           scenarios=dict(timeline=events), trials=3, seed=82, trace=True)
+            runs = evaluate(graph, **options)
+            assert runs == evaluate(graph, n_jobs=3, **options), events
+            assert nx.utils.graphs_equal(graph, baseline)
+            for trial in runs['cases'][0]['trials']:
+                current = graph.copy()
+                for step in trial['trace']:
+                    if 'attack' in step['event']:
+                        for asset in step['failed']:
+                            if get_attack_category(attack) == 'edge':
+                                current.remove_edge(*asset)
+                            else:
+                                current.remove_node(asset)
+                    elif get_defense_category(defense) == 'edge':
+                        for move in step['event']['selected']:
+                            for edge in move.get('removed', []):
+                                current.remove_edge(*edge)
+                            for u, v in move['added']:
+                                assert u in current and v in current and u != v and not current.has_edge(u, v)
+                                current.add_edge(u, v)
+                    assert (len(current), current.size()) == (step['nodes'], step['edges'])
+                pairs = sum(len(c) * (len(c) - 1) // 2 for c in nx.connected_components(current))
+                assert pairs == trial['scores']['reachable_pairs']
+                assert len(current) / len(graph) == trial['scores']['operating_fraction']
+                assert math.isclose(nx.global_efficiency(current), trial['scores']['average_inverse_distance'])
+            count += 1
+    assert count == 1296
+    print(count, 'labeled policy and worker comparisons')
+
+
 def main():
     objectives()
+    labeled_policies()
     graph = nx.circular_ladder_graph(5)
     accepted = rejected = 0
     for start in processes(graph):

@@ -41,6 +41,37 @@ def python_examples(readme, pages):
                 yield name, code
 
 
+def check_navigation(pages, entries):
+    """Catch links that resolve but land on a different example or topic."""
+
+    guide = pages['plans.html']
+    start = next(a for a in pages['index.html'].select('a[href]')
+                 if a.get_text(strip=True) == 'Try the example')
+    assert start['href'] == 'plans.html#choosing-two-rail-links', start
+    example = guide.select_one('#choosing-two-rail-links pre').get_text()
+    assert 'nx.path_graph' in example and 'reachable_pairs' in example
+
+    for link in guide.select('a.download[href$=".py"]'):
+        filename = Path(link['href']).name
+        anchor = 'plan-' + filename.split('_')[0]
+        section = link.find_parent('section')
+        assert section.find(id=anchor) is not None, (filename, anchor)
+
+    destinations = {entry['url'] for entry in entries}
+    for entry in entries:
+        title = entry['title']
+        assert '\uf0c1' not in title and '¶' not in title, ('permalink in search title', title)
+        if title.startswith('graph_tiger.'):
+            assert '(' not in title, ('full signature in search title', title)
+    for name, page in pages.items():
+        if name not in destinations:
+            continue
+        body = page.select_one('[itemprop="articleBody"]') or page.find('main')
+        for heading in body.select('h2, h3, h4, h5, h6, details.api-entry, dt.sig'):
+            anchor = heading.get('id') or heading.parent['id']
+            assert name + '#' + anchor in destinations, ('missing search result', name, anchor)
+
+
 def check_api(root, pages):
     """Compare rendered entries and option tables with the library being built."""
 
@@ -87,6 +118,17 @@ def check_api(root, pages):
     def column(table, number):
         return {c.get_text(strip=True) for c in table.select('tbody tr td:nth-child({}) code'.format(number))}
 
+    for module, registry in [('measures', measures.measures), ('attacks', attacks.methods),
+                             ('defenses', defenses.methods)]:
+        table = pages['api-' + module + '.html'].find('table')
+        assert column(table, 1) == set(registry), module
+        for row in table.select('tbody tr'):
+            key = row.td.get_text(strip=True)
+            function = registry[key].__name__
+            assert row.a.get_text(strip=True) == function, (module, key)
+            assert row.a['href'] in {'#api-' + module + '-' + function,
+                                     '#graph_tiger.' + module + '.' + function}, (module, key)
+
     devices = pages['parallelism.html']
     scores = devices.select_one('#measure-devices')
     policies = devices.select_one('#policy-devices')
@@ -129,6 +171,12 @@ def main():
                 errors.append((source, link))
 
     for name, page in pages.items():
+        ids = set()
+        for element in page.select('[id]'):
+            anchor = element['id']
+            if anchor in ids:
+                errors.append((name, 'duplicate anchor', anchor))
+            ids.add(anchor)
         for tag in page.select('a[href], img[src], script[src]'):
             check(name, tag.get('href', tag.get('src')))
 
@@ -177,6 +225,7 @@ def main():
         check('search.html', entry['url'])
     assert {p.stem + '.html' for p in (root / 'docs/source').glob('*.rst')} <= {
         entry['url'] for entry in entries}
+    check_navigation(pages, entries)
     check_api(root, pages)
     for term in ['NetMelt', 'NetGel', 'optimize', 'evaluate', 'GPU', 'n_jobs', 'timeline', 'low_rank']:
         assert any(term.lower() in (r['title'] + r['text']).lower() for r in entries), term

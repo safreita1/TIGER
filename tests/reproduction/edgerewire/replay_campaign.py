@@ -45,6 +45,7 @@ def run(key, archive, snap, konect, folder, start, end):
     degree = np.asarray(matrix.sum(axis=1)).ravel()
     digest = sha256(np.asarray(matrix.tocsr().nonzero(), dtype='<i8').tobytes()).hexdigest()
     shift = .005
+    previous = None
     errors = []
     residuals = []
     with (folder / (key + '.csv')).open(encoding='utf8') as stream:
@@ -72,12 +73,12 @@ def run(key, archive, snap, konect, folder, start, end):
                               v0=np.random.default_rng(step + 310).standard_normal(n))
         residual = float(np.linalg.norm(lap @ vectors[:, 1] - vals[1] * vectors[:, 1]))
         assert abs(vals[0]) < 1e-8 and vals[1] > 0 and residual < 1e-8
-        if errors:
+        if previous is not None:
             assert vals[1] > previous + 1e-10
         previous = vals[1]
         errors.append(abs(vals[1] - float(row['score'])))
         residuals.append(residual)
-    assert max(errors) < 1e-8
+    assert errors and all(error < 1e-8 for error in errors)
     print(key, start, end, len(errors), max(errors), max(residuals), digest)
 
 

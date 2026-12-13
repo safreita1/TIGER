@@ -1,15 +1,57 @@
-import random
+import os
 import numpy as np
 from collections import defaultdict
+from copy import deepcopy
+from functools import partial
 from numbers import Real
 
+from graph_tiger._parallel import simulation_batches
 from graph_tiger.simulations import Simulation
-from graph_tiger.graphs import *
+from graph_tiger.graphs import as_733
 from graph_tiger.measures import spectral_radius
 from graph_tiger.attacks import run_attack_method, get_attack_category
 from graph_tiger.defenses import run_defense_method, get_defense_category
 from graph_tiger.edge_manipulation import _apply_defense_step
 from graph_tiger.utils import counter_random, select_backend
+
+
+def _diffusion_steps(xp, sources, targets, infected, vaccinated, seed, model, steps, b, d, offset=0):
+    """Yield synchronous states in the same contact and random-number order on both devices."""
+
+    span = len(sources) + len(infected)
+    for step in range(steps):
+        edge_random = counter_random(xp, len(sources), seed, offset + step * span)
+        node_random = counter_random(xp, len(infected), seed, offset + step * span + len(sources))
+        successful = infected[sources] & ~infected[targets] & ~vaccinated[targets] & (edge_random < b)
+        infected_new = xp.zeros(len(infected), dtype=xp.bool_)
+        infected_new[targets[successful]] = True
+        cured = infected & (node_random < d)
+        infected = (infected | infected_new) & ~cured
+        if model == 'SIR':
+            vaccinated = vaccinated | cured
+        yield infected, vaccinated
+
+
+def _diffusion_batch(sources, targets, initial, model, steps, b, d, c, batch):
+    """Return counts only. Each realization has its own seed and state arrays."""
+
+    start, seeds = batch
+    size = len(initial[0])
+    curves = []
+    for index, seed in enumerate(seeds, start):
+        if index == 0:
+            infected, vaccinated = initial
+        else:
+            infected = np.zeros(size, dtype=bool)
+            selected = np.random.RandomState(seed).choice(size, size=int(c * size), replace=False)
+            infected[selected] = True
+            vaccinated = np.zeros(size, dtype=bool)
+        curve = [np.count_nonzero(infected if model == 'SIS' else vaccinated)]
+        states = _diffusion_steps(np, sources, targets, infected, vaccinated, seed, model, steps, b, d)
+        for infected, vaccinated in states:
+            curve.append(np.count_nonzero(infected if model == 'SIS' else vaccinated))
+        curves.append(curve)
+    return curves
 
 
 class Diffusion(Simulation):
@@ -26,6 +68,8 @@ class Diffusion(Simulation):
     :param backend: cpu, gpu, or auto for synchronous state transitions
     :param kwargs: see parent class Simulation for additional options
     """
+
+    _batch_history = 'none'
 
     def __init__(self, graph, model='SIS', runs=10, steps=5000, b=0.00208, d=0.01, c=1, **kwargs):
         super().__init__(graph, runs, steps, **kwargs)
@@ -81,7 +125,10 @@ class Diffusion(Simulation):
 
         self.begin_reset()
 
-        self.graph = self.graph_og.copy()
+        if self._prepared and self.prm['diffusion'] is None:
+            self.graph = self.graph_og
+        else:
+            self.graph = self.graph_og.copy()
         self.vaccinated = set()
         self.sim_info = defaultdict()
 
@@ -108,7 +155,7 @@ class Diffusion(Simulation):
                 )
                 self.graph.remove_edges_from(edge_info)
             else:
-                print(self.prm['method'], 'not available')
+                raise ValueError('min diffusion requires an attack method')
 
         # increase network diffusion
         elif self.prm['diffusion'] == 'max' and self.prm['k'] > 0:
@@ -123,7 +170,7 @@ class Diffusion(Simulation):
                 for step in range(len(edge_info['added'])):
                     _apply_defense_step(self.graph, edge_info, step)
             else:
-                print(self.prm['method'], 'not available')
+                raise ValueError('max diffusion requires an edge defense')
 
         elif self.prm['diffusion'] is not None:
             print(self.prm['diffusion'], "not available or k <= 0")
@@ -171,6 +218,9 @@ class Diffusion(Simulation):
     def _edge_arrays(self):
         """Return stable source and target indices for every directed contact."""
 
+        prepared = self._prepared if self.graph is self.graph_og else None
+        if prepared and prepared.contacts is not None:
+            return prepared.contacts
         node_order = tuple(self.graph.nodes)
         node_index = {node: index for index, node in enumerate(node_order)}
         sources = []
@@ -179,9 +229,40 @@ class Diffusion(Simulation):
             for target in self.graph.neighbors(source):
                 sources.append(node_index[source])
                 targets.append(node_index[target])
-        return node_order, np.asarray(sources), np.asarray(targets)
+        contacts = node_order, np.asarray(sources, dtype=np.int64), np.asarray(targets, dtype=np.int64)
+        if prepared:
+            prepared.contacts = contacts
+        return contacts
 
-    def _run_array_simulation(self, selected, offset=0):
+    def _run_repetitions(self, count, jobs):
+        """Share fixed contacts for unmodified CPU diffusion without per-step histories."""
+
+        prm = self.prm
+        if (self._history_mode() != 'none' or prm['backend'] != 'cpu'
+                or prm['diffusion'] is not None or self._random_offset):
+            return super()._run_repetitions(count, jobs)
+
+        # A caller may have changed the first graph since reset. Later runs use graph_og.
+        if self.graph is not self.graph_og and (
+                tuple(self.graph) != tuple(self.graph_og) or
+                any(tuple(self.graph[n]) != tuple(self.graph_og[n]) for n in self.graph)):
+            return super()._run_repetitions(count, jobs)
+
+        nodes, sources, targets = self._edge_arrays()
+        initial = (np.asarray([n in self.infected for n in nodes], dtype=bool),
+                   np.asarray([n in self.vaccinated for n in nodes], dtype=bool))
+        rng = deepcopy(self._reset_rng)
+        seeds = [self._run_seed] + rng.randint(0, np.iinfo(np.int32).max, size=count - 1).tolist()
+        jobs = min(jobs, count)
+        batches = [(i * count // jobs, seeds[i * count // jobs:(i + 1) * count // jobs])
+                   for i in range(jobs)]
+        run = partial(_diffusion_batch, sources, targets, initial, prm['model'],
+                      prm['steps'], prm['b'], prm['d'], prm['c'])
+        results = [curve for curves in simulation_batches(run, batches) for curve in curves]
+        self._reset_rng.set_state(rng.get_state())
+        return results
+
+    def _run_array_simulation(self, selected):
         """Run synchronous SIS/SIR transitions with a NumPy or CuPy state."""
 
         if selected == 'gpu':
@@ -192,29 +273,15 @@ class Diffusion(Simulation):
         node_order, sources_host, targets_host = self._edge_arrays()
         sources = xp.asarray(sources_host, dtype=xp.int64)
         targets = xp.asarray(targets_host, dtype=xp.int64)
-        infected = xp.asarray([node in self.infected for node in node_order])
-        vaccinated = xp.asarray([node in self.vaccinated for node in node_order])
-        random_span = len(sources_host) + len(node_order)
-
+        infected = xp.asarray([node in self.infected for node in node_order], dtype=xp.bool_)
+        vaccinated = xp.asarray([node in self.vaccinated for node in node_order], dtype=xp.bool_)
         self.track_simulation(step=0)
-        for step in range(self.prm['steps']):
-            edge_random = counter_random(
-                xp, len(sources_host), self._run_seed, offset + step * random_span
-            )
-            node_random = counter_random(
-                xp, len(node_order), self._run_seed,
-                offset + step * random_span + len(sources_host)
-            )
-            successful = (infected[sources] & ~infected[targets]
-                          & ~vaccinated[targets]
-                          & (edge_random < self.prm['b']))
-            infected_new = xp.zeros(len(node_order), dtype=xp.bool_)
-            infected_new[targets[successful]] = True
-            cured = infected & (node_random < self.prm['d'])
-            infected = (infected | infected_new) & ~cured
-            if self.prm['model'] == 'SIR':
-                vaccinated = vaccinated | cured
-
+        offset = self._reserve_draws(self.prm['steps'] * (len(sources) + len(node_order)))
+        states = _diffusion_steps(
+            xp, sources, targets, infected, vaccinated, self._run_seed, self.prm['model'],
+            self.prm['steps'], self.prm['b'], self.prm['d'], offset
+        )
+        for step, (infected, vaccinated) in enumerate(states):
             if selected == 'gpu':
                 infected_host = xp.asnumpy(infected)
                 vaccinated_host = xp.asnumpy(vaccinated)

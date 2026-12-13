@@ -41,11 +41,19 @@ def digest(value):
 
 
 def exact_parity(cpu, gpu):
+    if cpu is None or gpu is None:
+        return False
+    if isinstance(cpu, dict) and not np.isfinite(cpu['trajectory']).all():
+        return False
     return cpu == gpu
 
 
 def cascade_parity(cpu, gpu):
+    if cpu is None or gpu is None or not np.isfinite(cpu['trajectory']).all():
+        return False
     if cpu['trajectory'] != gpu['trajectory'] or cpu['failed'] != gpu['failed']:
+        return False
+    if not np.isfinite(cpu['load']).all() or not np.isfinite(gpu['load']).all():
         return False
     return np.allclose(cpu['load'], gpu['load'], rtol=1e-5, atol=1e-4)
 
@@ -142,22 +150,29 @@ def workloads(graph, seed, steps, samples):
     ]
 
 
-def time_workload(call, warmups, repeats):
-    """Time alternating CPU/GPU calls after paired warm-ups."""
+def time_workload(call, warmups, repeats, compare):
+    """Validate every pair and time only the repetitions after warm-up."""
 
-    for _ in range(warmups):
-        call('cpu')
-        call('gpu')
-
+    if repeats < 1 or warmups < 0:
+        raise ValueError('use at least one repetition and nonnegative warmups')
     observations = {'cpu': [], 'gpu': []}
     results = {}
-    for repeat in range(repeats):
+    passed = True
+    for repeat in range(-warmups, repeats):
         order = ('cpu', 'gpu') if repeat % 2 == 0 else ('gpu', 'cpu')
         for backend in order:
             start = time.perf_counter()
             results[backend] = call(backend)
-            observations[backend].append(time.perf_counter() - start)
-    return observations, results
+            duration = time.perf_counter() - start
+            if not np.isfinite(duration) or duration <= 0:
+                passed = False
+            if repeat >= 0:
+                observations[backend].append(duration)
+        if repeat == -warmups:
+            reference = results['cpu']
+        if not compare(results['cpu'], results['gpu']) or not compare(reference, results['cpu']):
+            passed = False
+    return observations, results, passed
 
 
 def parse_args():
@@ -191,12 +206,11 @@ def main():
                 graph = build_graph(family, requested_nodes, seed, args.mean_degree)
                 for area, workload, call, compare in workloads(
                         graph, seed, args.steps, args.samples):
-                    observations, results = time_workload(
-                        call, args.warmups, args.repeats
+                    observations, results, parity = time_workload(
+                        call, args.warmups, args.repeats, compare
                     )
                     cpu_median = statistics.median(observations['cpu'])
                     gpu_median = statistics.median(observations['gpu'])
-                    parity = compare(results['cpu'], results['gpu'])
                     row = {
                         'area': area,
                         'workload': workload,
@@ -209,7 +223,7 @@ def main():
                         'samples': min(args.samples, len(graph)),
                         'cpu_median_seconds': cpu_median,
                         'gpu_median_seconds': gpu_median,
-                        'speedup': cpu_median / gpu_median,
+                        'speedup': cpu_median / gpu_median if parity else None,
                         'cpu_observations': json.dumps(observations['cpu']),
                         'gpu_observations': json.dumps(observations['gpu']),
                         'cpu_digest': digest(results['cpu']),
@@ -219,7 +233,8 @@ def main():
                     rows.append(row)
                     print(
                         area, workload, family, requested_nodes, seed,
-                        '{:.2f}x'.format(row['speedup']), 'parity={}'.format(parity),
+                        '{:.2f}x'.format(row['speedup']) if parity else 'excluded',
+                        'parity={}'.format(parity),
                         flush=True
                     )
 

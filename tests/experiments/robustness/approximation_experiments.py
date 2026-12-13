@@ -1,6 +1,5 @@
 import os
 import numpy as np
-from tqdm import tqdm
 import matplotlib.pyplot as plt
 
 from graph_tiger.graphs import graph_loader
@@ -31,6 +30,7 @@ def plot_results(x_data, results, result_type, measures, n, start, step):
     os.makedirs(save_dir, exist_ok=True)
     plt.savefig(save_dir + 'approximation_{}_n={},start={},step={}.pdf'.format(result_type, n, start, step))
     plt.show()
+    plt.close(fig)
 
 
 def run(graph, measures, k):
@@ -49,6 +49,8 @@ def run(graph, measures, k):
 
 
 def run_analysis(n, runs, k_start, k_step, measures):
+    from tqdm import tqdm
+
     graphs = [graph_loader(graph_type='CSF', n=n, seed=s) for s in range(runs)]
 
     approx_results = []
@@ -73,32 +75,14 @@ def main():
         'average_edge_betweenness_approx'
     ]
 
-    measures_spectral = [
-        'natural_connectivity',
-        'number_spanning_trees',
-        'effective_resistance',
-        'natural_connectivity_approx',
-        'number_spanning_trees_approx',
-        'effective_resistance_approx',
-    ]
-
     n = 300
     start = 5
     step = 10
 
-    n_s = 300
-    start_s = 5
-    step_s = 10
-
     graph_results = run_analysis(n=n, runs=30, k_start=start, k_step=step, measures=measures_graph)
 
-    x_data = list(range(start, n, step)) + [300]
+    x_data = list(range(start, n, step)) + [n]
     plot_results(x_data, graph_results, "graph", measures_graph, n, start, step)
-
-    # spectral_results = run_analysis(n=n_s, runs=30, k_start=start_s, k_step=step_s, measures=measures_spectral)
-    #
-    # x_data_s = list(range(start_s, n_s, step_s)) + [300]
-    # plot_results(x_data_s, spectral_results, "spectral", measures_spectral, n, start_s, step_s)
 
 
 if __name__ == '__main__':

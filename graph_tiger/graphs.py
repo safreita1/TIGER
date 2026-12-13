@@ -98,7 +98,8 @@ def erdos_reyni(n, p=None, seed=None):
     :return: a NetworkX graph
     """
 
-    if p is None: p = (1.0 / n + 0.1)
+    if p is None:
+        p = min(1., 1.0 / n + 0.1) if n else 0.
     return nx.generators.erdos_renyi_graph(n=n, p=p, seed=seed)
 
 

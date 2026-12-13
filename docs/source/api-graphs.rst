@@ -1,11 +1,11 @@
 graph_tiger.graphs
 ==================
 
+Start with ``graph_loader`` and pass a key from ``get_graph_options()``. Keys are case sensitive and can differ from helper names. The :doc:`graph guide <network-inputs>` explains what each loader keeps and how to read your own files.
+
 .. raw:: html
 
-   <p>Callable signatures, parameters, return conventions, and source for this build. <a href="api.html">All modules</a>.</p><label for="api-filter">Filter functions and methods</label><input id="api-filter" type="search" placeholder="Name, parameter, or description"><p id="api-count" aria-live="polite"></p><div class="api-module" id="module-graphs"><details class="api-entry" id="api-graphs-graph_loader"><summary><code>graph_loader(graph_type, **kwargs)</code></summary><div class="api-body"><p>Loads any of the available graph models, supported user-downloaded datasets and toy graphs.
-   In order to get a list of available graph options run 'get_graph_options()'.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph_type</code></td><td>a string representing the graph you want to load. For example, 'ER', 'WS', 'BA',
-          'oregon_1' (must first download), 'electrical' (must first download)</td></tr></tbody></table></div><p><strong>Returns</strong> an undirected NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def graph_loader(graph_type, **kwargs):
+   <p>Expand an entry for parameters, return values and source code. <a href="api.html">All modules</a>.</p><label for="api-filter">Filter functions and methods</label><input id="api-filter" type="search" placeholder="Name, parameter, or description"><p id="api-count" aria-live="polite"></p><div class="api-module" id="module-graphs"><details class="api-entry" id="api-graphs-graph_loader"><summary><code>graph_loader(graph_type, **kwargs)</code></summary><div class="api-body"><p>Load a named dataset or toy graph, or pass generator settings as keyword arguments. See the <a href="network-inputs.html#dataset-files-and-cache-location">cache instructions</a> for offline use.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph_type</code></td><td>A key such as <code>ER</code>, <code>p4</code> or <code>oregon_1</code>. A missing dataset is downloaded on first use.</td></tr></tbody></table></div><p><strong>Returns</strong> an undirected NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def graph_loader(graph_type, **kwargs):
        &quot;&quot;&quot;
        Loads any of the available graph models, supported user-downloaded datasets and toy graphs.
        In order to get a list of available graph options run 'get_graph_options()'.
@@ -29,7 +29,7 @@ graph_tiger.graphs
        else:
            raise ValueError(&quot;Graph not supported. Select from one of the following graphs: {}&quot;.format(get_graph_options()))
 
-       return graph</code></pre></details></div></details><details class="api-entry" id="api-graphs-download_dataset"><summary><code>download_dataset(dataset)</code></summary><div class="api-body"><p>Reading the dataset from the web.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>dataset</code></td><td>a string representing the dataset to download</td></tr></tbody></table></div><p><strong>Returns</strong> <code>None</code>. A complete dataset is cached for later loads. A failed transfer leaves no partial file at the destination.</p><details class="source-code"><summary>View source code</summary><pre><code>def download_dataset(dataset):
+       return graph</code></pre></details></div></details><details class="api-entry" id="api-graphs-download_dataset"><summary><code>download_dataset(dataset)</code></summary><div class="api-body"><p>Fetch a missing dataset into the configured cache directory.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>dataset</code></td><td>a string representing the dataset to download</td></tr></tbody></table></div><p><strong>Returns</strong> <code>None</code>. A complete dataset is cached for later loads. A failed transfer leaves no partial file at the destination.</p><details class="source-code"><summary>View source code</summary><pre><code>def download_dataset(dataset):
        &quot;&quot;&quot;
        Reading the dataset from the web.
 
@@ -62,7 +62,7 @@ graph_tiger.graphs
            'custom': list(custom.keys())
        }
 
-       return json.dumps(graph_options, indent=1)</code></pre></details></div></details><details class="api-entry" id="api-graphs-erdos_reyni"><summary><code>erdos_reyni(n, p=None, seed=None)</code></summary><div class="api-body"><p>Returns a Erdos Reyni NetworkX graph</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>n</code></td><td>number of nodes</td></tr><tr><td><code>p</code></td><td>probability for edge creation</td></tr><tr><td><code>seed</code></td><td>fixes the graph generation process</td></tr></tbody></table></div><p><strong>Returns</strong> a NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def erdos_reyni(n, p=None, seed=None):
+       return json.dumps(graph_options, indent=1)</code></pre></details></div></details><details class="api-entry" id="api-graphs-erdos_reyni"><summary><code>erdos_reyni(n, p=None, seed=None)</code></summary><div class="api-body"><p>Generate an Erdős–Rényi graph in which each possible edge appears independently with probability <code>p</code>.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>n</code></td><td>number of nodes</td></tr><tr><td><code>p</code></td><td>probability for edge creation</td></tr><tr><td><code>seed</code></td><td>fixes the graph generation process</td></tr></tbody></table></div><p><strong>Returns</strong> a NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def erdos_reyni(n, p=None, seed=None):
        &quot;&quot;&quot;
        Returns a Erdos Reyni NetworkX graph
 
@@ -73,7 +73,7 @@ graph_tiger.graphs
        &quot;&quot;&quot;
 
        if p is None: p = (1.0 / n + 0.1)
-       return nx.generators.erdos_renyi_graph(n=n, p=p, seed=seed)</code></pre></details></div></details><details class="api-entry" id="api-graphs-watts_strogatz"><summary><code>watts_strogatz(n, m=4, p=0.05, seed=None)</code></summary><div class="api-body"><p>Returns an ordinary Watts Strogatz NetworkX graph</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>n</code></td><td>number of nodes</td></tr><tr><td><code>m</code></td><td>each node is joined with its k nearest neighbors in a ring topology</td></tr><tr><td><code>p</code></td><td>probability of rewiring each edge</td></tr><tr><td><code>seed</code></td><td>fixes the graph generation process</td></tr></tbody></table></div><p><strong>Returns</strong> a NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def watts_strogatz(n, m=4, p=0.05, seed=None):
+       return nx.generators.erdos_renyi_graph(n=n, p=p, seed=seed)</code></pre></details></div></details><details class="api-entry" id="api-graphs-watts_strogatz"><summary><code>watts_strogatz(n, m=4, p=0.05, seed=None)</code></summary><div class="api-body"><p>Generate a Watts–Strogatz graph by rewiring edges of a ring.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>n</code></td><td>number of nodes</td></tr><tr><td><code>m</code></td><td>Initial ring neighborhood size. Choose an even value for a symmetric ring.</td></tr><tr><td><code>p</code></td><td>probability of rewiring each edge</td></tr><tr><td><code>seed</code></td><td>fixes the graph generation process</td></tr></tbody></table></div><p><strong>Returns</strong> a NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def watts_strogatz(n, m=4, p=0.05, seed=None):
        &quot;&quot;&quot;
        Returns an ordinary Watts Strogatz NetworkX graph
 
@@ -214,8 +214,7 @@ graph_tiger.graphs
        &quot;&quot;&quot;
 
        graph = nx.read_edgelist(graph_dir + &quot;ca-AstroPh.txt&quot;)
-       return graph.subgraph(max(nx.connected_components(graph), key=len)).copy()</code></pre></details></div></details><details class="api-entry" id="api-graphs-ca_hep_th"><summary><code>ca_hep_th()</code></summary><div class="api-body"><p>Returns the graph from: https://snap.stanford.edu/data/cit-HepTh.html,
-   where we preprocess it to only keep the largest connected component</p><p><strong>Returns</strong> undirected NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def ca_hep_th():
+       return graph.subgraph(max(nx.connected_components(graph), key=len)).copy()</code></pre></details></div></details><details class="api-entry" id="api-graphs-ca_hep_th"><summary><code>ca_hep_th()</code></summary><div class="api-body"><p>Load the largest connected component of the <a href="network-inputs.html#load-a-named-dataset">high-energy theory collaboration graph</a>. Use <code>cit_hep_th</code> for the citation graph.</p><p><strong>Returns</strong> undirected NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def ca_hep_th():
        &quot;&quot;&quot;
        Returns the graph from: https://snap.stanford.edu/data/cit-HepTh.html,
        where we preprocess it to only keep the largest connected component
@@ -347,7 +346,7 @@ graph_tiger.graphs
        G.add_edges_from([(0, 1), (0, 2), (1, 3), (2, 3),
                          (4, 5), (5, 6), (6, 7), (7, 4),
                          (2, 4), (2, 4)])
-       return G</code></pre></details></div></details><details class="api-entry" id="api-graphs-two_c4_3_bridge"><summary><code>two_c4_3_bridge()</code></summary><div class="api-body"><p>Returns two 4 node cycle graphs connected by 3 edges</p><p><strong>Returns</strong> undirected NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def two_c4_3_bridge():
+       return G</code></pre></details></div></details><details class="api-entry" id="api-graphs-two_c4_3_bridge"><summary><code>two_c4_3_bridge()</code></summary><div class="api-body"><p>Return two four-node cycles joined by three parallel links. This example returns a NetworkX MultiGraph.</p><p><strong>Returns</strong> undirected NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def two_c4_3_bridge():
        &quot;&quot;&quot;
        Returns two 4 node cycle graphs connected by 3 edges
 

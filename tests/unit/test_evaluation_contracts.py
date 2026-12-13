@@ -80,8 +80,10 @@ def test_evaluation_contract(options, reason):
 def test_invalid_graph_and_disconnect_policies():
     with pytest.raises(ValueError, match='simple'):
         evaluate(nx.DiGraph(), metrics='diameter')
+    weighted = nx.path_graph(3)
+    weighted[0][1]['weight'] = 2
     with pytest.raises(ValueError, match='unit weights'):
-        evaluate(nx.karate_club_graph(), metrics='diameter')
+        evaluate(weighted, metrics='diameter')
     with pytest.raises(ValueError, match='connected graph'):
         evaluate(nx.empty_graph(3), disconnected='raise', metrics='diameter')
     with pytest.raises(ValueError, match='separates'):

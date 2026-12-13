@@ -117,7 +117,64 @@ def test_signed_updates_and_miobi():
         assert abs(fresh['scores']['natural_connectivity'] - plan['after']) < 1e-10
 
 
+def test_search_bounds_and_undefined_baseline():
+    import pytest
+
+    graph = nx.path_graph(6)
+    with pytest.raises(ValueError, match='joint search exceeds'):
+        optimize(graph, 'add_edge', 2, 'diameter', 'minimize', method='joint', max_evaluations=10)
+    pool = [dict(added=[(0, i)]) for i in (2, 3, 4)]
+    with pytest.raises(ValueError, match='set search exceeds'):
+        optimize(graph, 'portfolio', 2, 'diameter', 'minimize', method='joint',
+                 candidates=pool, max_evaluations=3)
+    with pytest.raises(ValueError, match='baseline objective'):
+        optimize(nx.empty_graph(3), 'add_edge', 1, 'diameter', 'minimize')
+    screen = dict(method='first_order', keep=1)
+    with pytest.raises(ValueError, match='2000'):
+        optimize(nx.path_graph(2001), 'add_edge', 1, 'spectral_radius', 'maximize',
+                 numerics={'screen': screen})
+    plan = optimize(nx.cycle_graph(5), 'add_edge', 1, 'algebraic_connectivity', 'minimize',
+                    numerics={'screen': screen})
+    assert plan['metadata']['evaluations'] == 5
+    assert plan['spent'] == 0 and plan['stop_reason'] == 'shortlist_exhausted'
+
+
+def test_ranked_skips_incompatible_earlier_choices():
+    graph = nx.path_graph(5)
+
+    def score(current):
+        return None if current.has_edge(0, 4) and current.has_edge(0, 2) else current.size()
+
+    pool = [(0, 4), (0, 2), (1, 4)]
+    plan = optimize(graph, 'add_edge', 2, score, 'maximize', candidates=pool, method='ranked')
+    assert plan['metadata']['skipped'] == 1
+    assert [move['added'][0] for move in plan['actions']] == [pool[0], pool[2]]
+    assert plan['after'] == 6
+
+
+def test_verified_swap_exhaustion_and_validation():
+    import pytest
+
+    options = dict(action='rewire_edge', budget=2, objective='algebraic_connectivity',
+                   direction='maximize', method='edgerewire', mode='degree_preserving')
+    path = nx.path_graph(7)
+    for invalid in [dict(trials=0), dict(connectivity='unknown')]:
+        with pytest.raises(ValueError, match='connectivity or trial'):
+            optimize(path, **options, **invalid)
+    plan = optimize(path, **options)
+    assert plan['spent'] == 0 and plan['before'] == plan['after']
+    assert plan['stop_reason'] == 'shortlist_exhausted'
+
+    swap = dict(removed=[(0, 1), (3, 4)], added=[(0, 3), (1, 4)])
+    plan = optimize(path, 'rewire_edge', 2, 'reachable_pairs', 'maximize', mode='degree_preserving',
+                    candidates=[swap], spend='exact')
+    assert plan['spent'] == 2 and plan['after'] == 21
+
+
 def main():
+    test_search_bounds_and_undefined_baseline()
+    test_ranked_skips_incompatible_earlier_choices()
+    test_verified_swap_exhaustion_and_validation()
     test_ranked_greedy_joint()
     test_plateau_and_budget()
     test_protection_and_replay()

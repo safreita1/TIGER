@@ -256,12 +256,9 @@ def test_legacy_use_gpu_false_matches_cpu_backend():
 ])
 def test_cpu_gpu_measure_parity(measure, k):
     graph = nx.barabasi_albert_graph(250, 4, seed=17)
-    cpu = run_measure(graph, measure, k=k, backend='cpu')
-    gpu = run_measure(graph, measure, k=k, backend='gpu')
+    cpu = run_measure(graph, measure, k=k, backend='cpu', raw=True)
+    gpu = run_measure(graph, measure, k=k, backend='gpu', raw=True)
 
-    if cpu is None or gpu is None:
-        assert cpu is None and gpu is None
-    elif np.isinf(cpu) or np.isinf(gpu):
-        assert np.isinf(cpu) and np.isinf(gpu)
-    else:
-        assert gpu == pytest.approx(cpu, rel=1e-3, abs=1e-2)
+    assert cpu is not None and gpu is not None
+    assert np.isfinite(cpu) and np.isfinite(gpu)
+    assert gpu == pytest.approx(cpu, rel=1e-3, abs=1e-7)

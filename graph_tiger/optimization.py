@@ -418,7 +418,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
         metadata['connectivity'] = 'require'
         options['connectivity'] = 'require'
         index = {u: i for i, u in enumerate(current)}
-        for step in range(size):
+        for _ in range(size):
             proposals = _verified_swaps(current, q) if len(current) >= 4 else ()
             check = None
             rejected = 0
@@ -472,7 +472,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
             if required > max_evaluations:
                 raise ValueError('joint search exceeds max_evaluations, restrict candidates or budget')
         for k in sizes:
-            if k == 0:
+            if k == 0 or k > len(pool):
                 continue
             groups = map(_combine, combinations(pool, k))
             for group, value in scores((group, [group]) for group in groups if group is not None):
@@ -506,7 +506,11 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
 
                 ranking = None
                 if low_rank and pool:
-                    updated = _low_rank_scores(current, pool, objective, best)
+                    try:
+                        updated = _low_rank_scores(current, pool, objective, best)
+                    except (np.linalg.LinAlgError, RuntimeError):
+                        # LAPACK and SuperLU may reject a numerically singular update.
+                        updated = None
                     if updated is not None:
                         metadata['updates'] += len(updated)
                         move, predicted = next(_rank(updated, sign))

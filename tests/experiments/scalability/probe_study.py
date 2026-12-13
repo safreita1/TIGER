@@ -63,6 +63,8 @@ def identity(graph, edges):
 
 def run(graph, model, size):
     n = len(graph)
+    if n * (n - 1) // 2 - graph.size() < 200:
+        raise ValueError('probe study requires at least 200 nonedges')
     rng = np.random.default_rng(11)
     edges = set()
     while len(edges) < 200:

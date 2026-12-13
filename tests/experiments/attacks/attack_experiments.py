@@ -7,24 +7,24 @@ from graph_tiger.attacks import Attack
 
 
 def plot_results(graph, steps, results, title):
-    plt.figure(figsize=(6.4, 4.8))
+    fig = plt.figure(figsize=(6.4, 4.8))
 
     for method, result in results.items():
         result = [r / len(graph) for r in result]
-        plt.plot(list(range(steps)), result, label=method)
+        plt.plot(range(steps + 1), result, label=method)
 
     plt.ylim(0, 1)
     plt.ylabel('LCC')
-    plt.xlabel('N_rm / N')
+    plt.xlabel('Steps')
     plt.title(title)
     plt.legend()
 
     save_dir = os.getcwd() + '/plots/'
     os.makedirs(save_dir, exist_ok=True)
 
-    plt.savefig(save_dir + title + '.pdf')
+    plt.savefig(save_dir + title.replace(':', '--') + '.pdf')
     plt.show()
-    plt.clf()
+    plt.close(fig)
 
 
 def main():

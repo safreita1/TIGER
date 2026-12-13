@@ -1,5 +1,6 @@
 """Keep existing collapsible API pages and guide search aligned with the build."""
 
+from functools import cached_property
 from importlib import import_module
 import inspect
 import json
@@ -7,6 +8,20 @@ from pathlib import Path
 from textwrap import dedent
 
 from bs4 import BeautifulSoup
+from docutils import nodes
+from docutils.utils.math.latex2mathml import tex2mathml
+
+
+def render_math(translator, node):
+    """Typeset Sphinx equations at build time so the guide also works offline."""
+
+    block = isinstance(node, nodes.math_block)
+    if block:
+        translator.body.append(translator.starttag(node, 'div', CLASS='equation'))
+    translator.body.append(tex2mathml(node.astext(), as_block=block))
+    if block:
+        translator.body.append('</div>\n')
+    raise nodes.SkipNode
 
 
 def update_api(app, name, template, context, doctree):
@@ -21,6 +36,9 @@ def update_api(app, name, template, context, doctree):
             obj = getattr(obj, part)
         if isinstance(obj, property):
             obj = obj.fget
+        if isinstance(obj, cached_property):
+            entry.select_one('.source-code pre code').string = dedent(inspect.getsource(obj.func))
+            continue
         signature = entry.select_one('summary code')
         signature.string = obj.__name__ + str(inspect.signature(obj))
         code = entry.select_one('.source-code pre code')
@@ -37,20 +55,48 @@ def write_search(app, exception):
         path = folder / (name + '.html')
         html = BeautifulSoup(path.read_text(encoding='utf8'), 'html.parser')
         body = html.select_one('[itemprop="articleBody"]') or html.find('main')
-        title = html.find('h1').get_text(' ', strip=True).rstrip(' ¶')
-        for tag in body.select('.source-code, .headerlink, script, style'):
+        for tag in body.select('.source-code, .headerlink, .toctree-wrapper, script, style'):
             tag.decompose()
-        for api in body.select('details.api-entry'):
-            entries.append({'title': api.summary.get_text(strip=True),
-                            'url': path.name + '#' + api['id'],
-                            'text': api.get_text(' ', strip=True)})
-            api.decompose()
+        title = body.find('h1').extract().get_text(' ', strip=True)
+        # Point a search hit at the definition or section that contains it.
+        # Remove children first so their text cannot match a parent as well.
+        for definition in body.select('details.api-entry, dt.sig[id]'):
+            anchor = definition['id']
+            if definition.name == 'dt':
+                entry = definition.parent
+                label = anchor
+                signature = definition.extract().get_text(strip=True)
+            else:
+                entry = definition
+                label = 'graph_tiger.' + anchor[4:].replace('-', '.')
+                signature = definition.summary.extract().get_text(strip=True)
+            # Keep parameters searchable, but show the explanation first.
+            description = entry.find('p')
+            entries.append({'title': label, 'url': path.name + '#' + anchor,
+                            'summary': description.get_text(' ', strip=True) if description else '',
+                            'text': entry.get_text(' ', strip=True) + ' ' + signature})
+            entry.decompose()
+        # Cards and figures can have a heading with its own anchor.
+        for heading in body.select('h2[id], h3[id], h4[id], h5[id], h6[id]'):
+            entries.append({'title': heading.get_text(' ', strip=True) + ' — ' + title,
+                            'url': path.name + '#' + heading['id'],
+                            'text': heading.parent.get_text(' ', strip=True)})
+        for section in reversed(body.select('section[id]')):
+            heading = section.find(['h2', 'h3', 'h4', 'h5', 'h6'], recursive=False)
+            if heading is None:
+                continue
+            entries.append({'title': heading.extract().get_text(' ', strip=True) + ' — ' + title,
+                            'url': path.name + '#' + section['id'],
+                            'text': section.get_text(' ', strip=True)})
+            section.decompose()
         entries.append({'title': title, 'url': path.name, 'text': body.get_text(' ', strip=True)})
     target = folder / '_static' / 'search-index.js'
     target.write_text('window.DOC_SEARCH=' + json.dumps(entries) + ';\n', encoding='utf8')
 
 
 def setup(app):
+    app.add_html_math_renderer('mathml', inline_renderers=(render_math, None),
+                               block_renderers=(render_math, None))
     app.connect('html-page-context', update_api)
     app.connect('build-finished', write_search)
     return {'parallel_read_safe': True, 'parallel_write_safe': True}

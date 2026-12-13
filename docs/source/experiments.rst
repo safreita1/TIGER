@@ -1,14 +1,16 @@
 Choosing an experiment
 ======================
 
-Use :doc:`combinations` for the rules governing actions, timelines and
-weighted graphs. See :doc:`parallelism` for CPU workers and GPU support.
-
 Start with the outcome you want to compare. For example, a network can
 keep most of its reachable pairs while a few trips become much longer.
 In that case, report both reachability and detour length.
 
+Choose a starting point below. The linked examples define the inputs and
+show what to compare. Use :doc:`combinations` to check compatibility and
+:doc:`parallelism` when you are ready to run a larger study.
+
 .. list-table::
+   :class: support-table
    :header-rows: 1
    :widths: 30 30 40
 
@@ -20,27 +22,27 @@ In that case, report both reachability and detour length.
      - Record the projection, component selection, size and generator seed.
        Repeat across graph realizations.
    * - Can an approximation change a decision?
-     - :doc:`plans`, examples 7 and 12
+     - :ref:`Screening loss <plan-07>` and :ref:`large candidate pools <plan-12>`
      - Rescore a shortlist with the exact objective. On a small graph,
        compare the winner with exhaustive search.
    * - How much do changes to several edges help together?
-     - :doc:`plans`, examples 2, 3 and 9
+     - :ref:`Edge sets <plan-02>`, :ref:`rewiring <plan-03>` and :ref:`verified swaps <plan-09>`
      - Compare ranked, greedy and joint search on the same candidate pool.
        Specify which endpoints or degrees a rewire must preserve.
    * - Which intervention slows a process?
      - :doc:`epidemics`, :doc:`influence` and :doc:`cascades`
      - Match initial states and seeds. Compare the full trajectory and
-       the termination condition. Examples 5 and 6 show how timing matters.
+       the termination condition. Compare :ref:`cascade timing <plan-05>` and :ref:`epidemic timing <plan-06>`.
    * - What happens when failures are correlated?
-     - :func:`graph_tiger.failures.sample_failures` and :doc:`api-plans`
+     - :ref:`Failure samples <failure-options>` and :ref:`protection under outages <plan-08>`
      - Keep a common set of scenarios. Compare independent failures with
        a shared risk or a spatial outage.
    * - Which defense protects the most service?
-     - :doc:`attacks`, :doc:`defenses` and :doc:`plans`, examples 8–11
+     - :ref:`Protection <plan-08>`, :ref:`swaps <plan-09>`, :ref:`investment <plan-10>` and :ref:`repair <plan-11>`
      - Fix the budget and compare an advance decision with a response
        chosen after observing the outage.
    * - How soon can a monitor detect a disruption?
-     - :doc:`plans`, example 13
+     - :ref:`Detect or interrupt spread <plan-13>`
      - Evaluate each placement against the same trajectories and specify
        how missed detections affect the score.
    * - Do different backends agree?
@@ -48,11 +50,13 @@ In that case, report both reachability and detour length.
      - Compare unrounded values and selected actions before measuring speed.
        Check approximation error separately against a direct reference.
 
+.. _experiment-tests:
+
 Checking the results
 --------------------
 
 Run these commands from the root of a source checkout after following
-:doc:`installation`. The first two commands run offline checks. The last
+:ref:`checkout-tests`. The first two commands run offline checks. The last
 one prints the options for a full MIOBI run without loading its datasets.
 
 .. code-block:: console
@@ -77,7 +81,8 @@ seeded graphs. Choose a new file name for each run.
 
    python -m tests.performance.search_cost search-cost.csv
 
-The CSV includes the chosen candidate, exact evaluation count, regret,
+Regret measures the loss relative to the best available score. The CSV
+includes the chosen candidate, exact evaluation count, regret,
 elapsed time and peak traced allocation. Compare times on the same hardware.
 See the :download:`test and experiment guide <../../tests/README.md>`
 for the other suites and the
@@ -85,5 +90,5 @@ for the other suites and the
 for external inputs and published targets.
 
 The :doc:`reproducibility` guide explains which historical comparisons
-need external datasets. The :doc:`plans` guide includes downloadable
-measurements for the spectral shortlist and rewiring experiments.
+need external datasets. Download the :ref:`shortlist measurements <plan-12>` and the
+:ref:`rewiring checkpoints <campaign-study>` to compare with your run.

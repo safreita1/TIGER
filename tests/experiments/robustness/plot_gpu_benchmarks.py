@@ -15,24 +15,33 @@ import pandas as pd
 from matplotlib.backends.backend_pdf import PdfPages
 
 
+def valid_results(data):
+    """Recheck archived rows, including files that accepted missing or infinite scores."""
+
+    valid = data['parity_passed'].astype(str).str.lower() == 'true'
+    for key in ('cpu_value', 'gpu_value', 'cpu_median_seconds', 'gpu_median_seconds', 'speedup'):
+        values = pd.to_numeric(data[key], errors='coerce')
+        valid &= np.isfinite(values)
+        if key.endswith('_seconds') or key == 'speedup':
+            valid &= values > 0
+    return data.loc[valid]
+
+
 def add_summary(pdf, data):
     grouped = data.groupby('measure', sort=False)
     labels = []
     speedups = []
-    passed = []
     for measure, rows in grouped:
         labels.append(measure.replace('_', ' '))
         speedups.append(rows['speedup'].median())
-        passed.append(rows['parity_passed'].astype(bool).all())
 
     figure, axis = plt.subplots(figsize=(9, 5.5))
-    colors = ['#2979a8' if value else '#c84b31' for value in passed]
     positions = np.arange(len(labels))
-    axis.barh(positions, speedups, color=colors)
+    axis.barh(positions, speedups, color='#2979a8')
     axis.axvline(1, color='#555555', linewidth=1)
     axis.set_yticks(positions, labels)
     axis.set_xlabel('Median CPU time / median GPU time')
-    axis.set_title('GPU speedup across all benchmark cases')
+    axis.set_title('GPU speedup across valid benchmark cases')
     axis.invert_yaxis()
     figure.tight_layout()
     pdf.savefig(figure)
@@ -96,14 +105,17 @@ def add_measure_page(pdf, measure, data):
 
 def render(input_path, output_path):
     data = pd.read_csv(input_path)
-    if data.empty:
-        raise ValueError('benchmark result file is empty')
+    results = valid_results(data)
+    if results.empty:
+        raise ValueError('no valid benchmark comparisons to plot')
+    if len(results) < len(data):
+        print('Excluded {} invalid comparisons'.format(len(data) - len(results)))
 
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     with PdfPages(output) as pdf:
-        add_summary(pdf, data)
-        for measure, rows in data.groupby('measure', sort=False):
+        add_summary(pdf, results)
+        for measure, rows in results.groupby('measure', sort=False):
             add_measure_page(pdf, measure, rows)
     print('Wrote {}'.format(output))
 

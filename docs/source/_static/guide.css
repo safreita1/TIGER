@@ -22,6 +22,20 @@
   border-radius: 0 8px 8px 0;
   background: #eaf6f3;
 }
+#cascading-failures .equation {
+  margin: 1.25rem 0;
+  padding: 0.5rem 0;
+  border: 0;
+}
+#cascading-failures .equation math {
+  font-size: clamp(1.05rem, 2vw, 1.25rem);
+  color: #183f45;
+  min-width: max-content;
+}
+#cascading-failures .load-split :is(th, td):not(:first-child) {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .document .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -89,6 +103,9 @@
   overflow-wrap: anywhere;
   vertical-align: top;
 }
+#search-results article { overflow-wrap: anywhere; }
+#search-results article a { font-weight: 600; }
+#search-results article p { margin: 5px 0 0; }
 @media (max-width: 640px) {
   .document table.support-table th,
   .document table.support-table td { padding: 7px 6px; }

@@ -7,12 +7,56 @@ actions within a budget. The existing attack, defense and simulation entry
 points remain available. Review the sampling, ordering and numerical changes
 below before comparing results with 0.8.0.
 
+### Reproducibility and boundary cases
+
+- Sampled centrality scores use the trial seed. Zero-budget events preserve the
+  next selection, and cascade traces include failed relays.
+- Competitive cascades use independent random draws for transmissions and
+  tie breaks. Seeded results can change from earlier builds. Continuing a
+  cascade preserves earlier claims. Use labels other than `None` for messages.
+- Repeated calls to `run_single_sim()` continue diffusion and influence from
+  the last state without reusing random draws. Call `reset_simulation()` to
+  start a new realization.
+- Explicit CPU requests skip GPU discovery. Device availability and memory
+  are unknown until queried. Sparse spectra handle edgeless graphs and
+  spectral scaling avoids overflow for large leading eigenvalues.
+- Check intervention budgets, cascade samples, outage probabilities and route
+  lengths before use. Preserve labeled nodes in plots, close influence figures
+  and retain each MIOBI snapshot at its original budget.
+- Reject nonfinite eigenpairs and invalid solve residuals. If a low-rank
+  update fails, rescore candidates directly and record the fallback.
+  Evaluation handles measure timeouts consistently across Python versions.
+- Unweighted vertex betweenness counts parallel links as one neighbor.
+  Average edge betweenness divides the total by the number of physical links
+  even when older NetworkX versions group them by endpoint.
+- Reject invalid MIOBI cache entries and impossible random additions.
+  NetMelt skips paper comparisons for mismatched graph sizes and reports
+  undefined correlations when deletion trials have no variation.
+- Legacy attack and defense plots include the initial state. The defense study
+  and the standalone defense example now budget one edit per step.
+  Experiment plots use Windows-compatible filenames and release their figures.
+
 ### Parallel experiments
 
 - Use `n_jobs` for CPU candidate scoring, scenarios and trials, repeated
   simulations and alternative-path pairs. Joblib is installed with TIGER.
   Serial execution remains the default. Workers preserve seed and result
   order, and nested TIGER calls run serially.
+- CPU workers limit native numerical libraries to one thread, including
+  the scalability, road, Oregon and MIOBI studies. Standalone measures
+  retain the caller's thread settings.
+- Repeated simulations group runs by worker and skip discarded history.
+  Plain CPU SIS and SIR reuse contact arrays. Use `prepare_graph` for a
+  fixed graph across parameter sweeps and `n_jobs='auto'` for an optional
+  model-aware worker budget. CPU cascades can reuse intact betweenness on
+  the prepared graph. Workers receive one batch each, with the original
+  first realization preserved. Sparse adjacency is built on access.
+- Automatic GPU selection now distinguishes exact and sampled vertex
+  betweenness and uses updated thresholds for clustering and full spectra.
+  Explicit backend requests and threshold overrides are unchanged.
+- Benchmark scripts validate every repetition and suppress speedups for
+  invalid comparisons. The report plotter also filters archived rows with
+  missing or nonfinite scores.
 
 ### Measures and reproduction
 
@@ -30,6 +74,13 @@ below before comparing results with 0.8.0.
   [quality study](tests/performance/quality.py).
 
 ### Packaging and reliability
+
+- Order missing links by node order and line-graph attacks by edge order
+  so seeded trials agree across workers with string labels. Exact draws
+  and tied selections can change from versions that used set iteration.
+- Handle slow eigenvector convergence for edge additions on simple
+  undirected CPU graphs, including disconnected components. Validate
+  pair-service inputs even when no pairs exist.
 
 - Tests, benchmarks and experiments now share the [tests directory](tests/README.md). Use `python -m pytest tests/reproduction` for offline paper checks. The installed 0.8 experiment commands remain available.
 

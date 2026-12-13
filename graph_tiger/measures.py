@@ -272,8 +272,11 @@ def avg_vertex_betweenness(graph, k=np.inf, **kwargs):
 
     dispatch = networkx_backend_kwargs(
         graph, kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
-        operation='average_vertex_betweenness'
+        operation='average_vertex_betweenness', exact=samples is None
     )
+    if graph.is_multigraph():
+        # Parallel links do not change unweighted vertex paths.
+        graph = nx.DiGraph(graph) if graph.is_directed() else nx.Graph(graph)
     node_centralities = nx.betweenness_centrality(
         graph, k=samples, normalized=False, endpoints=False,
         seed=kwargs.get('seed'), **dispatch
@@ -310,12 +313,12 @@ def avg_edge_betweenness(graph, k=np.inf, **kwargs):
             edge: value * scale for edge, value in edge_centralities.items()
         }
 
-    if len(edge_centralities) > 0:
-        avg_betweenness = sum(list(edge_centralities.values())) / len(edge_centralities)
-
-        return _value(avg_betweenness, kwargs)
-    else:
+    if not edge_centralities:
         return 0
+
+    # Older NetworkX versions group parallel edges under one key.
+    count = graph.number_of_edges() if graph.is_multigraph() else len(edge_centralities)
+    return _value(sum(edge_centralities.values()) / count, kwargs)
 
 
 def average_clustering_coefficient(graph, **kwargs):
@@ -477,19 +480,15 @@ def spectral_scaling(
     lam = lam[idx]
     u = u[:, idx]
 
-    u[:, 0] = np.abs(u[:, 0])  # first eigenvector should be positive
-
-    sc = 0
-    for i in range(len(graph)):
-        odd = odd_subgraph_centrality(i, lam, u)
-        if u[i, 0] <= 0 or odd <= 0:
-            return None
-        sc += np.power(np.log10(u[i, 0]) - 0.5 * (np.log10(odd) - np.log10(np.sinh(lam[0]))), 2)
-
-    sc = np.sqrt(sc / len(graph))
-    if np.isnan(sc) or np.isinf(sc): sc = None
-
-    return sc
+    # Scale both sinh terms by 2 exp(-lambda_1) before taking their ratio.
+    # This also works when the unscaled odd-walk counts overflow.
+    scaled = np.exp(lam - lam[0]) - np.exp(-lam - lam[0])
+    odd = (u ** 2) @ scaled
+    leading = np.abs(u[:, 0])
+    if scaled[0] <= 0 or np.any(leading <= 0) or np.any(odd <= 0):
+        return None
+    error = np.log10(leading) - 0.5 * (np.log10(odd) - np.log10(scaled[0]))
+    return np.sqrt(np.mean(error ** 2))
 
 
 def generalized_robustness_index(

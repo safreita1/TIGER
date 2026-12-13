@@ -15,7 +15,6 @@ import numpy as np
 import networkx as nx
 import matplotlib
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 from graph_tiger.measures import run_measure
 
 OUT = ROOT / "site" / "approximation-results"
@@ -28,6 +27,8 @@ for seed in range(5):
     G = nx.powerlaw_cluster_graph(300, 3, 0.3, seed=seed)
     for name in names:
         exact = run_measure(G, name)
+        if exact is None or not np.isfinite(exact):
+            raise RuntimeError(f"Nonfinite reference: {seed}, {name}")
         for k in ks:
             random.seed(seed)
             np.random.seed(seed)

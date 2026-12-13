@@ -148,7 +148,132 @@ def test_edge_bundling():
     run_test(params)
 
 
+def test_bundled_layout_preserves_node_labels():
+    import networkx as nx
+    import numpy as np
+
+    graph = nx.path_graph([('start', 1), 'middle', 70])
+    nx.set_node_attributes(graph, {node: (i, i % 2) for i, node in enumerate(graph)}, 'pos')
+    simulation = Diffusion(graph, edge_style='bundled')
+    positions, edges = simulation.get_graph_coordinates()
+    assert list(positions) == list(graph)
+    assert np.isfinite(edges.x).any()
+    assert edges.x.min() == 0 and edges.x.max() == 2
+
+
+def test_influence_plot_preserves_results():
+    import numpy as np
+    from graph_tiger.influence import Influence
+
+    simulation = Influence(karate(), seeds=[0], steps=2)
+    figures = plt.get_fignums()
+    results = np.array([1., 2., 3.])
+    with tempfile.TemporaryDirectory() as directory:
+        simulation.save_dir = directory
+        simulation.plot_results(results)
+        assert len(list(Path(directory).glob('*results.pdf'))) == 1
+    assert figures == plt.get_fignums()
+    assert list(results) == [1., 2., 3.]
+
+
+def test_experiment_plots_include_initial_state():
+    from unittest.mock import patch
+    from tests.experiments.attacks import attack_experiments
+    from tests.experiments.defenses import defense_experiments
+    from tests.experiments.simulations.cascading import sim_cascading
+    from tests.experiments.simulations.diffusion import sim_diffusion
+
+    graph = karate()
+    figures = plt.get_fignums()
+    cwd = os.getcwd()
+    with tempfile.TemporaryDirectory() as directory, patch.object(plt, 'show'):
+        os.chdir(directory)
+        try:
+            curves = {'policy': [34, 33, 32]}
+            for module in [attack_experiments, defense_experiments]:
+                module.plot_results(graph, 2, curves, module.__name__ + ':trial')
+            params = dict(steps=2, model='motter_lai', r=.2, k_a=1, attack='id_node',
+                          k_d=0, defense=None, robust_measure='largest_connected_component')
+            sim_cascading.plot_results(graph, params, curves, experiment='cascade')
+            params = dict(model='SIS', diffusion=None, method=None, k=0)
+            sim_diffusion.plot_results(graph, params, curves)
+            files = list(Path('plots').rglob('*.pdf'))
+            assert len(files) == 4 and all(':' not in str(path) for path in files)
+            assert plt.get_fignums() == figures
+        finally:
+            os.chdir(cwd)
+
+
+def test_simulation_examples_run_the_requested_interventions():
+    import runpy
+    from unittest.mock import patch
+    import networkx as nx
+    from graph_tiger import attacks, cascading, defenses, diffusion, graphs
+    from graph_tiger.simulations import Simulation
+
+    graph = nx.cycle_graph(50)
+    for module, loader in [(attacks, 'graph_loader'), (defenses, 'graph_loader'),
+                           (cascading, 'electrical'), (diffusion, 'as_733')]:
+        with patch.object(graphs, loader, return_value=graph), \
+                patch.object(Simulation, 'get_graph_coordinates', return_value=({}, None)), \
+                patch.object(Simulation, 'plot_graph_transition'), \
+                patch.object(Simulation, 'create_simulation_gif'), \
+                patch.object(Simulation, 'plot_results', autospec=True) as plot:
+            runpy.run_path(module.__file__, run_name='__main__')
+        model, results = plot.call_args[0]
+        assert len(results) == model.prm['steps'] + 1
+        if module is defenses:
+            assert model.prm['k_d'] == model.prm['steps']
+            assert len(model.protected['added']) == model.prm['steps']
+    assert nx.utils.graphs_equal(graph, nx.cycle_graph(50))
+
+
+def test_small_process_plots_and_no_video_path():
+    from unittest.mock import patch
+    import networkx as nx
+    from graph_tiger.cascading import Cascading
+    from graph_tiger.influence import Influence
+
+    figures = plt.get_fignums()
+    cascade = Cascading(nx.complete_graph(4), attack=None, steps=1)
+    assert list(cascade.get_visual_settings(0)[1]) == [20] * 4
+    voter = Influence(nx.path_graph(7), model='voter', initial_state={i: i for i in range(7)})
+    colors, _, _, _, palette = voter.get_visual_settings(0)
+    assert len(set(colors)) == palette.N == 7
+    with patch.object(voter, 'plot_network') as draw:
+        voter.plot_graph_transition({})
+        draw.assert_not_called()
+    with tempfile.TemporaryDirectory() as folder:
+        empty = Influence(nx.Graph(), seeds=[], steps=0)
+        empty.save_dir = folder
+        empty.plot_results([0])
+        assert len(list(Path(folder).glob('*.pdf'))) == 1
+        with patch.object(platform, 'system', return_value='Windows'):
+            model = Diffusion(nx.path_graph(5), steps=10, seed=13, gif_animation=True, gif_snaps=False)
+            model.run_single_sim()
+            model.create_simulation_gif()
+    assert plt.get_fignums() == figures
+
+
+def test_plot_preserves_absolute_measure_units():
+    from unittest.mock import patch
+    from graph_tiger.attacks import Attack
+
+    model = Attack(karate(), steps=2, robust_measure='diameter')
+    with tempfile.TemporaryDirectory() as directory, patch.object(plt, 'plot', wraps=plt.plot) as draw:
+        model.save_dir = directory
+        model.plot_results([5, 4, 3])
+        draw.assert_called_once_with([5, 4, 3])
+        assert len(list(Path(directory).glob('*results.pdf'))) == 1
+
+
 def main():
+    test_plot_preserves_absolute_measure_units()
+    test_small_process_plots_and_no_video_path()
+    test_simulation_examples_run_the_requested_interventions()
+    test_experiment_plots_include_initial_state()
+    test_bundled_layout_preserves_node_labels()
+    test_influence_plot_preserves_results()
     test_animation()
     test_transition()
     test_gif_snaps()

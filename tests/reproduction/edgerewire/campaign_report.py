@@ -25,12 +25,12 @@ def summarize(folder, output):
             assert len(rows) == 201 and all(int(r['step']) == i and r['graph'] == graph for i, r in enumerate(rows))
             values = [float(r['score']) for r in rows]
             assert all(x + 1e-10 < y for x, y in zip(values, values[1:]))
-            error = max(abs(values[i] - float(rows[i]['independent'])) for i in [0, 40, 99, 100, 199, 200])
-            assert error < 1e-8
+            errors = [abs(values[i] - float(rows[i]['independent'])) for i in [0, 40, 99, 100, 199, 200]]
+            assert all(error < 1e-8 for error in errors)
             gain = 100 * (values[40] / values[0] - 1)
             writer.writerow([graph, rows[0]['n'], rows[0]['m'], values[0], paper40, round(gain, 6),
                              round(gain - paper40, 6), *(values[i] for i in [40, 99, 100, 199, 200]),
-                             paper200, round(float(rows[-1]['seconds']), 3), error])
+                             paper200, round(float(rows[-1]['seconds']), 3), max(errors)])
 
 
 def draw(source):

@@ -60,7 +60,19 @@ def test_interrupted_download_is_retryable():
         assert (Path(folder) / 'ky2.txt').read_bytes() == b'complete'
 
 
+def test_defense_study_uses_one_edit_per_step():
+    from tests.experiments.defenses import defense_experiments as study
+
+    with patch.object(study, 'graph_loader', return_value=nx.path_graph(60)), \
+            patch.object(study, 'plot_results'), patch.object(study, 'Defense') as model:
+        study.main()
+        assert model.call_count == 5
+        for call in model.call_args_list:
+            assert call.kwargs.get('k_d') == call.kwargs['steps']
+
+
 def main():
+    test_defense_study_uses_one_edit_per_step()
     test_netgel_exclusions_follow_operating_sites()
     test_unrelated_datasets_package()
     test_interrupted_download_is_retryable()

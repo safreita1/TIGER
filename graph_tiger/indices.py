@@ -93,7 +93,7 @@ def resistance_estimates(graph, edges, probes=30, seed=None, modes=0):
         values = np.zeros(n)
         values[:-1] = factor.solve(rhs[:-1])
         values -= values.mean()
-        if np.linalg.norm(lap @ values - rhs) > 1e-8 * max(1, np.linalg.norm(rhs)):
+        if not np.linalg.norm(lap @ values - rhs) <= 1e-8 * max(1, np.linalg.norm(rhs)):
             raise ArithmeticError('unreliable grounded solve')
         return values
 
@@ -172,7 +172,7 @@ def _low_rank_scores(graph, pool, objective, baseline):
         columns = columns[:-1]
         solved = factor.solve(columns)
         middle = np.diag(signs) + columns.T @ solved
-        if (np.linalg.norm(matrix @ solved - columns) > 1e-9
+        if (not np.linalg.norm(matrix @ solved - columns) <= 1e-9
                 or np.linalg.svd(middle, compute_uv=False)[-1] < 1e-9):
             return None
         if objective in ['effective_resistance', 'resistance_decrease']:

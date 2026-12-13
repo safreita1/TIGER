@@ -8,12 +8,15 @@ import os
 import platform
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from importlib.metadata import version
+from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
 import scipy
 from scipy import sparse
+from threadpoolctl import threadpool_limits
 
+from graph_tiger._parallel import init_worker
 from . import core
 from .data import GRAPHS, METHODS, PAPER, TARGETS, TASKS, TIMING, budgets, load_graph
 
@@ -58,9 +61,12 @@ def execute(phase, job, cache, root, before):
         tmp = path.with_suffix('.partial')
         tmp.write_text(json.dumps(rows, allow_nan=False))
         tmp.replace(path)
-    if tuple(row['k'] for row in rows) != points or any(
-        (r['graph'], r['table'], r['method'], r['trial']) != job[:4]
-        or not np.isfinite(r.get('change_pct', r['seconds'])) for r in rows
+    fields = ['seconds'] if phase == 'timing' else ['seconds', 'change_pct']
+    if tuple(row.get('k') for row in rows) != points or any(
+        (r.get('graph'), r.get('table'), r.get('method'), r.get('trial')) != job[:4]
+        or any(not isinstance(r.get(key), (int, float)) or isinstance(r[key], bool)
+               or not np.isfinite(r[key]) for key in fields)
+        or r['seconds'] < 0 for r in rows
     ):
         raise ValueError(f'Bad cache entry {path}')
     return rows
@@ -68,8 +74,6 @@ def execute(phase, job, cache, root, before):
 
 def run(args):
     phase, out = args.phase, args.out
-    for var in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'BLIS_NUM_THREADS'):
-        os.environ[var] = '1'
     out.mkdir(parents=True, exist_ok=True)
     plan = list(jobs(phase))
     config = dict(paper=PAPER, phase=phase, python=platform.python_version(),
@@ -80,6 +84,8 @@ def run(args):
                   protocol='archive fixed vectors, full-row node delta, RC per 50 adjacency entries for nodes',
                   jobs=plan)
     modules = ['core.py', 'data.py', 'published.csv']
+    if phase == 'timing':
+        config['threadpoolctl'] = version('threadpoolctl')
     if phase == 'baselines':
         config['igraph'] = version('igraph')
         modules.append('baselines.py')
@@ -92,7 +98,8 @@ def run(args):
     for name in GRAPHS:
         a, facts = load_graph(name, args.archive, args.snap_dir)
         sparse.save_npz(cache / (name + '.npz'), a)
-        before[name] = core.robustness(a)
+        with threadpool_limits(limits=1):
+            before[name] = core.robustness(a)
         graphs.append(dict(**facts, before=before[name]))
     write_csv(out / 'datasets.csv', graphs)
     config['datasets'] = graphs
@@ -105,7 +112,8 @@ def run(args):
     print(phase, root, len(plan), 'jobs', flush=True)
     outputs = []
     errors = []
-    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+    with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context('spawn'),
+                             initializer=init_worker) as pool:
         pending = {pool.submit(execute, phase, job, cache, root, before[job[0]]): job
                    for job in sorted(plan, key=lambda j: -GRAPHS[j[0]][1] * max(j[4]))}
         for ix, future in enumerate(as_completed(pending), 1):

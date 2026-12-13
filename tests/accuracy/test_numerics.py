@@ -33,7 +33,46 @@ def test_verified_spectral_shortlists():
             assert not plan['metadata']['optimal']
 
 
+def test_spectral_scaling_large_eigenvalue():
+    from graph_tiger.measures import spectral_scaling
+
+    # Every vertex has the same Perron weight. The negative modes are
+    # exponentially small relative to the leading eigenvalue of 800.
+    graph = nx.complete_graph(3)
+    nx.set_edge_attributes(graph, 400., 'weight')
+    with np.errstate(over='raise', invalid='raise'):
+        assert abs(spectral_scaling(graph)) < 1e-12
+
+
+def test_edgeless_sparse_eigenvectors():
+    from graph_tiger.utils import get_adjacency_spectrum, get_laplacian_spectrum
+
+    graph = nx.empty_graph(101)
+    for spectrum in [get_adjacency_spectrum, get_laplacian_spectrum]:
+        values, vectors = spectrum(graph, k=3, eigvals_only=False)
+        assert np.array_equal(values, np.zeros(3))
+        assert vectors.shape == (101, 3)
+        np.testing.assert_allclose(vectors.T @ vectors, np.eye(3))
+
+
+def test_odd_walks_and_truncated_log_domain():
+    from scipy.linalg import expm
+    from graph_tiger.measures import odd_subgraph_centrality, spectral_scaling
+
+    graph = nx.Graph([(0, 3), (1, 2), (1, 3), (2, 3)])
+    matrix = nx.to_numpy_array(graph)
+    values, vectors = np.linalg.eigh(matrix)
+    odd = [odd_subgraph_centrality(i, values, vectors) for i in range(len(graph))]
+    np.testing.assert_allclose(odd, np.diag(expm(matrix) - expm(-matrix)) / 2, atol=1e-12)
+    # The two largest modes by magnitude give a negative count at the leaf.
+    assert spectral_scaling(graph, k=2) is None
+    assert np.isfinite(spectral_scaling(graph))
+
+
 def main():
+    test_odd_walks_and_truncated_log_domain()
+    test_spectral_scaling_large_eigenvalue()
+    test_edgeless_sparse_eigenvectors()
     test_signed_replacement_scores()
     test_verified_spectral_shortlists()
 

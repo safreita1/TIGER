@@ -181,3 +181,17 @@ def test_gpu_backend_rejects_asynchronous_voter_model():
             nx.path_graph(2), model='voter', initial_state={0: 0, 1: 1},
             tracked_state=1, runs=1, steps=1, backend='gpu'
         )
+
+
+def test_dispatch_after_topology_edits():
+    if not networkx_gpu_status()['available']:
+        pytest.skip('nx-cugraph unavailable')
+
+    graph = nx.path_graph(4)
+    for edit, expected in [(None, 0.), (graph.add_edge, 7 / 12), (graph.remove_edge, 0.)]:
+        if edit:
+            edit(0, 2)
+        for backend in ['cpu', 'gpu', 'auto']:
+            value = run_measure(graph, 'average_clustering_coefficient', backend=backend,
+                                min_gpu_nodes=0, raw=True)
+            assert value == pytest.approx(expected)

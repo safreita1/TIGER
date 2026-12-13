@@ -120,6 +120,16 @@ For larger CPU experiments, pass `n_jobs=4` to `optimize`, `evaluate`,
 `run_simulation` or `alternative_betweenness`. The default is one worker.
 Use `n_jobs=-1` for all available CPUs. Set a seed to compare the same
 trials across worker counts. Each worker needs room for its own graph.
+For repeated simulations, `n_jobs='auto'` estimates a CPU budget from
+the model, graph size, runs and steps.
+[Prepare a fixed graph once](https://graph-tiger.readthedocs.io/en/latest/parallelism.html#simulation-sweeps)
+to reuse contacts for diffusion or intact CPU betweenness for cascades.
+For short jobs, [time the first call and repeated calls separately](https://graph-tiger.readthedocs.io/en/latest/parallelism.html#timing-workers).
+When sampling or using a partial spectrum, [check accuracy against a full score](https://graph-tiger.readthedocs.io/en/latest/gpu.html#gpu-accuracy)
+before comparing devices.
+In a parallel run, TIGER limits supported BLAS and OpenMP libraries to
+one thread per worker. Serial calls keep your settings. If you already
+parallelize across datasets, [set the limit in your outer pool](https://graph-tiger.readthedocs.io/en/latest/parallelism.html#native-threads).
 See the [parallel experiment example](examples/06_process.py),
 [CPU and GPU support tables](https://graph-tiger.readthedocs.io/en/latest/parallelism.html)
 and [experiment combinations](https://graph-tiger.readthedocs.io/en/latest/combinations.html).

@@ -32,13 +32,14 @@ def verify(path):
         residuals.append(np.linalg.norm(laplacian @ x - rhs))
         pairs.append(x[a] - x[b])
         estimates.append(n * (x @ x) / (1 + pairs[-1]))
-    assert max(residuals) < 1e-8
+    max_residual = float(np.max(residuals))
+    assert max_residual < 1e-8
     assert np.allclose(estimates, expected, rtol=1e-8, atol=1e-8)
     assert np.allclose(pairs, resistance, rtol=1e-8, atol=1e-8)
     digest = sha256(np.asarray(adjacency.nonzero(), dtype='<i8').tobytes()).hexdigest()
     return dict(graph=summary['graph'], nodes=n, edges=len(edges), candidates=len(candidates),
                 candidates_sha256=sha256(np.asarray(candidates, dtype='<i8').tobytes()).hexdigest(),
-                adjacency_sha256=digest, max_residual=float(max(residuals)),
+                adjacency_sha256=digest, max_residual=max_residual,
                 max_relative_error=float(np.max(abs(estimates / expected - 1))),
                 max_pair_error=float(np.max(abs(pairs - resistance))))
 

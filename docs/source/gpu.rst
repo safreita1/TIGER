@@ -1,9 +1,10 @@
 GPU acceleration
 ================
 
-For CPU workers, GPU eligibility by policy and supported combinations of
-``backend`` and ``n_jobs``, start with :doc:`parallelism`. Use this guide
-to install the optional backends and measure their performance.
+A GPU helps when a supported calculation saves more time than it costs
+to transfer the graph and results. For many small, independent runs,
+consider :ref:`CPU workers <worker-settings>` first. For a single expensive
+operation, check the :ref:`device tables <device-tables>`.
 
 TIGER can use CuPy for spectral calculations, exact distance reductions,
 connected components, NetShield, and synchronous state-transition models. It
@@ -16,28 +17,9 @@ GPU kernel saves.
 Install GPU support
 -------------------
 
-The normal TIGER installation is CPU-only. This avoids installing large,
-CUDA-specific packages on systems that cannot use them. First install TIGER
-and run the readiness report:
-
-.. code-block:: console
-
-   python -m pip install graph-tiger
-   tiger-gpu-status
-
-The report's hardware check uses ``nvidia-smi`` without importing CuPy; the
-same command also reports whether CuPy and nx-cugraph are already usable. If it
-reports an NVIDIA device and compatible driver, install exactly one extra
-matching the CUDA generation. The NVIDIA package index supplies nx-cugraph and
-its RAPIDS dependencies:
-
-.. code-block:: console
-
-   python -m pip install "graph-tiger[gpu-cu12]" \
-       --extra-index-url https://pypi.nvidia.com
-   # Or, for CUDA 13:
-   python -m pip install "graph-tiger[gpu-cu13]" \
-       --extra-index-url https://pypi.nvidia.com
+Follow the :ref:`GPU installation steps <install-gpu>` to check your driver
+and select the CUDA 12 or CUDA 13 extra. Use the same environment for
+installation and for the timing comparison.
 
 Install only one CuPy variant per environment. CuPy 14 requires Python 3.10
 or later. For NetworkX acceleration with nx-cugraph 26.12, use Python
@@ -80,6 +62,8 @@ CUDA or CuPy installation.
 
 Choose a backend
 ----------------
+
+Once the device checks pass, choose whether the experiment requires a GPU or can fall back to the CPU.
 
 ``run_measure``, ``run_attack_method``, ``run_defense_method``, ``Attack``,
 ``Defense``, ``Cascading``, ``Diffusion``, ``Influence``, ``evaluate`` and
@@ -124,9 +108,11 @@ Choose a backend
        backend="auto"
    )
 
-The earlier ``use_gpu`` Boolean remains accepted for compatibility. New code
+On functions that support it, the earlier ``use_gpu`` Boolean remains accepted for compatibility. New code
 should use ``backend`` because it distinguishes required GPU execution from
 automatic selection.
+
+.. _auto-devices:
 
 Inspect automatic selection
 ----------------------------
@@ -134,6 +120,9 @@ Inspect automatic selection
 ``select_backend`` exposes the decision before a calculation starts. Its result
 includes the requested and selected backends, device readiness, graph size,
 the estimated device-memory requirement, and a plain-language reason.
+An explicit CPU request skips device discovery, so ``available``,
+``device_name`` and ``free_gpu_bytes`` are ``None``. Use ``gpu_status()``
+to check the device separately.
 
 .. code-block:: python
 
@@ -218,14 +207,16 @@ Without an override, TIGER uses this conservative policy for sparse graphs:
      - Automatic GPU threshold
    * - Diameter and average distance measures
      - 250 nodes
-   * - Exact or sampled vertex betweenness
+   * - Exact vertex betweenness, including node selection
+     - 250 nodes
+   * - Sampled vertex betweenness, including node selection
      - 500 nodes
    * - Exact or sampled edge betweenness
      - 5,000 nodes
    * - Average clustering
-     - 5,000 nodes
+     - 1,000 nodes
    * - Exact natural connectivity, spanning trees, or effective resistance
-     - 250 nodes, subject to memory
+     - 500 nodes, subject to memory
    * - Approximate spanning trees or effective resistance
      - 20,000 nodes
    * - PageRank or eigenvector attacks and defenses
@@ -238,10 +229,20 @@ Without an override, TIGER uses this conservative policy for sparse graphs:
        GRI, and marginal partial-spectrum cases
      - CPU
 
-These defaults come from an RTX 5090 study on sparse graphs with mean degree
-eight. A threshold is not a hardware-independent guarantee. Explicit
-``backend="gpu"`` remains available, and ``min_gpu_nodes`` supports local
-calibration without changing TIGER's defaults.
+These thresholds are starting points for sparse graphs. The calibration
+used an RTX 5090 and mostly graphs with mean degree eight. For vertex
+betweenness, an omitted sample count or a count at least as large as the
+graph uses all sources. When inspecting a sampled call with
+``select_networkx_backend``, pass ``exact=False``. Use ``min_gpu_nodes`` to
+apply a crossover measured on your hardware.
+
+The cost of computing betweenness depends on how many sources you visit.
+Across nine new graphs of about 250 nodes, the median CPU time divided by
+GPU time was 4.64 for all sources and 0.83 for 30 sources. Average clustering
+rose from 0.54 at 500 nodes to 1.16 at 1,000. Each comparison used one
+CPU numerical thread and included graph conversion. See
+:ref:`the timing protocol <gpu-benchmark>` before applying these results to a
+different workload.
 
 ``Attack``, ``Defense``, ``Cascading``, ``Diffusion``, and ``Influence`` store
 the value in their parameter dictionaries and pass it to supported downstream
@@ -259,7 +260,7 @@ from a complete ``nx-cugraph`` installation.
 Supported measures
 ------------------
 
-GPU execution is available for all TIGER measures whose main calculation is an
+For a single score, identify the expensive step first. GPU execution is available for all TIGER measures whose main calculation is an
 adjacency or Laplacian eigensolution:
 
 * spectral radius;
@@ -296,12 +297,17 @@ not currently implement the NetworkX connectivity calls TIGER uses for them.
 Supported application areas
 ---------------------------
 
-* PageRank, eigenvector and NetShield node and line-graph attacks,
-  plus betweenness node and edge attacks,
-* matching centrality defenses and centrality-based edge additions;
-* unweighted Motter--Lai load recomputation;
-* synchronous SIS and SIR epidemics;
-* independent cascade, linear threshold, and competitive cascade.
+A simulation can use the GPU for target selection, a state transition
+or a tracked measure. Each decision is independent. A GPU score does
+not imply that the entire simulation ran on the device.
+
+* Supported selection operations include PageRank, eigenvector,
+  betweenness and NetShield calculations. See the
+  `policy table <parallelism.html#policy-devices>`_ for the exact keys.
+* Motter–Lai can accelerate unweighted load recomputation.
+* Direct SIS, SIR, independent cascade, linear threshold and competitive
+  cascade simulations can accelerate synchronous transitions. The
+  corresponding timed epidemic and influence steps run on the CPU.
 
 Attack and Defense pass their ``backend`` and ``min_gpu_nodes`` settings into
 ``run_measure`` at every tracked step. Any GPU-capable measure listed above can
@@ -320,8 +326,12 @@ experimentation. The asynchronous voter model, rewiring, local load allocation,
 and maximum flow remain CPU-only. Weighted betweenness used by the Crucitti
 path is not currently implemented by nx-cugraph and remains on CPU.
 
+.. _gpu-benchmark:
+
 Benchmark CPU and GPU
 ---------------------
+
+A supported operation can still be faster on the CPU. Test both devices with the same graph and accuracy settings before committing to a large study.
 
 The benchmark supports all fifteen GPU-capable robustness measures on
 Barabasi-Albert, Watts-Strogatz, and Erdos-Renyi graphs. The default command
@@ -365,25 +375,61 @@ The CSV records:
 * the numerical-parity decision; and
 * the backend that automatic selection would choose.
 
-The process exits unsuccessfully if any CPU--GPU comparison violates the
-declared numerical tolerances. Every case compares the returned measure; a
-spectral case also compares its unrounded eigenvalues. Correctness is therefore
-a prerequisite for reporting performance. Run a separate dense-spectrum study
-on smaller graphs when exact natural connectivity, spectral scaling,
-spanning-tree, or resistance timing is needed:
+The benchmark compares unrounded scores against the initial CPU result
+and checks each CPU/GPU pair, including warm-ups. A missing or nonfinite
+score, a nonpositive or nonfinite duration, or a failed comparison leaves
+the speedup blank and makes the command exit unsuccessfully. Spectral
+cases also compare the unrounded eigenvalues. The plotter rechecks saved
+scores, timings and parity flags before summarizing older CSV files.
+
+Use a small graph for a full-spectrum study. This example avoids the
+spanning-tree product, which can overflow even on 500 nodes.
 
 .. code-block:: console
 
    python -m tests.experiments.robustness.gpu_benchmarks --nodes 250 500 --exact \
+       --measures natural_connectivity effective_resistance \
        --output gpu-exact-benchmark-results.csv
+
+.. _gpu-accuracy:
+
+Check accuracy before timing an approximation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Two devices can agree on a partial spectrum even when it gives a poor
+estimate of the full score. Effective resistance sums reciprocal nonzero
+Laplacian eigenvalues. Dropping positive terms lowers the result. On this
+1,000-node graph, retaining 30 eigenpairs underestimated resistance by
+about **93.5%**.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.measures import run_measure
+
+   graph = nx.barabasi_albert_graph(1000, 4, seed=17)
+   name = 'effective_resistance'
+   reference = run_measure(graph, name, raw=True)
+   estimate = run_measure(graph, name, k=30, raw=True)
+   print(reference, estimate)  # About 199576 and 13001
+   print(abs(estimate - reference) / reference)  # About 0.935
+
+Choose an acceptable error for your application. Check several budgets
+against full scores on representative graphs before timing the two
+devices at the same budget. For a zero reference, report absolute error.
+For a disconnected graph, decide how to handle infinite resistance before
+comparing scores. Backend selection never changes the requested budget.
 
 Exact-measure speedup
 ~~~~~~~~~~~~~~~~~~~~~
 
-For each graph-family and seed case, the benchmark first discards the warm-up
-runs and calculates:
+A speedup of 2 means that the GPU took half as long as the CPU. A value
+below 1 favors the CPU. For each graph family and seed, discard warm-up
+runs and compare the median times.
 
-``case speedup = median CPU wall time / median GPU wall time``
+.. math::
+
+   \text{Speedup} = \frac{\text{median CPU wall time}}{\text{median GPU wall time}}
 
 The times cover the complete public TIGER call, including graph/matrix
 conversion, host-to-device transfer, computation, synchronization, and return
@@ -400,8 +446,12 @@ Values marked :sup:`†` are single Barabasi--Albert probes rather than nine-cas
 medians. ``CPU-only`` means no GPU implementation exists. ``CPU-dominated
 timeout`` means the benchmark could not complete a valid CPU/GPU pair within
 900 seconds because the CPU leg dominated the limit; no speedup is inferred.
-All 1,120 completed measure and application comparisons passed their numerical
-or state-parity gates before a speedup was accepted.
+A review of the 837 archived measure rows excluded 30 that the old parity
+check had accepted. Eighteen spanning-tree comparisons overflowed, and
+twelve partial spectral scaling or generalized robustness index comparisons
+returned missing scores. The other 807 rows had finite scores and passed
+the recorded checks. The archive cannot establish agreement on every
+individual repetition. The tables omit unsupported ratios.
 
 Exact spectral measures
 ^^^^^^^^^^^^^^^^^^^^^^^
@@ -421,13 +471,17 @@ complete spectrum in this table.
    "Natural connectivity", "2.14x", "5.79x", "2.38x", "3.83x :sup:`†`", "7.93x :sup:`†`"
    "Spectral scaling", "1.19x", "1.20x", "1.11x", "1.16x :sup:`†`", "CPU-dominated timeout"
    "Generalized robustness index", "1.19x", "1.20x", "1.13x", "1.16x :sup:`†`", "CPU-dominated timeout"
-   "Spanning trees", "1.96x", "5.27x", "1.94x", "3.08x :sup:`†`", "7.83x :sup:`†`"
+   "Spanning trees", "1.96x", "Overflow", "Overflow", "Unverified", "Unverified"
    "Effective resistance", "1.95x", "5.15x", "1.95x", "3.06x :sup:`†`", "7.75x :sup:`†`"
 
-Spectral radius, spectral gap, and algebraic connectivity do not favor the GPU
-until 20,000 nodes. The complete-spectrum measures benefit earlier, but require
-quadratic matrix storage and are subject to the memory and timeout limits
-described above.
+The table records the earlier hardware and thread settings. On a repeat
+with a single CPU numerical thread, the median speedups for natural
+connectivity and effective resistance were 0.50x and 0.53x at 250 nodes,
+1.12x for both at 500, and 2.74x and 2.49x at 1,000. These nine-case
+medians informed the 500-node crossover. For spanning trees, seven
+additional sparse graphs with finite results at 500 nodes had a median
+speedup of 1.07x. The full spectrum needs quadratic storage. A successful
+eigensolve alone cannot establish a finite tree count.
 
 Exact path, centrality, and connectivity measures
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -457,16 +511,19 @@ largest connected component remains faster on CPU.
 Representative 20,000-node complete-spectrum wall times
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+Ratios hide the time a run actually takes. These examples show the cost of computing every eigenvalue on a single large graph.
+
 .. csv-table::
    :header: "Measure", "CPU seconds", "GPU seconds", "Speedup"
    :widths: 46, 18, 18, 18
 
    "Natural connectivity", "115.58", "14.58", "7.93x"
-   "Spanning trees", "116.11", "14.83", "7.83x"
    "Effective resistance", "115.99", "14.96", "7.75x"
 
 Representative 20,000-node distance wall times
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For comparison, these distance measures visit paths from every source. Read the elapsed seconds alongside the speedup.
 
 .. csv-table::
    :header: "Measure", "CPU seconds", "GPU seconds", "Speedup"
@@ -496,6 +553,8 @@ TIGER study.
 Benchmark applications
 ----------------------
 
+A fast measure may account for only a small part of a simulation. Time the full application to include graph edits, state updates and history collection.
+
 The non-spectral application benchmark covers three graph families, 1,000,
 5,000, and 20,000 nodes, three topology seeds, ten workloads, one warm-up, and
 three alternating timed repetitions:
@@ -505,8 +564,9 @@ three alternating timed repetitions:
    python -m tests.experiments.gpu_application_benchmarks \
        --output gpu-application-benchmark-results.csv
 
-The benchmark exits unsuccessfully if any CPU/GPU selection, trajectory,
-final state, failed-node set, or load comparison violates its parity contract.
+The benchmark checks every warm-up and timed pair against the workload's
+selection, trajectory, final state, failed-node set or load contract. It
+leaves the speedup blank and exits unsuccessfully on a failed check.
 On an RTX 5090 with NetworkX 3.6.1 and nx-cugraph 26.08, all 270 comparisons
 passed. Application speedup uses the same calculation as the measure tables:
 median CPU time divided by median GPU time for each graph/seed case, followed

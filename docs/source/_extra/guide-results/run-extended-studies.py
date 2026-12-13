@@ -4,7 +4,10 @@ The published download is named run-extended-studies.py. Keep it beside
 run-guide-studies.py and run_guide_bootstrap.py.
 Each function's experiment block is also displayed in the guide.
 """
-from run_guide_bootstrap import *
+from run_guide_bootstrap import (
+    COLORS, OUT, Cascading, Diffusion, band, graphs, np, nx, panel, plt,
+    record, rows_for, run_attack_method, save, sys
+)
 
 
 def preventive_defense():

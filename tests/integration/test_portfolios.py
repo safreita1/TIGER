@@ -165,7 +165,38 @@ def test_local_margin_type():
     assert failures[0] == failures[1]
 
 
+def test_weighted_replacement_and_missing_trip():
+    graph = nx.path_graph(4)
+    nx.set_edge_attributes(graph, 2, 'length')
+    move = dict(removed=[(1, 2)], added=[(0, 3)], attributes=[{'length': 1}])
+    plan = optimize(graph, 'rewire_edge', 1, 'diameter', 'minimize', candidates=[move],
+                    mode='replacement', weight='length')
+    assert (plan['before'], plan['after']) == (6, 5)
+    assert evaluate(graph, plan, metrics='diameter')['scores']['diameter'] == 5
+    with pytest.raises(ValueError, match='weight interpretation'):
+        evaluate(graph, plan, metrics='spectral_radius', weight_kind='strength')
+    report = evaluate(graph, metrics='lost_demand', scenarios={'remove_nodes': [0]},
+                      measure_options=dict(delivered=dict(trips=[(0, 3, 12)])))
+    assert report['scores']['lost_demand'] == 12
+
+
+def test_ranked_cost_and_incompatible_moves():
+    graph = nx.path_graph(5)
+    pool = [dict(added=[(0, 4)], cost=2), dict(added=[(4, 0)], cost=1),
+            dict(added=[(1, 4)], cost=2), dict(added=[(0, 2)], cost=1)]
+    plan = optimize(graph, 'portfolio', 3, 'diameter', 'minimize', method='ranked',
+                    candidates=pool, spend='exact')
+    assert plan['spent'] == 3 and plan['actions'] == [pool[0], pool[3]]
+    for method in ['ranked', 'greedy', 'joint']:
+        plan = optimize(graph, 'portfolio', 4, 'diameter', 'minimize', method=method,
+                        candidates=pool[:2], spend='exact')
+        assert plan['spent'] < 4 and not plan['metadata']['optimal']
+        assert plan['stop_reason'] == ('infeasible' if method == 'joint' else 'incomplete')
+
+
 def main():
+    test_weighted_replacement_and_missing_trip()
+    test_ranked_cost_and_incompatible_moves()
     test_weighted_distance_and_relay()
     test_capacity_budget_and_backup()
     test_observed_repair_and_reduction()

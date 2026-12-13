@@ -1,22 +1,28 @@
 Optimization and evaluation API
 ===============================
 
-See :doc:`plans` for worked examples, :doc:`combinations` for supported
-interactions and :doc:`parallelism` for CPU and GPU options.
+Start with a graph and a metric. ``evaluate`` reports what happens under
+a given plan. ``optimize`` chooses a plan to maximize or minimize one
+objective. Both can use the same scenarios, so you can compare the
+selected actions with a baseline. Try the `rail example <plans.html#choosing-two-rail-links>`_
+for a complete search, or :doc:`combinations` for timed decisions.
 
 Pass ``n_jobs`` at the top level for :ref:`parallel-experiments`. Each call
 chooses its own worker count. Replaying a parallel search defaults to one
 worker. Use ``backend='cpu'`` for multiple workers and keep ``n_jobs=1``
 for ``'auto'`` or ``'gpu'``.
 
+.. _evaluation-entry:
+
 Evaluation
 ----------
+
+Score an unchanged graph first. To measure the effect of an intervention, replay its actions on the same graph with the same disruptions.
 
 .. autofunction:: graph_tiger.evaluation.evaluate
 
 An empty plan evaluates the baseline. A plan dictionary contains an ordered
-``actions`` list. Each entry can have ``removed_nodes``, ``removed`` and
-``added`` edge lists, or ``protected_nodes`` and ``protected_edges``.
+``actions`` list. Use ``removed_nodes`` for node labels, ``removed`` and ``added`` for edge pairs, or ``protected_nodes`` and ``protected_edges`` to block attempted removals.
 Each entry is committed atomically. Use ``connectivity='preserve'`` to keep
 previously connected survivors connected or ``'require'`` for one component.
 The default ``'allow'`` permits splits. At measurement time use
@@ -98,6 +104,8 @@ that round before choosing the next policy.
 NetGel skips links that failed independently. A link to a site that has
 since gone offline no longer occupies a candidate position.
 
+.. _score-options:
+
 Structural and reference scores
 -------------------------------
 
@@ -161,6 +169,8 @@ vertex. For an edge use ``degree`` (degree sum minus two), ``product``,
 Additional evaluator keys
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
+Removing a node changes the denominator for some scores. Use :ref:`the four-node example <plan-01>` to decide which population should count.
+
 * ``reachable_pair_fraction`` counts connected pairs among observed sites.
   ``reference_pair_fraction`` counts original pairs still connected out of
   all original pairs. ``reachable_pair_retention`` uses only pairs connected
@@ -169,14 +179,15 @@ Additional evaluator keys
   original sites, allowing routes through new relays. It is undefined
   when the original efficiency sum is zero.
 * ``radius`` is the minimum eccentricity on a connected graph.
-  ``articulation_points`` and ``bridges`` return counts. The five exact
-  cut indices below require a nonempty graph of at most 16 sites when
+  ``articulation_points`` and ``bridges`` return counts. The five :ref:`exact cut indices <index-options>` require a nonempty graph of at most 16 sites when
   called through the evaluator.
 
 .. _alternative-score-api:
 
 Alternative-path betweenness
 ----------------------------
+
+A backup route can matter even when it is longer than the shortest route. Use ``k`` to cap the routes considered per endpoint pair and ``q`` to sample pairs.
 
 .. autofunction:: graph_tiger.structure.alternative_betweenness
 
@@ -200,8 +211,12 @@ can exceed one. Scores with no eligible pairs are zero. With
 ``normalized=False`` the sampling correction still applies. Only sampled
 pairs require route searches, and the sampler avoids a quadratic pair list.
 
+.. _failure-options:
+
 Failure samples
 ---------------
+
+Model uncertainty about which sites or links fail by drawing scenarios first. Reuse the list across policies so the outages are comparable.
 
 .. autofunction:: graph_tiger.failures.sample_failures
 
@@ -209,13 +224,16 @@ Use the same generated list for matched comparisons. A group budget counts
 groups. Overlapping members fail once. The number of scenarios drawn by
 ``sample_failures`` is independent of the number of process trials per case.
 
+.. _optimization-entry:
+
 Optimization
 ------------
 
+When the intervention is unknown, supply the allowed type of action, a budget and a score to improve. See :ref:`the three-edge comparison <plan-02>` for the difference between a ranking and a joint search.
+
 .. autofunction:: graph_tiger.optimization.optimize
 
-Use the registered metric names in :doc:`api-measures`, a service metric
-above or a callback accepting a graph and returning a scalar. Metric and
+Use the registered metric names in :doc:`api-measures`, a :ref:`service metric <costed-actions>` or a callback accepting a graph and returning a scalar. Metric and
 observation callbacks receive private copies of the graph attributes.
 Use the function name for a score or floor, including the wrapped function
 name for a partial. A callable instance defaults to its class name. Output
@@ -228,10 +246,12 @@ explicit candidate list to manage time and memory.
 Supply nodes for removal or protection, pairs for edge operations, and
 dictionaries containing ``removed`` and ``added`` lists for rewires.
 Use ``budget_unit='swaps'`` only for ``mode='degree_preserving'``.
-Example 7 in :doc:`plans` shows the optional numerical screen.
+:ref:`Example 7 <plan-07>` shows the optional numerical screen.
 
 Spectral edge selection
 -----------------------
+
+Estimate how a proposed link affects a graph eigenvalue before spending time on a full evaluation. NetGel considers missing edges and NetMelt considers existing ones. See :ref:`the screening example <plan-12>` for how to verify the finalists.
 
 .. autofunction:: graph_tiger.edge_manipulation.leading_eigenpair
 .. autofunction:: graph_tiger.edge_manipulation.get_edge_spectral_scores
@@ -239,8 +259,12 @@ Spectral edge selection
 .. autofunction:: graph_tiger.edge_manipulation.get_edge_netmelt
 .. autofunction:: graph_tiger.edge_manipulation.spectral_candidates
 
+.. _costed-actions:
+
 Costed actions and service
 --------------------------
+
+When interventions have different prices, compare the demand they deliver for a fixed budget. The :ref:`portfolio tutorial <plan-10>` combines capacity upgrades with a bypass.
 
 Use ``action='portfolio'`` with a fixed list of dictionaries. One dictionary
 is an atomic action. A positive integer ``cost`` defaults to one. Ranked and
@@ -297,8 +321,12 @@ denominator. Service may improve above one for efficiency.
 .. autofunction:: graph_tiger.service.alternative_paths
 .. autofunction:: graph_tiger.service.pair_service
 
+.. _index-options:
+
 Reference indices and screening
 --------------------------------
+
+Use exact values on small graphs to check whether a cheaper estimate would lead to the same decision. The :ref:`approximation study <approx-quality>` shows how to measure the loss from screening.
 
 Use ``pair_resistance`` with ``source`` and ``target`` in its measure
 options. ``log_spanning_trees`` uses a grounded determinant and is negative
@@ -315,7 +343,7 @@ positive result is a reduction in the Kirchhoff index. The signed update
 uses a sparse grounded factorization and one dense column per changed
 link. This CPU metric supports up to 128 changed unit links on a fixed set
 of sites. It is undefined if either graph is disconnected or the set of
-sites changes. See example 12 for a comparison on selected replacements.
+sites changes. See :ref:`example 12 <plan-12>` for a comparison on selected replacements.
 
 .. autofunction:: graph_tiger.indices.cut_indices
 .. autofunction:: graph_tiger.indices.natural_bounds

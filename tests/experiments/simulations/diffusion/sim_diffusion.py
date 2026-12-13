@@ -8,9 +8,9 @@ from graph_tiger.diffusion import Diffusion
 
 
 def plot_results(graph, params, results):
-    plt.figure(figsize=(6.4, 4.8))
+    fig = plt.figure(figsize=(6.4, 4.8))
 
-    title = '{}_epidemic:diffusion={},method={},k={}'.format(params['model'], params['diffusion'],
+    title = '{}_epidemic--diffusion={},method={},k={}'.format(params['model'], params['diffusion'],
                                                                           params['method'], params['k'])
 
     for strength, result in results.items():
@@ -18,7 +18,7 @@ def plot_results(graph, params, results):
         plt.plot(result_norm, label="Effective strength: {}".format(strength))
 
     plt.xlabel('Steps')
-    plt.ylabel('Infected Nodes')
+    plt.ylabel('Infected fraction' if params['model'] == 'SIS' else 'Recovered fraction')
     plt.legend()
     plt.yscale('log')
     plt.ylim(0.001, 1)
@@ -29,7 +29,7 @@ def plot_results(graph, params, results):
 
     plt.savefig(save_dir + title + '.pdf')
     plt.show()
-    plt.clf()
+    plt.close(fig)
 
 
 def run_epidemic_experiment(params):

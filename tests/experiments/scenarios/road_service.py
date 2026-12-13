@@ -5,12 +5,12 @@ import ast
 import csv
 import json
 from math import cos, hypot, radians
-from multiprocessing import Pool
 from pathlib import Path
 
 import networkx as nx
 import numpy as np
 
+from graph_tiger._parallel import ordered, workers
 from graph_tiger.evaluation import evaluate
 
 
@@ -57,12 +57,8 @@ def main():
     roads = input_file(args.resources, 'seattle-arterial-road.csv')
     flood = input_file(args.resources, 'seattle-flood-junctions.json')
     source = input_file(args.resources, 'road_selection_example.py')
-    with Pool(args.workers) as pool:
-        rows = pool.map(check, [(roads, flood, i) for i in list(range(61)) + ['flood']])
-    with args.output.open('x', newline='', encoding='utf8') as stream:
-        writer = csv.writer(stream, lineterminator='\n')
-        writer.writerow(['closure', 'retention', 'within_1.5', 'efficiency', 'largest'])
-        writer.writerows(rows)
+    jobs = [(roads, flood, i) for i in list(range(61)) + ['flood']]
+    rows = [row for _, row in ordered(check, jobs, workers(args.workers))]
     expected = {e.targets[0].id: np.array(ast.literal_eval(e.value))
                 for e in ast.parse(source.read_text(encoding='utf-8-sig')).body
                 if isinstance(e, ast.Assign) and isinstance(e.targets[0], ast.Name)
@@ -71,7 +67,11 @@ def main():
     assert np.array_equal(result[:, 4], expected['LARGEST_COMPONENT_SIZES'])
     error = abs(result[:, 1:4] - expected['RETAINED'][:, :3]).max(axis=0)
     print('Maximum absolute errors', error)
-    assert max(error) < 1e-6
+    assert np.all(error < 1e-6)
+    with args.output.open('x', newline='', encoding='utf8') as stream:
+        writer = csv.writer(stream, lineterminator='\n')
+        writer.writerow(['closure', 'retention', 'within_1.5', 'efficiency', 'largest'])
+        writer.writerows(rows)
 
 
 if __name__ == '__main__':

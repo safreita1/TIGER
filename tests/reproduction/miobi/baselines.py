@@ -102,7 +102,10 @@ def node_scores(adj, method, p, r, d):
 
 
 def random_pairs(adj, k, rng):
+    n = adj.shape[0]
     existing = set(zip(*endpoints(adj)))
+    if not 0 < k <= n * (n - 1) // 2 - len(existing):
+        raise ValueError('Expected a positive budget within the available nonedges')
     chosen = []
     while len(chosen) < k:
         for a, b in np.sort(rng.integers(adj.shape[0], size=(k + 32, 2)), axis=1):

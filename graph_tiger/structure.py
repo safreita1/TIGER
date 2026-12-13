@@ -9,6 +9,7 @@ from random import Random
 import networkx as nx
 
 from graph_tiger._parallel import ordered, workers
+from graph_tiger.measures import _betweenness_samples
 
 
 def _count(value, minimum=1):
@@ -154,6 +155,8 @@ def vertex_score(graph, node, kind, **options):
         raise ValueError('unknown vertex score')
     if node not in graph:
         return None
+    if kind == 'betweenness' and options.get('k') is not None:
+        options['k'] = _betweenness_samples(graph, options['k'], vertex=True)
     if kind == 'pagerank':
         options.setdefault('weight', None)
     return methods[kind](graph, **options)[node]
@@ -166,6 +169,8 @@ def edge_score(graph, edge, kind, **options):
     if not graph.has_edge(u, v):
         return None
     if kind == 'betweenness':
+        if options.get('k') is not None:
+            options['k'] = _betweenness_samples(graph, options['k'])
         scores = nx.edge_betweenness_centrality(graph, **options)
         return scores[u, v] if (u, v) in scores else scores[v, u]
     a, b = graph.degree(u), graph.degree(v)

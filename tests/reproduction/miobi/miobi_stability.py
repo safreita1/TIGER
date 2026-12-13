@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from graph_tiger._parallel import init_worker
 from . import core
 from .data import load_graph, TARGETS
 
@@ -57,7 +58,7 @@ def main():
     args = parser.parse_args()
     tolerances = [0., 1e-12]
     jobs = [(args.archive, tolerance) for tolerance in tolerances for _ in range(4)]
-    with Pool(len(jobs), maxtasksperchild=1) as pool:
+    with Pool(len(jobs), initializer=init_worker, maxtasksperchild=1) as pool:
         results = pool.map(trial, jobs, chunksize=1)
     with args.output.open('x', encoding='utf8') as stream:
         json.dump({str(t): summarize(results[4*i:4*i+4]) for i, t in enumerate(tolerances)}, stream, indent=2)

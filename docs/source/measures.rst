@@ -1,38 +1,33 @@
 Robustness measures
 ===================
 
-See :doc:`parallelism` for the CPU and GPU support table by key and
-:doc:`combinations` for using these operations in a timeline.
-
-Use ``run_measure(..., raw=True)`` for full precision in numerical comparisons.
-The plan evaluator uses this setting for every registered measure. An explicit
-spectral rank selects that many modes even on small graphs. For total resistance
-and spanning trees, the rank includes the zero Laplacian mode. Partial sums
-and products are approximations. See :doc:`plans` for worked examples.
-
-For sampled betweenness, ``k`` counts source nodes. Use a positive integer
-and at least two sources for vertex betweenness. The same rules apply to
-``approx`` for initial and recalculated betweenness attacks. A count at
-least as large as the graph uses all sources. Set a seed for comparisons.
-For spanning trees and total resistance, retain at least two modes to
-include a nonzero eigenvalue on a connected graph with two or more nodes.
-
-Spectral scaling and the generalized robustness index require a connected
-graph with an odd cycle. Both return ``None`` outside that domain. Bipartite
-graphs have no odd closed walks, even when floating-point cancellation gives
-a small positive residual. A truncated expansion can also give an undefined
-logarithm. See the spectral scaling definition below.
-
 .. raw:: html
 
-   <div class="tag">Guide</div><p class="lead">The outcome should determine the measure—not the other way around. A small complementary set is often more defensible than one universal score.</p>
+   <div class="tag">Guide</div><p class="lead">A network can stay connected while trips become much longer. Start with the service you need to preserve. Then choose a score that would change if that service deteriorated.</p>
    <div class="table-scroll"><table><thead><tr><th>Question</th><th>Primary measure</th><th>Caution</th></tr></thead><tbody>
    <tr><td>How much remains mutually reachable?</td><td><code>largest_connected_component</code></td><td>Does not describe distances inside the component.</td></tr>
    <tr><td>Can destinations still be reached efficiently?</td><td><code>average_inverse_distance</code></td><td>Assumes shortest paths represent service.</td></tr>
    <tr><td>How many removals disconnect the graph?</td><td><code>node_connectivity</code> / <code>edge_connectivity</code></td><td>A minimum cut is not typical damage.</td></tr>
    <tr><td>Are there alternative routes?</td><td><code>natural_connectivity</code>, <code>number_spanning_trees</code></td><td>Structural redundancy may not equal operational capacity.</td></tr>
-   <tr><td>Is routing concentrated?</td><td>vertex/edge betweenness</td><td>An average can conceal extreme components.</td></tr></tbody></table></div>
-   <p>The reference also documents diameter, average distance, clustering, spectral radius and gap, spectral scaling, generalized robustness index, algebraic connectivity, and effective resistance.</p>
+   <tr><td>How much traffic passes through a typical node or edge?</td><td><code>average_vertex_betweenness</code> or <code>average_edge_betweenness</code></td><td>An average can conceal extreme components.</td></tr></tbody></table></div>
+   <p>For example, closing the middle link of a four-node path leaves two separate pairs. The largest component now has two nodes. Average inverse distance also accounts for the four pairs that can no longer communicate.</p>
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.measures import run_measure
+
+   graph = nx.path_graph(4)
+   for stage in ("intact", "after closure"):
+       print(stage, run_measure(graph, "largest_connected_component"),
+             run_measure(graph, "average_inverse_distance", raw=True))
+       if stage == "intact":
+           graph.remove_edge(1, 2)
+
+The first score drops from four nodes to two. The second drops from
+about 0.72 to 0.33. Each reachable pair contributes the reciprocal of
+its shortest distance, and unreachable pairs contribute zero.
+Use ``raw=True`` to compare values before display rounding.
 
 .. _measures-measure-reference:
 
@@ -45,7 +40,7 @@ Measure conventions at a glance
 
 .. raw:: html
 
-   <p>These conventions describe the measures in TIGER 0.9.0. “Exact” distinguishes full calculations from sampling or truncation, not exact arithmetic. <a href="references.html#ref-ellens2013graph">Reference</a></p><div class="table-scroll"><table><thead><tr><th>Measure key</th><th>Output / normalization</th><th>Disconnected graphs</th><th>Weights / approximation</th></tr></thead><tbody><tr><td><code>largest_connected_component</code></td><td>Nodes; divide by original n for attack curves</td><td>Valid; largest remaining component</td><td>No weights; exact</td></tr><tr><td><code>node_connectivity / edge_connectivity</code></td><td>Minimum removal count</td><td>0 when already disconnected</td><td>No weights; exact</td></tr><tr><td><code>diameter</code></td><td>Maximum hop distance</td><td>Undefined; dispatcher can return None</td><td>No weights; exact</td></tr><tr><td><code>average_distance</code></td><td>Mean hop distance</td><td>Undefined; dispatcher can return None</td><td>No weights; exact; rounded to 2 decimals</td></tr><tr><td><code>average_inverse_distance</code></td><td>Mean reciprocal hop distance (global efficiency)</td><td>Unreachable pairs contribute 0</td><td>No weights; exact; 2 decimals</td></tr><tr><td><code>average_vertex_betweenness</code></td><td>Mean unnormalized brokerage over nodes</td><td>Unreachable pairs contribute 0</td><td>No weights; k sampled source nodes; 2 decimals</td></tr><tr><td><code>average_edge_betweenness</code></td><td>Mean unnormalized brokerage over edges</td><td>Unreachable pairs contribute 0; edgeless result 0</td><td>No weights; k sampled source nodes; 2 decimals</td></tr><tr><td><code>average_clustering_coefficient</code></td><td>Mean local clustering, in [0,1]</td><td>Valid; isolated nodes contribute 0</td><td>No weights; exact; 2 decimals</td></tr><tr><td><code>spectral_radius</code></td><td>Largest adjacency eigenvalue</td><td>Defined, but not a connectivity indicator alone</td><td>Uses weight attribute; 2 decimals</td></tr><tr><td><code>spectral_gap</code></td><td>Largest minus second-largest adjacency eigenvalue</td><td>Can remain positive despite disconnection</td><td>Uses weight attribute; 2 decimals</td></tr><tr><td><code>natural_connectivity</code></td><td>Log mean exponential adjacency eigenvalue</td><td>Defined; does not require connectedness</td><td>Uses weight attribute; k retained eigenvalues; 2 decimals</td></tr><tr><td><code>spectral_scaling</code></td><td>Log-scale residual; a structural diagnostic</td><td>May be undefined, especially with zero odd-walk centrality</td><td>Uses weight attribute; k retained eigenpairs</td></tr><tr><td><code>generalized_robustness_index</code></td><td>Truncated spectral-scaling residual</td><td>Same limitations as spectral scaling</td><td>Uses weight attribute; default k=30 for direct function</td></tr><tr><td><code>algebraic_connectivity</code></td><td>Second-smallest Laplacian eigenvalue</td><td>0 for disconnected nonnegative-weight graphs</td><td>Uses weights as conductances; 2 decimals</td></tr><tr><td><code>number_spanning_trees</code></td><td>Tree count, or weighted tree-product sum</td><td>0 when disconnected</td><td>Full spectrum for matrix-tree identity; partial product is not reliable</td></tr><tr><td><code>effective_resistance</code></td><td>Sum over unordered-pair resistances</td><td>Infinity when disconnected; singleton 0</td><td>Weights are conductances, not lengths; partial spectrum underestimates; 2 decimals</td></tr></tbody></table></div><p>The dispatcher supplies its default <code>k=∞</code> even to functions with a different direct-call default. Specify <code>k</code> explicitly when that distinction matters.</p>
+   <p>Use the keys below with <code>run_measure</code>. A component is a group of mutually reachable nodes. A spectral measure uses eigenvalues or eigenvectors of a graph matrix. An exact score uses the full calculation, subject to numerical precision. Where sampling or truncation is supported, <code>k</code> limits the work. <a href="references.html#ref-ellens2013graph">Reference</a></p><div class="table-scroll"><table><thead><tr><th>Measure key</th><th>Output / normalization</th><th>Disconnected graphs</th><th>Weights / approximation</th></tr></thead><tbody><tr><td><code>largest_connected_component</code></td><td>Nodes; divide by original n for attack curves</td><td>Valid; largest remaining component</td><td>No weights; exact</td></tr><tr><td><code>node_connectivity / edge_connectivity</code></td><td>Minimum removal count</td><td>0 when already disconnected</td><td>No weights; exact</td></tr><tr><td><code>diameter</code></td><td>Maximum hop distance</td><td>Undefined; dispatcher can return None</td><td>No weights; exact</td></tr><tr><td><code>average_distance</code></td><td>Mean hop distance</td><td>Undefined; dispatcher can return None</td><td>No weights; exact; rounded to 2 decimals</td></tr><tr><td><code>average_inverse_distance</code></td><td>Mean reciprocal hop distance (global efficiency)</td><td>Unreachable pairs contribute 0</td><td>No weights; exact; 2 decimals</td></tr><tr><td><code>average_vertex_betweenness</code></td><td>Mean unnormalized brokerage over nodes</td><td>Unreachable pairs contribute 0</td><td>No weights; k sampled source nodes; 2 decimals</td></tr><tr><td><code>average_edge_betweenness</code></td><td>Mean unnormalized brokerage over edges</td><td>Unreachable pairs contribute 0; edgeless result 0</td><td>No weights; k sampled source nodes; 2 decimals</td></tr><tr><td><code>average_clustering_coefficient</code></td><td>Mean local clustering, in [0,1]</td><td>Valid; isolated nodes contribute 0</td><td>No weights; exact; 2 decimals</td></tr><tr><td><code>spectral_radius</code></td><td>Largest adjacency eigenvalue</td><td>Defined, but not a connectivity indicator alone</td><td>Uses weight attribute; 2 decimals</td></tr><tr><td><code>spectral_gap</code></td><td>Largest minus second-largest adjacency eigenvalue</td><td>Can remain positive despite disconnection</td><td>Uses weight attribute; 2 decimals</td></tr><tr><td><code>natural_connectivity</code></td><td>Log mean exponential adjacency eigenvalue</td><td>Defined; does not require connectedness</td><td>Uses weight attribute; k retained eigenvalues; 2 decimals</td></tr><tr><td><code>spectral_scaling</code></td><td>Log-scale residual; a structural diagnostic</td><td>Requires a connected graph with an odd cycle</td><td>Uses weight attribute; k retained eigenpairs</td></tr><tr><td><code>generalized_robustness_index</code></td><td>Truncated spectral-scaling residual</td><td>Same limitations as spectral scaling</td><td>Uses weight attribute; default k=30 for direct function</td></tr><tr><td><code>algebraic_connectivity</code></td><td>Second-smallest Laplacian eigenvalue</td><td>0 for disconnected nonnegative-weight graphs</td><td>Uses weights as conductances; 2 decimals</td></tr><tr><td><code>number_spanning_trees</code></td><td>Tree count, or weighted tree-product sum</td><td>0 when disconnected</td><td>Full spectrum for matrix-tree identity; partial product is not reliable</td></tr><tr><td><code>effective_resistance</code></td><td>Sum over unordered-pair resistances</td><td>Infinity when disconnected; singleton 0</td><td>Weights are conductances, not lengths; partial spectrum underestimates; 2 decimals</td></tr></tbody></table></div><p>The dispatcher supplies its default <code>k=∞</code> even to functions with a different direct-call default. Specify <code>k</code> explicitly when that distinction matters.</p>
 
 .. _measures-definitions:
 
@@ -56,6 +51,10 @@ Measure conventions at a glance
 Three worked measure definitions
 --------------------------------
 
+The next three examples look at different effects of adding a link.
+It can reroute traffic, change patterns of closed walks or create an
+alternative path. Each measure captures a different part of that change.
+
 .. _measures-section-1:
 
 .. raw:: html
@@ -65,14 +64,37 @@ Three worked measure definitions
 Average vertex betweenness
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. raw:: html
+Imagine sending one unit of traffic between each reachable pair, divided
+equally across shortest routes. A node's betweenness counts how much
+passes through it, excluding journeys that start or end there.
 
-   <p>For an undirected graph with n = |V| nodes, let σ<sub>st</sub> count shortest paths between distinct endpoints s and t, and σ<sub>st</sub>(u) count those passing through u. Exclude u as an endpoint and count each unordered pair once.</p><div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block" aria-label="Node betweenness"><mrow><mrow><mi>b</mi><mo>(</mo><mi>u</mi><mo>)</mo></mrow><mo>=</mo><munder><mo>∑</mo><mtable><mtr><mtd><mrow><mi>s</mi><mo>&lt;</mo><mi>t</mi></mrow></mtd></mtr><mtr><mtd><mrow><mi>s</mi><mo>,</mo><mi>t</mi><mo>≠</mo><mi>u</mi></mrow></mtd></mtr></mtable></munder><mfrac><mrow><msub><mi>σ</mi><mrow><mi>s</mi><mi>t</mi></mrow></msub><mo>(</mo><mi>u</mi><mo>)</mo></mrow><msub><mi>σ</mi><mrow><mi>s</mi><mi>t</mi></mrow></msub></mfrac></mrow></math><math xmlns="http://www.w3.org/1998/Math/MathML" display="block" aria-label="Mean node betweenness"><mrow><mover><mi>b</mi><mo>¯</mo></mover><mo>=</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><munder><mo>∑</mo><mrow><mi>u</mi><mo>∈</mo><mi>V</mi></mrow></munder><mrow><mi>b</mi><mo>(</mo><mi>u</mi><mo>)</mo></mrow></mrow></math></div><p>Disconnected pairs contribute zero. TIGER averages unnormalized betweenness over nodes. A smaller average can reflect shorter routes or lost reachability; it does not establish that routing load is more evenly distributed.</p><pre><code>from graph_tiger.graphs import graph_loader
+For an undirected graph with :math:`n` nodes, let :math:`\sigma_{st}` count
+the shortest routes between :math:`s` and :math:`t` and let
+:math:`\sigma_{st}(u)` count those passing through :math:`u`. Count each
+reachable pair once. Unreachable pairs contribute zero.
+
+.. math::
+
+   b(u) = \sum_{s < t,\,s,t \ne u} \frac{\sigma_{st}(u)}{\sigma_{st}},
+   \qquad \bar b = \frac{1}{n}\sum_{u \in V} b(u)
+
+TIGER averages unnormalized betweenness over nodes. A lower average
+can mean shorter routes or lost reachability. The average alone cannot
+show whether a few nodes carry most of the traffic.
+
+On this 300-node preferential attachment graph, compare the full score
+with an estimate based on 30 sampled starting nodes.
+
+.. code-block:: python
+
+   from graph_tiger.graphs import graph_loader
    from graph_tiger.measures import run_measure
 
-   G = graph_loader("BA", n=300, seed=17)
-   exact = run_measure(G, "average_vertex_betweenness")
-   approximate = run_measure(G, "average_vertex_betweenness", k=30)</code></pre>
+   G = graph_loader("BA", n=300, m=3, seed=17)
+   metric = "average_vertex_betweenness"
+   exact = run_measure(G, metric, raw=True)
+   approximate = run_measure(G, metric, k=30, seed=17, raw=True)
+   print(exact, approximate, abs(exact - approximate))
 
 .. _measures-section-2:
 
@@ -83,9 +105,39 @@ Average vertex betweenness
 Spectral scaling
 ~~~~~~~~~~~~~~~~
 
-.. raw:: html
+A closed walk follows edges back to its starting node and may revisit
+nodes. Spectral scaling asks whether the nodes that participate most
+in odd-length closed walks are also the ones the leading adjacency
+eigenvector ranks highly.
 
-   <p>Spectral scaling compares each node’s leading-eigenvector value with its participation in odd closed walks. For adjacency eigenpairs (λ<sub>j</sub>, u<sub>j</sub>), define odd subgraph centrality, a scaling constant C, and each node’s logarithmic residual eᵢ. Spectral scaling ξ is the root-mean-square residual:</p><div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block" aria-label="Odd subgraph centrality"><mrow><mrow><msub><mi>SC</mi><mtext>odd</mtext></msub><mo>(</mo><mi>i</mi><mo>)</mo></mrow><mo>=</mo><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msup><mrow><msub><mi>u</mi><mi>j</mi></msub><mo>(</mo><mi>i</mi><mo>)</mo></mrow><mn>2</mn></msup><mrow><mi>sinh</mi><mo>(</mo><msub><mi>λ</mi><mi>j</mi></msub><mo>)</mo></mrow></mrow></math><math xmlns="http://www.w3.org/1998/Math/MathML" display="block" aria-label="Scaling constant"><mrow><mi>C</mi><mo>=</mo><msup><mrow><mo>[</mo><mrow><mi>sinh</mi><mo>(</mo><msub><mi>λ</mi><mn>1</mn></msub><mo>)</mo></mrow><mo>]</mo></mrow><mrow><mo>−</mo><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow></msup></mrow></math><math xmlns="http://www.w3.org/1998/Math/MathML" display="block" aria-label="Logarithmic scaling residual"><mrow><msub><mi>e</mi><mi>i</mi></msub><mo>=</mo><mrow><msub><mi>log</mi><mn>10</mn></msub><mrow><mo>(</mo><mfrac><mrow><mo>|</mo><mrow><msub><mi>u</mi><mn>1</mn></msub><mo>(</mo><mi>i</mi><mo>)</mo></mrow><mo>|</mo></mrow><mrow><mi>C</mi><msqrt><mrow><msub><mi>SC</mi><mtext>odd</mtext></msub><mo>(</mo><mi>i</mi><mo>)</mo></mrow></msqrt></mrow></mfrac><mo>)</mo></mrow></mrow></mrow></math><math xmlns="http://www.w3.org/1998/Math/MathML" display="block" aria-label="Spectral scaling"><mrow><mi>ξ</mi><mo>=</mo><msqrt><mrow><mfrac><mn>1</mn><mi>n</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msup><msub><mi>e</mi><mi>i</mi></msub><mn>2</mn></msup></mrow></msqrt></mrow></math></div><p>This is a structural diagnostic of the proposed scaling relationship. Bipartite graphs have no odd closed walks, making the logarithm undefined. TIGER can return <code>None</code> for nonfinite results; do not treat this as zero vulnerability. Its implementation orders eigenpairs by absolute eigenvalue magnitude, which also merits care on bipartite graphs.</p>
+For each eigenvalue :math:`\lambda_j` of the adjacency matrix, let
+:math:`u_j(i)` be the corresponding eigenvector's value at node :math:`i`.
+The leading pair has index 1. Odd subgraph centrality weights shorter
+odd walks more heavily. The constant :math:`C` sets the predicted scale.
+
+.. math::
+
+   \mathrm{SC}_{\mathrm{odd}}(i) =
+   \sum_{j=1}^n u_j(i)^2 \sinh(\lambda_j)
+
+.. math::
+
+   C = \bigl[\sinh(\lambda_1)\bigr]^{-1/2}
+
+The residual :math:`e_i` compares the observed and predicted values on a
+logarithmic scale. Spectral scaling :math:`\xi` summarizes those differences
+as a root mean square.
+
+.. math::
+
+   e_i = \log_{10}\left(\frac{|u_1(i)|}{C\sqrt{\mathrm{SC}_{\mathrm{odd}}(i)}}\right),
+   \qquad \xi = \sqrt{\frac{1}{n}\sum_{i=1}^n e_i^2}
+
+A small residual indicates a close fit to this relationship. Both spectral
+scaling and the generalized robustness index require a connected graph
+with an odd cycle. Bipartite graphs have no odd closed walks. TIGER returns
+``None`` outside this domain or if truncation leaves a logarithm undefined.
+Keep such results separate from zero scores.
 
 .. _measures-section-3:
 
@@ -96,9 +148,22 @@ Spectral scaling
 Effective graph resistance
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. raw:: html
+Two parallel routes can carry more current than one. Model each edge as
+a unit resistor, or interpret a positive edge weight as conductance.
+Adding a connection reduces total resistance on a connected graph.
 
-   <p>Treat every edge as a unit resistor. If the connected graph’s Laplacian eigenvalues are 0 = μ<sub>1</sub> &lt; μ<sub>2</sub> ≤ … ≤ μ<sub>n</sub>, the sum of effective resistances over unordered node pairs is:</p><div class="equation"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block" aria-label="Effective graph resistance"><mrow><mi>R</mi><mo>=</mo><munder><mo>∑</mo><mrow><mi>i</mi><mo>&lt;</mo><mi>j</mi></mrow></munder><msub><mi>R</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mi>n</mi><munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>2</mn></mrow><mi>n</mi></munderover><mfrac><mn>1</mn><msub><mi>μ</mi><mi>j</mi></msub></mfrac></mrow></math></div><p>Parallel routes reduce resistance. Adding a positive-conductance edge to a connected graph decreases total resistance. TIGER returns infinity for a disconnected graph. Compare like-sized networks, or state a size normalization.</p>
+The graph Laplacian is the degree matrix minus the adjacency matrix.
+On a connected graph its smallest eigenvalue is zero. Let :math:`\mu_j`
+denote its eigenvalues in ascending order. Sum the effective resistances
+of all unordered pairs using the remaining eigenvalues.
+
+.. math::
+
+   R = \sum_{i < j} R_{ij} = n \sum_{j=2}^{n} \frac{1}{\mu_j}
+
+Disconnected graphs have infinite total resistance. Because the sum
+counts pairs, compare graphs of the same size or state how you normalize
+for size.
 
 .. _measures-approximation:
 
@@ -111,7 +176,7 @@ Approximation and runtime
 
 .. raw:: html
 
-   <p>The parameter <code>k</code> has a different meaning for different measures: sampled nodes for betweenness and retained eigenvalues for spectral measures. Use the original measure name with <code>k</code>; names ending in <code>_approx</code> are not accepted method keys.</p><div class="table-scroll measure-approximation-table" role="region" aria-label="How k controls each measure approximation" tabindex="0"><table><thead><tr><th scope="col">Measure</th><th scope="col">Role of <code>k</code></th><th scope="col">How to interpret the result</th></tr></thead><tbody><tr><th scope="row">Node and edge betweenness</th><td>Number of sampled source nodes</td><td>Each run estimates betweenness from a sample, so results can vary between samples.</td></tr><tr><th scope="row">Natural connectivity</th><td>Number of retained adjacency eigenvalues</td><td>The truncated exponential sum omits contributions from the remaining eigenvalues.</td></tr><tr><th scope="row">Effective resistance</th><td>Number of retained nonzero Laplacian eigenvalues</td><td>Omitting positive reciprocal terms underestimates the full sum.</td></tr><tr><th scope="row">Spanning-tree count</th><td>Number of retained Laplacian eigenvalues</td><td>A partial spectral product is not the matrix-tree identity and is not generally a reliable estimate.</td></tr></tbody></table></div><p>For graphs smaller than 100 nodes, the current eigensolver uses a full dense spectrum even when a smaller k is supplied. Benchmark larger graphs to observe spectral truncation. The example below evaluates five representative measures and compares each approximation with its exact calculation.</p><div class="study-introduction" data-study="approximation-figure"><p>We generate five clustered scale-free graphs with 300 nodes, m=3, triangle probability 0.3, and seeds 0–4. On each graph, a full calculation provides a separate reference for each measure. The comparison varies k over 10, 30, 60, 100, 200, and 300 without changing that graph.</p><p>The code times each estimate and computes its absolute difference from the full value on the same graph before averaging across graphs. For betweenness, k controls sampled sources; for spectral measures, it controls retained eigenvalues. Each figure pair shows error first and runtime second (side by side on wide screens). Their vertical scales differ between measures, so compare k values within a measure.</p></div><details class="study-code" data-for-figure="approximation-figure"><summary>Run the error and timing comparison — code</summary><pre><code>from time import perf_counter
+   <p>Sampling starting nodes saves path searches. Retaining fewer eigenvalues saves spectral work. Both can change a result, so compare with a full calculation on a smaller graph first. Use the original measure name with <code>k</code>. Names ending in <code>_approx</code> are invalid.</p><div class="table-scroll measure-approximation-table" role="region" aria-label="How k controls each measure approximation" tabindex="0"><table><thead><tr><th scope="col">Measure</th><th scope="col">Role of <code>k</code></th><th scope="col">How to interpret the result</th></tr></thead><tbody><tr><th scope="row">Node and edge betweenness</th><td>Number of sampled source nodes</td><td>Each run estimates betweenness from a sample, so results can vary between samples.</td></tr><tr><th scope="row">Natural connectivity</th><td>Number of retained adjacency eigenvalues</td><td>The truncated exponential sum omits contributions from the remaining eigenvalues.</td></tr><tr><th scope="row">Effective resistance</th><td>Retained Laplacian eigenvalues, including the zero mode</td><td>Omitting positive reciprocal terms underestimates the full sum.</td></tr><tr><th scope="row">Spanning-tree count</th><td>Retained Laplacian eigenvalues, including the zero mode</td><td>A partial spectral product is not the matrix-tree identity and is not generally a reliable estimate.</td></tr></tbody></table></div><p>For vertex betweenness, sample at least two source nodes. For edge betweenness, one is sufficient. A count at least as large as the graph uses all nodes. Set a seed for comparisons. In betweenness attacks the same sampling parameter is called <code>approx</code>.</p><p>For spanning trees and resistance, retain at least two modes on a connected graph with multiple nodes. TIGER 0.9.0 honors a requested rank even when a small graph uses a dense eigensolver.</p><p>The example below evaluates five representative measures and compares each approximation with its exact calculation.</p><div class="study-introduction" data-study="approximation-figure"><p>We generate five clustered scale-free graphs with 300 nodes, m=3, triangle probability 0.3, and seeds 0–4. On each graph, a full calculation provides a separate reference for each measure. The comparison varies k over 10, 30, 60, 100, 200, and 300 without changing that graph.</p><p>The code times each estimate and computes its absolute difference from the full value on the same graph before averaging across graphs. For betweenness, k controls sampled sources; for spectral measures, it controls retained eigenvalues. Each figure pair shows error first and runtime second (side by side on wide screens). Their vertical scales differ between measures, so compare k values within a measure.</p></div><details class="study-code" data-for-figure="approximation-figure"><summary>Run the error and timing comparison — code</summary><pre><code>from time import perf_counter
    import random
    import numpy as np
    import networkx as nx
@@ -148,3 +213,8 @@ Approximation and runtime
        axes[1, col].set_xlabel("k")
    fig.tight_layout()
    fig.savefig("approximation-study.png", dpi=180)</code></pre></details><figure id="approximation-figure" class="approximation-figure"><h3 id="section-4">Approximation error and computation time</h3><div class="approximation-pair"><img src="approximation-results/average_vertex_betweenness-absolute_error.svg" alt="Node betweenness: mean absolute error versus k"><img src="approximation-results/average_vertex_betweenness-seconds.svg" alt="Node betweenness: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/average_edge_betweenness-absolute_error.svg" alt="Edge betweenness: mean absolute error versus k"><img src="approximation-results/average_edge_betweenness-seconds.svg" alt="Edge betweenness: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/natural_connectivity-absolute_error.svg" alt="Natural connectivity: mean absolute error versus k"><img src="approximation-results/natural_connectivity-seconds.svg" alt="Natural connectivity: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/number_spanning_trees-absolute_error.svg" alt="Spanning trees: mean absolute error versus k"><img src="approximation-results/number_spanning_trees-seconds.svg" alt="Spanning trees: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/effective_resistance-absolute_error.svg" alt="Effective resistance: mean absolute error versus k"><img src="approximation-results/effective_resistance-seconds.svg" alt="Effective resistance: mean runtime in seconds versus k"></div><figcaption>Measured with TIGER 0.8.0 on five clustered scale-free graphs (300 nodes, m = 3, triangle probability 0.3; seeds 0–4). Each point averages five measurements. Errors compare each graph with its full calculation before averaging. Runtime is machine-dependent; k = 300 requests a full calculation.</figcaption><p><a href="approximation-results/approximation-comparison.pdf">Download figure (PDF)</a> · <a href="approximation-results/measurements.csv">Measurements (CSV)</a> · <a href="approximation-results/experiment.json">Experiment settings</a></p></figure><p class="study-interpretation">Seek a useful accuracy–runtime tradeoff rather than the smallest k in isolation. The spanning-tree partial product is not a valid general substitute for the full matrix-tree calculation, and a zero error at returned precision can result from rounding. Runtime describes this measured environment, not a platform-independent speed guarantee.</p><p><strong>Reading the results.</strong> Betweenness error generally falls as more source nodes are sampled, while runtime rises. Spectral runtime is not monotonic: at this graph size the full dense calculation can outperform partial eigensolvers. Spanning-tree error stays extremely large until the full spectrum is used. Natural-connectivity error reaches zero at TIGER’s returned precision; this does not establish equality before rounding.</p><p>Compute absolute error separately on each graph, then average the errors. Taking an absolute difference after averaging estimates can hide cancellation. TIGER rounds several returned measures, so inspect rounding before interpreting very small errors.</p>
+
+To see whether an estimate changes the preferred action, compare
+:ref:`full and approximate scores <plan-estimate>` or :ref:`check the
+shortlist <plan-07>`. For runtime decisions, check the
+:ref:`device table <device-tables>` before choosing a backend.

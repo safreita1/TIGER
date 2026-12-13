@@ -12,7 +12,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
 from .data import GRAPHS, METHODS, PAPER, TARGETS
-from .report import BLUE, GRAY, LIGHT, NAMES, NAVY, ORANGE, SHORT, TEAL
+from .report import BLUE, GRAY, LIGHT, NAMES, NAVY, ORANGE, SHORT, TEAL, check_netgel
 
 W, H = 612, 792
 M, RIGHT = 38, W - 38
@@ -103,9 +103,7 @@ def overview(p, results, out):
            f'RC@50 beat the best comparator in {(margins > 1e-9).sum()} of {len(margins)} settings, '
            f'tied in {(margins.abs() <= 1e-9).sum()} and trailed in {(margins < -1e-9).sum()}.')
     p.sub(420, 'The edge budget changes the NetGel comparison')
-    check = pd.read_csv(out / 'netgel_check.csv').dropna(subset=['paper_pct'])
-    if len(check) != 14 or (check.gap_pp.abs() >= .005).any():
-        raise ValueError('Recheck NetGel interpretation')
+    check_netgel(pd.read_csv(out / 'netgel_check.csv'))
     p.para(442, 'On Oregon-G, adding 74 distinct edges gave NetGel and MIOBI-Naive the same 6.59% increase. '
            'NetGel reached the printed 4.20% with 37 edges. The same pattern held on all 14 graphs when '
            'the printed count was halved and rounded up. Counting both orientations could explain this '

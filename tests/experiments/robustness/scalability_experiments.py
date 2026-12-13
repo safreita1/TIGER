@@ -3,13 +3,12 @@ import math
 import time
 import cycler
 import numpy as np
-from tqdm import tqdm
 import matplotlib as mpl
 import matplotlib.pyplot as plt
-from operator import itemgetter
+from functools import partial
 from collections import defaultdict
-from joblib import Parallel, delayed
 
+from graph_tiger._parallel import ordered, workers
 from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import run_measure, get_measures
 
@@ -47,10 +46,6 @@ measure_style = {
 graph_approx = ['average_vertex_betweenness_approx', 'average_edge_betweenness_approx']
 spectral_approx = ['natural_connectivity_approx', 'number_spanning_trees_approx', 'effective_resistance_approx']
 
-not_parallelized = ['spectral_radius', 'spectral_gap', 'natural_connectivity', 'spectral scaling',
-                    'generalized_robustness_index', 'algebraic_connectivity', 'num_spanning_trees',
-                    'effective_resistance']
-
 
 def measure_time(graph, measure, timeout):
     start = time.time()
@@ -75,23 +70,14 @@ def measure_time(graph, measure, timeout):
     return len(graph), run_time
 
 
-def parallelize_evaluation(graphs, measure, timeout):
-    if measure in not_parallelized:
-        n_jobs = 1
-    else:
-        n_jobs = len(graphs)
-
-    data = Parallel(n_jobs=n_jobs)(
-        delayed(measure_time)(graph, measure, timeout)
-        for graph in graphs)
-
-    sorted(data, key=itemgetter(0))
-    run_times = [d[1] for d in data]
-
-    return run_times
+def parallelize_evaluation(graphs, measure, timeout, n_jobs=-1):
+    timed = partial(measure_time, measure=measure, timeout=timeout)
+    return [timing[1] for _, timing in ordered(timed, graphs, workers(n_jobs))]
 
 
-def test_scalability(timeout=10):
+def test_scalability(timeout=10, n_jobs=-1):
+    from tqdm import tqdm
+
     results = defaultdict(list)
 
     nodes = [100, 1000, 10000, 100000, 1000000]
@@ -102,7 +88,7 @@ def test_scalability(timeout=10):
     measures = measures + graph_approx + spectral_approx
 
     for measure in tqdm(measures):
-        run_times = parallelize_evaluation(graphs, measure, timeout)
+        run_times = parallelize_evaluation(graphs, measure, timeout, n_jobs)
         results[measure] = run_times
 
     color = plt.cm.gist_ncar(np.linspace(0, 0.9, len(measures)))

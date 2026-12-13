@@ -89,7 +89,58 @@ def test_cascade_timing():
         assert result['cases'][0]['trace'][-1]['time'] == 5
 
 
+def test_cut_and_distance_metrics_share_one_reference():
+    from unittest.mock import patch
+    from graph_tiger.evaluation import evaluate
+    from graph_tiger.indices import cut_indices
+
+    graph = nx.path_graph(4)
+    expected = dict(edge_expansion=.5, toughness=.5, scattering_number=1, vertex_integrity=3,
+                    vertex_tenacity=1.5, radius=2, bridges=3, articulation_points=2,
+                    retained_efficiency=1., detour_fraction=1.)
+    with patch('graph_tiger.evaluation.cut_indices', wraps=cut_indices) as cuts:
+        report = evaluate(graph, metrics=list(expected))
+    assert report['scores'] == expected and cuts.call_count == 1
+
+
+def test_timeout_and_graph_error_status():
+    from unittest.mock import Mock, patch
+    import pytest
+    from graph_tiger.evaluation import evaluate
+    from graph_tiger.measures import FutureTimeoutError, measures
+
+    graph = nx.path_graph(3)
+    with patch.dict(measures, diameter=Mock(side_effect=FutureTimeoutError)):
+        with pytest.raises(FutureTimeoutError):
+            run_measure(graph, 'diameter', raw=True)
+        report = evaluate(graph, metrics=['diameter', 'reachable_pairs'], trials=2)
+        case = report['cases'][0]
+        assert report['scores'] == {'diameter': None, 'reachable_pairs': 3}
+        assert case['standard_error'] == {'reachable_pairs': 0}
+        assert all(run['status']['diameter'] == 'timeout' for run in case['trials'])
+    with patch.dict(measures, diameter=Mock(side_effect=nx.NetworkXError)):
+        with pytest.raises(nx.NetworkXError):
+            run_measure(graph, 'diameter', raw=True)
+
+
+def test_preserve_connectivity_checks_survivors_per_component():
+    from graph_tiger.evaluation import evaluate
+
+    graph = nx.disjoint_union(nx.path_graph(4), nx.path_graph(2))
+    graph.add_node(6)
+    # Removing an entire component is allowed. The surviving sites of
+    # each other component must remain connected after the whole move.
+    plan = dict(actions=[dict(removed_nodes=[1, 6], added=[(0, 2)])])
+    result = evaluate(graph, plan, metrics=['component_count', 'reachable_pairs'],
+                      connectivity='preserve')
+    assert result['scores'] == {'component_count': 2, 'reachable_pairs': 4}
+    assert set(graph) == set(range(7)) and not graph.has_edge(0, 2)
+
+
 def main():
+    test_preserve_connectivity_checks_survivors_per_component()
+    test_cut_and_distance_metrics_share_one_reference()
+    test_timeout_and_graph_error_status()
     test_full_precision()
     test_dense_retained_modes()
     test_atomic_replay()

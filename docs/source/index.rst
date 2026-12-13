@@ -4,8 +4,8 @@ Introduction
 .. raw:: html
 
    <div class="tag">TIGER documentation</div>
-   <p class="lead">TIGER is a Python toolkit for robustness, vulnerability, and propagation experiments on NetworkX graphs. It connects structural measures with node and edge attacks, defenses, epidemics, influence processes, and cascading failures so that each result answers a stated operational question.</p>
-   <div class="call"><strong>Start with the study question.</strong> Robustness is not one universal score. Specify what can fail or spread, what outcome represents service, and what attack or intervention budget is available. Then select the model and measures that match those choices.</div>
+   <p class="lead">TIGER is a Python toolkit for measuring and improving network robustness. Use a NetworkX graph to identify vulnerable nodes and edges, compare defenses against targeted attacks, and simulate cascading failures, epidemics, or the spread of information.</p>
+   <div class="call"><strong>Where would you add two new rail links?</strong> <a href="plans.html#choosing-two-rail-links">Try the example</a> to find out which links keep the most pairs of stations connected after a closure.</div>
 
 .. _index-section-1:
 
@@ -18,20 +18,7 @@ What you can study
 
 .. raw:: html
 
-   <div class="grid"><div class="card"><p class="card-title"><a href="measures.html">Measure network structure</a></p><p>Evaluate connectivity, reachability, redundancy, path concentration, and spectral structure—and understand what each measure can and cannot establish.</p></div><div class="card"><p class="card-title"><a href="attacks.html">Stress-test the network</a></p><p>Compare random and targeted node or edge attacks under the same removal budget, including policies that recalculate priorities as damage accumulates.</p></div><div class="card"><p class="card-title"><a href="defenses.html">Evaluate interventions</a></p><p>Test node protection, edge addition, and rewiring against a fixed threat model rather than assuming that a structural improvement produces an operational benefit.</p></div><div class="card"><p class="card-title"><a href="epidemics.html">Simulate epidemics</a></p><p>Run synchronous SIS and SIR processes on contact networks and compare intervention outcomes over repeated realizations.</p></div><div class="card"><p class="card-title"><a href="influence.html">Simulate information diffusion</a></p><p>Compare independent-cascade, threshold, voter, and competitive-message dynamics under explicit update rules.</p></div><div class="card"><p class="card-title"><a href="cascades.html">Simulate cascading failures</a></p><p>Use global rerouting or local load sharing when component failures redistribute load through the network.</p></div></div>
-
-.. _index-section-2:
-
-.. raw:: html
-
-   <span id="section-2"></span>
-
-From a graph to a defensible result
------------------------------------
-
-.. raw:: html
-
-   <ol><li><strong>Load and check the graph.</strong> Use a built-in network, a generator, or your own NetworkX graph. Confirm direction, weights, connectedness, and node attributes before analysis.</li><li><strong>Define the outcome.</strong> Choose a quantity tied to retained service, such as largest-component size, reachability, efficiency, epidemic prevalence, or failed load.</li><li><strong>Specify the disruption.</strong> State the failure, attack, epidemic, or cascade mechanism and its budget or parameters.</li><li><strong>Choose a comparison.</strong> Compare with a random baseline, an alternative attack, or a defense evaluated on the same graph and under the same conditions.</li><li><strong>Repeat and report.</strong> Use multiple runs for stochastic methods, preserve seeds and settings, and show trajectories or distributions rather than only one endpoint.</li></ol>
+   <div class="grid"><div class="card"><p class="card-title"><a href="measures.html">Measure network structure</a></p><p>Count how many sites can reach each other, measure journey lengths, or find links that carry many shortest paths.</p></div><div class="card"><p class="card-title"><a href="attacks.html">Stress-test the network</a></p><p>Compare random and targeted node or edge attacks under the same removal budget, including policies that recalculate priorities as damage accumulates.</p></div><div class="card"><p class="card-title"><a href="defenses.html">Evaluate interventions</a></p><p>Try protecting a node, adding a link or rewiring the network. Compare how much service survives the same disruption.</p></div><div class="card"><p class="card-title"><a href="epidemics.html">Simulate epidemics</a></p><p>Model an infection on a contact network. Compare what happens when recovered people become susceptible again or remain immune.</p></div><div class="card"><p class="card-title"><a href="influence.html">Simulate information diffusion</a></p><p>Study how a message spreads, when neighbors adopt an idea, or which of two competing messages reaches more people.</p></div><div class="card"><p class="card-title"><a href="cascades.html">Simulate cascading failures</a></p><p>Use global rerouting or local load sharing when component failures redistribute load through the network.</p></div></div>
 
 .. _index-section-3:
 
@@ -42,13 +29,14 @@ From a graph to a defensible result
 Where to go next
 ----------------
 
-Use :doc:`combinations` to match a search method, policy, measure and
-simulation. See :doc:`parallelism` to distribute cases, repeat simulations
-or check which computations can use a GPU.
+Start with :doc:`installation`, then :doc:`load a graph <network-inputs>`
+and :doc:`choose a measure <measures>`. For a worked problem, follow the
+:ref:`first of 13 tutorials <plan-01>` or :doc:`choose an experiment <experiments>`
+by the question you want to answer.
 
-.. raw:: html
-
-   <p>Try the <a href="plans.html">13 worked experiments</a> for selecting and evaluating interventions. Begin with <a href="installation.html">installation and first steps</a>, then learn how to <a href="network-inputs.html">load graphs</a> and <a href="measures.html">choose robustness measures</a>. Continue to the attack, defense, epidemic, influence, or cascade guide that matches the process you need to study. The <a href="visualization.html">visualization guide</a> shows how to inspect network states and results, while the <a href="reproducibility.html">reproducibility guide</a> records the conventions used by the documentation experiments. After selecting the relevant measures and models, see <a href="gpu.html">GPU acceleration</a> for optional backend selection and performance results.</p>
+Once you have a baseline, use :doc:`combinations` to decide when to intervene.
+:doc:`Visualize the result <visualization>` and :doc:`record the settings <reproducibility>`
+before you :doc:`scale up with CPU workers or a GPU <parallelism>`.
 
 .. toctree::
    :maxdepth: 3
@@ -58,19 +46,19 @@ or check which computations can use a GPU.
    self
    installation
    network-inputs
-   plans
-   combinations
-   parallelism
-   experiments
    measures
    attacks
    defenses
    epidemics
    influence
    cascades
-   visualization
-   reproducibility
+   plans
+   combinations
+   parallelism
    gpu
+   visualization
+   experiments
+   reproducibility
    historical-figures
    references
    api

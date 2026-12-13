@@ -21,7 +21,7 @@ def test_search_and_replay_matrix():
             options['weight'] = 'length'
         pool = list(g.edges)[:4]
 
-        def score(edges):
+        def score(edges, g=g, weighted=weighted):
             current = g.copy()
             current.remove_edges_from(edges)
             component = current.subgraph(max(nx.connected_components(current), key=len))

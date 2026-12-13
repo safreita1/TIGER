@@ -65,7 +65,7 @@ def compare(name, graph, edges, metric, method, k, seed):
                 seconds=elapsed, python_peak_bytes=peak)
 
 
-def run():
+def pools():
     graphs = [('preferential', nx.barabasi_albert_graph(48, 2, seed=13)),
               ('small_world', nx.connected_watts_strogatz_graph(48, 4, .2, seed=41)),
               ('karate', nx.karate_club_graph())]
@@ -74,6 +74,11 @@ def run():
         pool = sorted(tuple(sorted(e)) for e in nx.non_edges(graph))
         indices = np.random.default_rng(42).choice(len(pool), size=32, replace=False)
         edges = [pool[i] for i in indices]
+        yield name, graph, edges
+
+
+def run():
+    for name, graph, edges in pools():
         for metric in ('natural_connectivity', 'effective_resistance'):
             for k in (4, 8, 16, len(graph)):
                 yield compare(name, graph, edges, metric, 'truncated', k, 42)

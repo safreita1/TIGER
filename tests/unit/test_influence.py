@@ -33,8 +33,15 @@ def test_independent_cascade_does_not_retry_failed_edge():
     simulation = Influence(nx.path_graph(2), model='independent_cascade',
                            seeds={0}, probability=0.5, runs=1, steps=2)
     simulation.random = SequenceRandom()
+    assert simulation.run_independent_cascade_step() == set()
+    assert simulation.run_independent_cascade_step() == set()
+    assert next(simulation.random.values) == 0.0
 
-    assert simulation.run_single_sim() == [1, 1, 1]
+    # The array path draws for every contact, including inactive sources.
+    from unittest.mock import patch
+    simulation.reset_simulation()
+    with patch('graph_tiger.influence.counter_random', side_effect=[np.ones(2) * .9, np.zeros(2)]):
+        assert simulation.run_single_sim() == [1, 1, 1]
 
 
 def test_independent_cascade_reads_edge_probabilities():

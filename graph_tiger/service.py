@@ -13,6 +13,11 @@ def _positive(value):
     return isinstance(value, Real) and math.isfinite(value) and value > 0
 
 
+def _validate_lengths(graph, weight):
+    if weight is not None and any(not _positive(data.get(weight)) for _, _, data in graph.edges(data=True)):
+        raise ValueError('each edge requires a positive length')
+
+
 def delivery(graph, trips, routes=None, weight=None, capacity='capacity'):
     """Route each demand once and share each overloaded link proportionally.
 
@@ -33,9 +38,8 @@ def delivery(graph, trips, routes=None, weight=None, capacity='capacity'):
     trips = list(trips)
     if routes is not None and len(routes) != len(trips):
         raise ValueError('supply one list of routes per trip')
-    for u, v, data in graph.edges(data=True):
-        if weight is not None and not _positive(data.get(weight)):
-            raise ValueError('each edge requires a positive length')
+    _validate_lengths(graph, weight)
+    for _, _, data in graph.edges(data=True):
         if capacity in data and not (_positive(data[capacity]) or data[capacity] == 0):
             raise ValueError('capacities must be finite and nonnegative')
 
@@ -78,6 +82,7 @@ def alternative_paths(graph, source, target, count=3, weight=None):
 
     if not isinstance(count, int) or count < 0:
         raise ValueError('count must be a nonnegative integer')
+    _validate_lengths(graph, weight)
     try:
         return list(islice(nx.shortest_simple_paths(graph, source, target, weight=weight), count))
     except nx.NetworkXNoPath:
@@ -103,11 +108,12 @@ def pair_service(reference, graph, weight=None, stretch=1.5, block_size=256):
     n = len(reference)
     nodes = list(reference) + [v for v in graph if v not in reference]
 
-    def matrix(source):
+    for source in (reference, graph):
         if source.is_directed() or source.is_multigraph():
             raise ValueError('pair service requires simple undirected graphs')
-        if weight is not None and any(not _positive(data.get(weight)) for _, _, data in source.edges(data=True)):
-            raise ValueError('each edge requires a positive length')
+        _validate_lengths(source, weight)
+
+    def matrix(source):
         working = source.copy()
         working.add_nodes_from(nodes)
         convert = getattr(nx, 'to_scipy_sparse_array', None) or nx.to_scipy_sparse_matrix

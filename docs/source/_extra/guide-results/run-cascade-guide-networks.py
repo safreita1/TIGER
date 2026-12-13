@@ -2,7 +2,10 @@
 
 Run beside run-guide-studies.py with graph-tiger 0.6.0 installed.
 """
-from run_guide_bootstrap import *
+from run_guide_bootstrap import (
+    COLORS, OUT, Cascading, Path, graphs, json, np, nx, panel, plt,
+    record, rows_for, run_attack_method, save
+)
 import shutil
 
 

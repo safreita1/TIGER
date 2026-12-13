@@ -2,11 +2,11 @@
 
 import argparse
 import csv
-from multiprocessing import Pool
 from pathlib import Path
 
 import networkx as nx
 
+from graph_tiger._parallel import ordered, workers
 from tests.reproduction.miobi.data import load_graph
 from tests.reproduction.netmelt_netgel.run import run_dataset
 
@@ -30,9 +30,7 @@ def main():
     args = parser.parse_args()
     jobs = [(args.archive, letter, mode, args.trials)
             for letter in 'IHGFEDCBA' for mode in [True, False]]
-    with Pool(args.workers) as pool:
-        results = pool.map(compare, jobs, chunksize=1)
-    rows = [row for group in results for row in group]
+    rows = [row for _, group in ordered(compare, jobs, workers(args.workers)) for row in group]
     assert len(rows) == 90 and all(row['exact_paper_fingerprint'] for row in rows)
     assert all(-1.0000001 <= row['observed_correlation'] <= 1.0000001 for row in rows)
     with args.output.open('x', newline='', encoding='utf8') as stream:

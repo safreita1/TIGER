@@ -15,8 +15,7 @@ def test_measures():
         'average_distance': [None, 1.67, 1.33, 1.17, 1, None, 2.29, 2.29, 2.29],
         'average_inverse_distance': [0, 0.72, 0.83, 0.92, 1.0, 0.36, 0.58, 0.58, 0.58],
         'average_vertex_betweenness': [0, 1, 0.5, 0.25, 0, 0.5, 4.5, 4.5, 4.5],
-        'average_edge_betweenness': ([0, 3.33, 2.0, 1.4, 1, 2, 7.11, 6.4, 5.82],
-                                     [0, 3.33, 2.0, 1.4, 1, 2, 7.11, 7.11, 7.11]),
+        'average_edge_betweenness': [0, 3.33, 2.0, 1.4, 1, 2, 7.11, 6.4, 5.82],
         'average_clustering_coefficient': [0, 0, 0, 0.83, 1, 0, 0, None, None],
         'largest_connected_component': [1, 4, 4, 4, 4, 4, 8, 8, 8],
 
@@ -39,20 +38,10 @@ def test_measures():
         for idx, graph in enumerate(graphs):
 
             value = run_measure(graph, measure)
-            if value is not None: value = round(value, 2)
-
-            # print(idx, measure, value, gt[idx])
-            # different results locally versus Github CI
-            if measure == 'average_edge_betweenness':
-                if value is None:
-                    assert gt[0][idx] == value or gt[1][idx] == value
-                else:
-                    assert gt[0][idx] - 0.1 <= value <= gt[0][idx] + 0.1 or gt[1][idx] - 0.1 <= value <= gt[1][idx] + 0.1
+            if gt[idx] is None:
+                assert value is None
             else:
-                if value is None:
-                    assert gt[idx] == value
-                else:
-                    assert gt[idx] - 0.1 <= value <= gt[idx] + 0.1
+                assert value is not None and np.isclose(value, gt[idx], atol=0.01), (measure, idx, value)
 
 
 def main():

@@ -1,3 +1,5 @@
+import networkx as nx
+
 from graph_tiger.graphs import karate
 from graph_tiger.attacks import run_attack_method, get_attack_methods
 
@@ -17,6 +19,13 @@ def test_attack_strength():
             nodes = run_attack_method(graph, method=method, k=k)
 
             assert len(nodes) == k
+
+
+def test_line_graph_ties_follow_edge_order():
+    graph = nx.relabel_nodes(nx.cycle_graph(12), lambda v: 'port-{}'.format(v))
+    # All links have equal degree, PageRank and eigenvector centrality on a cycle.
+    for method in ['deg_line_edge', 'pr_line_edge', 'eig_line_edge']:
+        assert run_attack_method(graph, method, k=4) == list(graph.edges)[:4]
 
 
 def test_method_selection():
@@ -61,6 +70,7 @@ def test_method_selection():
 
 
 def main():
+    test_line_graph_ties_follow_edge_order()
     test_method_selection()
     test_attack_strength()
 

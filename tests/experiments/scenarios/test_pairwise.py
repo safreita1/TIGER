@@ -1,11 +1,16 @@
 """Deterministic pair coverage and hand-computed traffic/attack regressions."""
 
 from itertools import combinations, product
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import networkx as nx
+import numpy as np
 
 from graph_tiger.evaluation import evaluate
 from graph_tiger.optimization import optimize
+from tests.experiments.scenarios import road_service
 
 
 def graphs():
@@ -92,7 +97,22 @@ def test_attempt_budgets():
         assert result['scores']['reachable_pairs'] == (15 if rule == 'attempts' else 10)
 
 
+def test_road_comparison_rejects_nonfinite_scores():
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        (root / 'seattle-arterial-road.csv').touch()
+        (root / 'seattle-flood-junctions.json').touch()
+        (root / 'road_selection_example.py').write_text('RETAINED = [[1, 1, 1]]\nLARGEST_COMPONENT_SIZES = [2]')
+        rows = [(0, [0, 1, np.nan, 1, 2]), (1, ['flood', 1, 1, 1, 2])]
+        with patch('sys.argv', ['road_service', folder, str(root / 'scores.csv')]), \
+                patch.object(road_service, 'ordered', return_value=rows):
+            with np.testing.assert_raises(AssertionError):
+                road_service.main()
+        assert not (root / 'scores.csv').exists()
+
+
 def main():
+    test_road_comparison_rejects_nonfinite_scores()
     test_intervention_pairs()
     test_costed_traffic()
     test_attempt_budgets()

@@ -13,6 +13,22 @@ then `python tests/regression/check_coverage.py coverage.json`. Add `--cuda`
 to the second command on the full hardware runner. A passing coverage check
 measures execution. The independent comparisons below test the results.
 
+For numerical changes, run
+`python -m pytest tests/accuracy/test_foundations.py tests/accuracy/test_spectral_fallbacks.py tests/reproduction/edgerewire`.
+These checks compare 15 measures on every nonempty graph in the NetworkX
+atlas with independent formulas, inject solver failures and test both
+rewiring filters against all feasible swaps on connected six-node graphs.
+For worker changes, run
+`python -m pytest tests/integration/test_parallel.py tests/integration/test_simulation_batches.py`.
+These checks include a worker failure followed by a seeded retry.
+
+The core CI matrix covers Linux on Python 3.8 through 3.14 and Windows on
+Python 3.12. To repeat the older dependency check in a fresh Python 3.8
+environment, install with
+`python -m pip install -e ".[test]" -c tests/constraints-legacy.txt`.
+Run the same core subset as CI with
+`python -m pytest tests --ignore=tests/integration/test_visualizations.py --ignore=tests/accuracy --ignore=tests/experiments --ignore=tests/performance`.
+
 ## Choose a check
 
 Install with `python -m pip install -e ".[test]"`. Run the CPU checks with
@@ -47,6 +63,8 @@ See [MIOBI](reproduction/miobi/README.md) and the
 | EdgeRewire feasibility, independent eigenvalues and screening | `python -m pytest tests/reproduction/edgerewire` |
 | Geodesic load redistribution and soft degradation | `python -m pytest tests/reproduction/motter_lai tests/reproduction/crucitti` |
 | Epidemic and influence transitions and expectations | `python -m pytest tests/reproduction/epidemic tests/reproduction/influence` |
+| CPU simulation scaling and seeded curve checks | `python -m tests.performance.simulation_scaling times.csv --prepared --jobs 1 4 8 16 --cases SIR SIR-1000` |
+| Longer runs on larger prepared graphs across all simulation families | `python -m tests.performance.simulation_scaling large.csv --large --prepared --jobs 1 4 8 16` |
 | Error, ranking, regret, elapsed time and Python allocation peaks | `python -m tests.performance.quality quality.csv` |
 
 The two archive commands use the [MIOBI dependencies](reproduction/miobi/requirements.txt).
@@ -62,8 +80,9 @@ dataset values live in [fixtures](fixtures/).
 
 Use `python -m pytest tests/integration/test_parallel.py` to compare CPU
 worker counts. The checks compare seeded plans, trial records, simulation
-resets and path credits, including nested calls. The original reproduction
-scripts retain their own worker settings.
+resets and path credits, including nested calls. They also check the
+loaded BLAS and OpenMP limits inside workers and the caller's settings
+afterwards. See [CPU workers and SciPy threads](../docs/source/parallelism.rst#cpu-workers-and-scipy-threads).
 
 ## Reference measurements
 
@@ -90,7 +109,7 @@ Use fresh file names for new measurements. Run with assertions enabled. Never ov
 | `test_foundations.py`, `test_numerics.py` | Path and ring arithmetic, temporal contacts, dense and sparse boundaries, rebuilt Laplacians, signed edits and verified shortlist results. |
 | `test_datasets.py` | Stored input hashes, triangle counts and spectral anchors. Checks top-five plans and inverse edits on the bundled largest connected components. |
 | `test_independent_usage.py` | Full adjacency and Laplacian spectra, enumeration, capacitated tree cuts, scheduled interventions and a known mixture law. Run the script directly for the larger installed-package study. |
-| `expert_review.py` | Run `python -m tests.experiments.scenarios.expert_review` for 264 objective and replay checks and 11,664 policy and timing combinations. The checks distinguish infeasible graph states from unexpected errors. |
+| `expert_review.py` | Run `python -m tests.experiments.scenarios.expert_review` for 264 objective and replay checks, 1,296 serial and parallel policy comparisons on string and mixed labels, and 11,664 policy and timing combinations. The checks distinguish infeasible graph states from unexpected errors. |
 | `process_cohort.py` | 1,200 paired local overload cases and two groups of 1,000 SIS runs. Differences in termination or prevalence require checking the workload, scalar types, tolerance, graph and seeds. |
 | `search_cost.py` | Five graph seeds, 80 candidates per graph. Two warmups and seven timed calls followed by a separate traced-allocation call. Direct and signed winners must agree with rebuilt dense spectra. Compare median times only on like hardware. Traced bytes omit some native and device allocations. |
 | `probe_study.py` | Solve each of 200 candidate right-hand sides and check its residual. Compare shortlist winners against all exact gains. Regret is the fraction of the best gain missed by the five finalists. Each output is one graph and one stream. |

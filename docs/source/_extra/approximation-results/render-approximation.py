@@ -30,7 +30,7 @@ for idx, (name, title) in enumerate(zip(names, titles)):
         ("seconds", "Mean runtime (seconds)", "#3979aa")]):
         values = [np.mean([float(r[field]) for r in rows
                            if r["measure"] == name and int(r["k"]) == k]) for k in ks]
-        def draw(ax):
+        def draw(ax, values=values, color=color, label=label, title=title):
             ax.plot(ks, values, color=color, marker="o", markersize=5, lw=2)
             ax.set_xlabel("k", fontsize=13)
             ax.set_ylabel(label, rotation=0, ha="left", va="bottom", fontsize=13)

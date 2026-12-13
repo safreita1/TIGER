@@ -30,7 +30,7 @@ def compare(seed):
     baseline = n * np.sum(1 / np.linalg.eigvalsh(lap)[1:])
     for name, options in [('direct', {}), ('signed', {'update': 'low_rank'}),
                           ('probes', {'screen': {'method': 'probes', 'keep': 5, 'probes': 30}})]:
-        def search():
+        def search(options=options):
             return optimize(graph, 'add_edge', 1, 'effective_resistance', 'minimize',
                             candidates=candidates, seed=29, numerics=options)
 

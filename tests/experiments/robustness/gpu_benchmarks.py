@@ -106,7 +106,7 @@ def timed_measure(
     start = time.perf_counter()
     value = run_measure(
         graph, measure, k=k, backend=backend,
-        distance_block_size=distance_block_size, seed=seed
+        distance_block_size=distance_block_size, seed=seed, raw=True
     )
     if backend == 'gpu':
         synchronize_gpu()
@@ -126,14 +126,12 @@ def result_error(cpu_value, gpu_value, atol, rtol):
     """Return absolute error, relative error, and a parity decision."""
 
     if cpu_value is None or gpu_value is None:
-        passed = cpu_value is None and gpu_value is None
-        return np.nan, np.nan, passed
+        return np.nan, np.nan, False
 
     cpu_value = float(cpu_value)
     gpu_value = float(gpu_value)
-    if np.isinf(cpu_value) or np.isinf(gpu_value):
-        passed = np.isinf(cpu_value) and np.isinf(gpu_value)
-        return 0.0 if passed else np.inf, 0.0 if passed else np.inf, passed
+    if not np.isfinite(cpu_value) or not np.isfinite(gpu_value):
+        return np.nan, np.nan, False
 
     absolute = abs(cpu_value - gpu_value)
     relative = absolute / max(abs(cpu_value), np.finfo(float).eps)
@@ -177,6 +175,9 @@ def raw_spectrum_error(graph, measure, k):
 
     cpu = np.asarray(cpu, dtype=float)
     gpu = np.asarray(gpu, dtype=float)
+    if (cpu.shape != gpu.shape or cpu.ndim != 1 or not cpu.size
+            or not np.isfinite(cpu).all() or not np.isfinite(gpu).all()):
+        return np.inf, np.inf
     if compare_magnitudes:
         # ``LM`` requests the largest magnitudes.  At the truncation boundary,
         # equally valid positive and negative eigenvalues can have nearly tied
@@ -198,6 +199,9 @@ def benchmark_case(
         distance_block_size, seed):
     """Benchmark one graph and measure after independent backend warm-ups."""
 
+    if repeats < 1 or warmups < 0:
+        raise ValueError('use at least one repetition and nonnegative warmups')
+
     cpu_cold_value, cpu_cold = timed_measure(
         graph, measure, k, 'cpu', distance_block_size, seed
     )
@@ -205,47 +209,40 @@ def benchmark_case(
         graph, measure, k, 'gpu', distance_block_size, seed
     )
 
-    for _ in range(warmups):
-        timed_measure(
-            graph, measure, k, 'cpu', distance_block_size, seed
-        )
-        timed_measure(
-            graph, measure, k, 'gpu', distance_block_size, seed
-        )
-
-    cpu_times = []
-    gpu_times = []
-    cpu_value = cpu_cold_value
-    gpu_value = gpu_cold_value
-    for repeat in range(repeats):
+    times = {'cpu': [], 'gpu': []}
+    values = {}
+    passed = result_error(cpu_cold_value, gpu_cold_value, atol, rtol)[2]
+    passed = passed and all(np.isfinite(t) and t > 0 for t in (cpu_cold, gpu_cold))
+    for repeat in range(-warmups, repeats):
         order = ('cpu', 'gpu') if repeat % 2 == 0 else ('gpu', 'cpu')
         for backend in order:
             value, duration = timed_measure(
                 graph, measure, k, backend, distance_block_size, seed
             )
-            if backend == 'cpu':
-                cpu_value = value
-                cpu_times.append(duration)
-            else:
-                gpu_value = value
-                gpu_times.append(duration)
+            values[backend] = value
+            if repeat >= 0:
+                times[backend].append(duration)
+            if not np.isfinite(duration) or duration <= 0:
+                passed = False
+            if not result_error(cpu_cold_value, value, atol, rtol)[2]:
+                passed = False
+        absolute, relative, matched = result_error(values['cpu'], values['gpu'], atol, rtol)
+        passed = passed and matched
 
+    cpu_times, gpu_times = times['cpu'], times['gpu']
     cpu_stats = percentiles(cpu_times)
     gpu_stats = percentiles(gpu_times)
-    absolute, relative, passed = result_error(
-        cpu_value, gpu_value, atol, rtol
-    )
     eigen_absolute, eigen_relative = raw_spectrum_error(graph, measure, k)
-    if not np.isnan(eigen_absolute):
-        passed = passed and (
+    if measure in SPECTRAL_MEASURES:
+        passed = passed and np.isfinite(eigen_absolute) and np.isfinite(eigen_relative) and (
             eigen_absolute <= atol or eigen_relative <= rtol
         )
     return {
-        'cpu_value': cpu_value,
-        'gpu_value': gpu_value,
+        'cpu_value': values['cpu'],
+        'gpu_value': values['gpu'],
         'absolute_error': absolute,
         'relative_error': relative,
-        'parity_passed': passed,
+        'parity_passed': bool(passed),
         'eigenvalue_absolute_error': eigen_absolute,
         'eigenvalue_relative_error': eigen_relative,
         'cpu_cold_seconds': cpu_cold,
@@ -256,7 +253,7 @@ def benchmark_case(
         'gpu_median_seconds': gpu_stats['median'],
         'gpu_p10_seconds': gpu_stats['p10'],
         'gpu_p90_seconds': gpu_stats['p90'],
-        'speedup': cpu_stats['median'] / gpu_stats['median'],
+        'speedup': cpu_stats['median'] / gpu_stats['median'] if passed else None,
         'cpu_times': json.dumps(cpu_times),
         'gpu_times': json.dumps(gpu_times)
     }
@@ -309,7 +306,7 @@ def run_benchmarks(args):
                         selection = select_networkx_backend(
                             graph, backend='auto',
                             min_gpu_nodes=args.min_gpu_nodes,
-                            operation=measure
+                            operation=measure, exact=k >= len(graph)
                         )
                     else:
                         selection = select_backend(
@@ -341,9 +338,10 @@ def run_benchmarks(args):
                     })
                     rows.append(result)
                     print(
-                        '{} n={} seed={} {}: {:.2f}x, parity={}'.format(
+                        '{} n={} seed={} {}: {}, parity={}'.format(
                             family, len(graph), seed, measure,
-                            result['speedup'], result['parity_passed']
+                            '{:.2f}x'.format(result['speedup']) if result['parity_passed'] else 'excluded',
+                            result['parity_passed']
                         )
                     )
 

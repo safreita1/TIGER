@@ -5,11 +5,13 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 project = 'TIGER'
 author = 'Scott Freitas'
+copyright = '2020 Scott Freitas'
 release = '0.9.0'
 version = release
 extensions = ['sphinx.ext.autodoc', 'tiger_docs']
 root_doc = 'index'
 html_theme = 'sphinx_rtd_theme'
+html_math_renderer = 'mathml'
 html_theme_options = {'collapse_navigation': False, 'navigation_depth': 3, 'includehidden': True}
 templates_path = ['_templates']
 html_static_path = ['_static']

@@ -1,7 +1,8 @@
 import os
 import random
 import platform
-from copy import copy
+from copy import copy, deepcopy
+from functools import cached_property
 import numpy as np
 import pandas as pd
 import networkx as nx
@@ -11,8 +12,17 @@ from scipy.interpolate import interp1d
 from matplotlib import animation
 from matplotlib.colors import LinearSegmentedColormap
 
-from graph_tiger._parallel import ordered, workers
+from graph_tiger._parallel import simulation_batches, simulation_workers
 from graph_tiger.utils import get_sparse_graph
+
+
+class _PreparedGraph:
+    """An explicit snapshot shared by simulations in a parameter sweep."""
+
+    def __init__(self, graph):
+        self.graph = nx.freeze(graph.copy())
+        self.contacts = None
+        self.cascade_load = None
 
 
 class Simulation:
@@ -23,13 +33,14 @@ class Simulation:
     :param graph: undirected NetworkX graph
     :param runs: number of times to run the simulation
     :param steps: number of time steps to run each simulation
-    :param n_jobs: default CPU workers for repetitions (1 for serial or -1 for all available CPUs)
+    :param n_jobs: CPU workers for repetitions (1 for serial, -1 for all CPUs or 'auto' for a model-based estimate)
     :param kwargs: optional parameters to change visualization settings
     """
     def __init__(self, graph, runs, steps, **kwargs):
-        # TODO: efficiency improvement--store edge and node difference rather than whole graph twice
-        self.graph_og = graph.copy()
-        self.graph = graph
+        self._prepared = graph if isinstance(graph, _PreparedGraph) else None
+        self.graph_og = self._prepared.graph if self._prepared else graph.copy()
+        self.graph = self.graph_og if self._prepared else graph
+        self._record_history = True
 
         self.prm = {
             'runs': runs,
@@ -49,20 +60,38 @@ class Simulation:
         }
 
         self.prm.update(kwargs)
-        workers(self.prm['n_jobs'], self.prm.get('backend', 'cpu'))
 
         if isinstance(runs, bool) or not isinstance(runs, (int, np.integer)) or runs <= 0:
             raise ValueError('runs must be a positive integer')
         if isinstance(steps, bool) or not isinstance(steps, (int, np.integer)) or steps < 0:
             raise ValueError('steps must be a nonnegative integer')
 
+        for key in ('k_a', 'k_d'):
+            count = self.prm.get(key, 0)
+            if isinstance(count, bool) or not isinstance(count, (int, np.integer)) or count < 0:
+                raise ValueError(key + ' must be a nonnegative integer')
+        simulation_workers(self.prm['n_jobs'], self.prm.get('backend', 'cpu'), self.graph, runs, steps)
         self.sim_info = defaultdict()
-        self.sparse_graph = get_sparse_graph(self.graph)
 
         self._reset_rng = np.random.RandomState(self.prm['seed'])
         self._run_seed = self.prm['seed']
         self.random = random.Random(self.prm['seed'])
         self.rng = np.random.RandomState(self.prm['seed'])
+
+    @staticmethod
+    def prepare_graph(graph):
+        """Snapshot a NetworkX graph for repeated simulations on one topology.
+
+        Pass the returned object as the graph argument to a simulation class.
+        Diffusion reuses contacts and CPU cascades reuse matching intact loads.
+        Prepare a new snapshot after changing the input graph or its attributes.
+        """
+        return _PreparedGraph(graph)
+
+    @cached_property
+    def sparse_graph(self):
+        """Return the original adjacency matrix, building it only on first access."""
+        return get_sparse_graph(self.graph_og)
 
     def begin_reset(self):
         """
@@ -71,8 +100,16 @@ class Simulation:
 
         seed = int(self._reset_rng.randint(0, np.iinfo(np.int32).max))
         self._run_seed = seed
+        self._random_offset = 0
         self.random = random.Random(seed)
         self.rng = np.random.RandomState(seed)
+
+    def _reserve_draws(self, count):
+        """Reserve distinct random counters until the next reset."""
+
+        offset = self._random_offset
+        self._random_offset += count
+        return offset
 
     def get_random_seed(self):
         """
@@ -108,8 +145,8 @@ class Simulation:
         if self.prm['node_style'] == 'force_atlas' and node_pos is None:
             try:
                 from fa2 import ForceAtlas2
-            except ImportError:
-                raise ImportError("ForceAtlas2 layout requires the 'visualization' extra")
+            except ImportError as exc:
+                raise ImportError("ForceAtlas2 layout requires the 'visualization' extra") from exc
 
             force = ForceAtlas2(outboundAttractionDistribution=True, edgeWeightInfluence=0, scalingRatio=6.0, verbose=False)
             node_pos = force.forceatlas2_networkx_layout(self.graph, pos=None, iterations=self.prm['fa_iter'])
@@ -121,11 +158,14 @@ class Simulation:
         if self.prm['edge_style'] == 'bundled':
             try:
                 from datashader.bundling import hammer_bundle
-            except ImportError:
-                raise ImportError("edge bundling requires the 'visualization' extra")
+            except ImportError as exc:
+                raise ImportError("edge bundling requires the 'visualization' extra") from exc
 
-            pos = pd.DataFrame.from_dict(node_pos, orient='index', columns=['x', 'y']).rename_axis('name').reset_index()
-            edge_pos = hammer_bundle(pos, nx.to_pandas_edgelist(self.graph))
+            # Datashader joins endpoints to the position table by row index.
+            index = {node: i for i, node in enumerate(self.graph)}
+            pos = pd.DataFrame([node_pos[node] for node in self.graph], columns=['x', 'y'])
+            edges = [(index[u], index[v]) for u, v in self.graph.edges()]
+            edge_pos = hammer_bundle(pos, pd.DataFrame(edges, columns=['source', 'target']))
 
         return node_pos, edge_pos
 
@@ -351,33 +391,86 @@ class Simulation:
 
         plt.close(fig)
 
+    def _history_mode(self):
+        # Subclasses and instance-level hooks can consume intermediate states.
+        if {'run_single_sim', 'reset_simulation', 'track_simulation'}.intersection(vars(self)):
+            return 'all'
+        return vars(type(self)).get('_batch_history', 'all')
+
+    def _run_batch(self, start, stop, count):
+        """Run consecutive realizations, keeping any history visible after reset."""
+
+        history = self._history_mode()
+        results = []
+        try:
+            for i in range(start, stop):
+                self._record_history = history == 'all' or (history == 'last' and i == count - 1)
+                if i:
+                    self.reset_simulation()
+                results.append(self.run_single_sim())
+        finally:
+            self._record_history = True
+        return results
+
+    def _batch_template(self, first=False):
+        """Drop state that the next reset replaces. Keep custom simulations intact."""
+
+        history = self._history_mode()
+        if history == 'all' or self.child_class() == 'Diffusion':
+            return self
+
+        model = copy(self)
+        model._prepared = None
+        model.__dict__.pop('sparse_graph', None)
+        if history == 'last':
+            # Attack and Defense copy graph on reset, then edit graph_.
+            model.graph_og = self.graph
+            if not first:
+                model.graph_ = None
+        elif not first:
+            model.graph = self.graph_og
+            model.sim_info = {}
+        return model
+
     def _parallel_runs(self, count, jobs):
-        """Use the current realization first, then the serial reset stream."""
+        """Keep the caller's first state and send a smaller reset template to later batches."""
 
-        rng = copy(self._reset_rng)
+        try:
+            from joblib.externals import cloudpickle
+        except ImportError:
+            import cloudpickle
 
-        def states():
-            yield 0, None
-            for i in range(1, count):
-                state = rng.get_state()
-                rng.randint(0, np.iinfo(np.int32).max)
-                yield i, state
+        initial = cloudpickle.dumps(self._batch_template(first=True))
+        template = self._batch_template()
+        model = initial if template is self else cloudpickle.dumps(template)
+        rng = deepcopy(self._reset_rng)
+        jobs = min(count, jobs)
+        batches = []
+        for i in range(jobs):
+            start, stop = i * count // jobs, (i + 1) * count // jobs
+            batches.append((initial if i == 0 else model, start, stop, rng.get_state()))
+            rng.randint(0, np.iinfo(np.int32).max, size=stop - max(start, 1))
 
-        def run(item):
-            index, state = item
-            if state is not None:
-                self._reset_rng.set_state(state)
-                self.reset_simulation()
-            result = self.run_single_sim()
-            return result, self.sim_info if index == count - 1 else None
+        def run(batch):
+            payload, start, stop, state = batch
+            simulation = cloudpickle.loads(payload)
+            simulation._reset_rng.set_state(state)
+            results = simulation._run_batch(start, stop, count)
+            keep = simulation._history_mode() != 'none'
+            return results, simulation.sim_info if keep and stop == count else None
 
         results = []
-        for _, (result, history) in ordered(run, states(), jobs):
-            results.append(result)
-        self.sim_info = history
+        for curves, history in simulation_batches(run, batches):
+            results.extend(curves)
+            if history is not None:
+                self.sim_info = history
         self._reset_rng.set_state(rng.get_state())
-        self.reset_simulation()
         return results
+
+    def _run_repetitions(self, count, jobs):
+        if jobs == 1 or count == 1:
+            return self._run_batch(0, count, count)
+        return self._parallel_runs(count, jobs)
 
     def run_simulation(self, n_jobs=None):
         """
@@ -388,26 +481,29 @@ class Simulation:
         """
         print('Running simulation {} times'.format(self.prm['runs']))
 
-        jobs = workers(self.prm['n_jobs'] if n_jobs is None else n_jobs, self.prm.get('backend', 'cpu'))
-        runs = self.prm['runs']
+        runs = int(self.prm['runs'])
+        jobs = simulation_workers(
+            self.prm['n_jobs'] if n_jobs is None else n_jobs, self.prm.get('backend', 'cpu'),
+            self.graph_og, runs, self.prm['steps'],
+            self.prm.get('model', self.child_class()), self.prm.get('c')
+        )
         # Only the first realization writes figures, always in the caller.
-        local = int(self.prm['plot_transition'] or self.prm['gif_animation'])
-        if jobs == 1 or runs - local < 2:
-            local = runs
+        local = int(bool(self.prm['plot_transition'] or self.prm['gif_animation']))
         sim_results = []
-        for r in range(local):
+        if local:
             sim_results.append(self.run_single_sim())
 
-            if self.prm['plot_transition'] and r == 0:
+            if self.prm['plot_transition']:
                 self.plot_graph_transition(self.sim_info)
 
-            if self.prm['gif_animation'] and r == 0:
+            if self.prm['gif_animation']:
                 self.create_simulation_gif()
 
             self.reset_simulation()
 
         if local < runs:
-            sim_results.extend(self._parallel_runs(runs - local, jobs))
+            sim_results.extend(self._run_repetitions(runs - local, jobs))
+            self.reset_simulation()
 
         result_length = len(sim_results[0])
         if any(len(result) != result_length for result in sim_results):

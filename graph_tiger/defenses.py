@@ -2,13 +2,13 @@ import os
 import numpy as np
 import networkx as nx
 from collections import defaultdict
-from scipy.interpolate import interp1d
+from itertools import combinations, permutations
 
 from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import run_measure
 from graph_tiger.simulations import Simulation
 from graph_tiger.utils import networkx_backend_kwargs
-from graph_tiger.edge_manipulation import get_edge_netgel, _apply_defense_step
+from graph_tiger.edge_manipulation import get_edge_netgel, leading_eigenpair, _apply_defense_step
 from graph_tiger.attacks import get_node_ns as get_node_ns_attack
 from graph_tiger.attacks import get_node_pr as get_node_pr_attack
 from graph_tiger.attacks import get_node_eig as get_node_eig_attack
@@ -17,13 +17,15 @@ from graph_tiger.attacks import get_node_ib as get_node_ib_attack
 from graph_tiger.attacks import get_node_rb as get_node_rb_attack
 from graph_tiger.attacks import get_node_id as get_node_id_attack
 from graph_tiger.attacks import get_node_rd as get_node_rd_attack
-from graph_tiger.attacks import get_attack_category, run_attack_method
+from graph_tiger.attacks import get_attack_category, run_attack_method, _component_status
 
 
 def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
                        min_gpu_nodes=None, excluded=None):
     """
     Runs a specified defense on an undirected graph.
+    Missing links follow graph node order for seeded draws and centrality ties.
+    Apply a sequence of rewires in order on a working copy.
 
     :param graph: an undirected NetworkX graph
     :param method: a string representing one of the defense methods
@@ -226,8 +228,22 @@ def get_node_rnd(graph, k=3, rng=None):
 
 
 def _nonedges(graph, excluded):
-    return [edge for edge in nx.non_edges(graph)
-            if not excluded or frozenset(edge) not in excluded]
+    # Seeded draws and centrality ties must not depend on process-local label hashes.
+    pairs = permutations if graph.is_directed() else combinations
+    return [(u, v) for u, v in pairs(graph, 2) if not graph.has_edge(u, v)
+            and (not excluded or frozenset((u, v)) not in excluded)]
+
+
+def _principal_centrality(graph):
+    """Project the uniform start of power iteration onto the leading eigenspace."""
+    pairs = [leading_eigenpair(graph.subgraph(nodes)) for nodes in nx.connected_components(graph)]
+    largest = max(value for value, _, _, _ in pairs)
+    scores = dict.fromkeys(graph, 0.)
+    for value, left, right, nodes in pairs:
+        if np.isclose(value, largest, rtol=1e-10, atol=1e-12):
+            scores.update(zip(nodes, right * left.sum()))
+    norm = np.linalg.norm(list(scores.values()))
+    return {node: score / norm for node, score in scores.items()}
 
 
 def get_central_edges(graph, k, method='eig', backend='cpu',
@@ -248,11 +264,14 @@ def get_central_edges(graph, k, method='eig', backend='cpu',
             )
         )
     elif method == 'eig':
-        centrality = nx.eigenvector_centrality(
-            graph, **networkx_backend_kwargs(
-                graph, backend, min_gpu_nodes, operation='eigenvector'
-            )
-        )
+        dispatch = networkx_backend_kwargs(graph, backend, min_gpu_nodes, operation='eigenvector')
+        try:
+            centrality = nx.eigenvector_centrality(graph, max_iter=500, **dispatch)
+        except nx.PowerIterationFailedConvergence:
+            # A small spectral gap can make power iteration slow even on a path.
+            if dispatch.get('backend') == 'cugraph' or graph.is_directed():
+                raise
+            centrality = _principal_centrality(graph)
     elif method == 'deg':
         centrality = dict(graph.degree)
     else:
@@ -615,8 +634,10 @@ class Defense(Simulation):
     :param kwargs: see parent class Simulation for additional options
     """
 
+    _batch_history = 'last'
+
     def __init__(self, graph, runs=10, steps=50, attack='id_node', defense=None, k_d=0, **kwargs):
-        super().__init__(graph, runs, steps, **kwargs)
+        super().__init__(graph, runs, steps, k_d=k_d, **kwargs)
         self.graph = self.graph_og.copy()
 
         self.prm.update({
@@ -643,7 +664,8 @@ class Defense(Simulation):
             self.node_pos, self.edge_pos = self.get_graph_coordinates()
 
         self.save_dir = os.path.join(os.getcwd(), 'plots', self.get_plot_title(steps))
-        os.makedirs(self.save_dir, exist_ok=True)
+        if kwargs.get('_prepare_plots', True):
+            os.makedirs(self.save_dir, exist_ok=True)
 
         self.attacked = []
         self.protected = defaultdict(list)
@@ -712,24 +734,13 @@ class Defense(Simulation):
             min_gpu_nodes=self.prm['min_gpu_nodes']
         )
 
-        ccs = list(nx.connected_components(self.graph_))
-        ccs.sort(key=len, reverse=True)
-        m = interp1d([0, len(ccs)], [0.15, 1]) if len(ccs) > 0 else None
+        if not self._record_history:
+            self.sim_info[step] = {'measure': measure}
+            return
 
-        status = {}
-        for n in self.graph:
-            status[n] = 0
-            for idx, cc in enumerate(ccs):
-                if n in self.attacked and n not in self.protected:
-                    status[n] = 1
-                    break
-                elif n in cc:
-                    status[n] = float(m(idx))
-                    break
-
-        lcc = len(ccs[0]) if len(ccs) > 0 else 0
+        lcc = max(map(len, nx.connected_components(self.graph_)), default=0)
         self.sim_info[step] = {
-            'status':  list(status.values()),
+            'status': _component_status(self.graph, self.graph_),
             'failed': len(self.graph) - lcc,
             'measure': measure,
             'protected': self.protected,
@@ -766,6 +777,7 @@ def main():
         'attack_approx': int(0.1*len(graph)),
 
         'defense': 'add_edge_random',
+        'k_d': 30,
         'robust_measure': 'largest_connected_component',
 
         'plot_transition': True,
