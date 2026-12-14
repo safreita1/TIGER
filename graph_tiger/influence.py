@@ -23,8 +23,8 @@ class Influence(Simulation):
     :param runs: number of simulation realizations
     :param steps: number of synchronous rounds or asynchronous voter updates
     :param seeds: initially active nodes for independent cascade or linear threshold
-    :param probability: scalar probability, edge-attribute name, or message mapping
-    :param weight: edge attribute used by linear threshold; missing values default to one
+    :param probability: scalar probability (default 0.1) or competitive message mapping
+    :param edge_fields: strength for linear threshold and voter, probability for cascades
     :param threshold: scalar, node-attribute name, or node-to-threshold mapping
     :param initial_state: complete node-to-state mapping for the voter model
     :param message_seeds: message-to-seed-set mapping for competitive cascade
@@ -45,16 +45,22 @@ class Influence(Simulation):
     _batch_history = 'none'
 
     def __init__(self, graph, model='independent_cascade', runs=10, steps=100,
-                 seeds=None, probability=0.1, weight='weight', threshold='threshold',
+                 seeds=None, probability=..., threshold='threshold',
                  initial_state=None, message_seeds=None, tracked_state=1,
                  tie_break='random', priority=None, **kwargs):
         super().__init__(graph, runs, steps, **kwargs)
 
+        if model in ['independent_cascade', 'competitive_cascade']:
+            if 'probability' in self.edge_fields:
+                if probability is not ...:
+                    raise ValueError('choose a scalar or an edge probability')
+                probability = self.edge_fields['probability']
+            elif isinstance(probability, str):
+                raise ValueError('use edge_fields for edge probabilities')
         self.prm.update({
             'model': model,
             'seeds': set() if seeds is None else set(seeds),
-            'probability': probability,
-            'weight': weight,
+            'probability': 0.1 if probability is ... else probability,
             'threshold': threshold,
             'initial_state': None if initial_state is None else dict(initial_state),
             'message_seeds': None if message_seeds is None else {
@@ -143,17 +149,6 @@ class Influence(Simulation):
     def _validate_links(self, graph):
         """Apply the same link checks at initialization and after timeline edits."""
 
-        if self.prm['model'] == 'linear_threshold':
-            weight = self.prm['weight']
-            if weight is not None and not isinstance(weight, str):
-                raise ValueError('weight must be an edge-attribute name or None')
-            if weight is not None:
-                for _, _, data in graph.edges(data=True):
-                    value = data.get(weight, 1.0)
-                    if (not isinstance(value, Real) or not np.isfinite(value)
-                            or value < 0):
-                        raise ValueError('linear-threshold weights must be nonnegative')
-            return
         if self.prm['model'] not in {'independent_cascade', 'competitive_cascade'}:
             return
 
@@ -238,6 +233,10 @@ class Influence(Simulation):
             return self._ordered(self.graph.successors(node))
         return self._ordered(self.graph.neighbors(node))
 
+    def _strength(self, source, target):
+        key = self.edge_fields.get('strength')
+        return self.graph[source][target][key] if key else 1.
+
     def _edge_probability(self, source, target, message=None):
         probability = self.prm['probability']
         if isinstance(probability, dict):
@@ -281,9 +280,7 @@ class Influence(Simulation):
             for target in self._targets(source):
                 if target in self.active:
                     continue
-                self.influence[target] += self.graph[source][target].get(
-                    self.prm['weight'], 1.0
-                ) if self.prm['weight'] is not None else 1.0
+                self.influence[target] += self._strength(source, target)
 
         activated = {
             node for node in self.node_order
@@ -306,7 +303,15 @@ class Influence(Simulation):
         neighbors = tuple(self.graph.neighbors(node))
         if not neighbors:
             return set()
-        source = self.random.choice(neighbors)
+        strength = self.edge_fields.get('strength')
+        if strength:
+            weights = [self.graph[node][v][strength] for v in neighbors]
+            scale = max(weights)
+            if not scale:
+                return set()
+            source = self.random.choices(neighbors, weights=[w / scale for w in weights])[0]
+        else:
+            source = self.random.choice(neighbors)
         if self.state[node] == self.state[source]:
             return set()
         self.state[node] = self.state[source]
@@ -393,9 +398,7 @@ class Influence(Simulation):
             ])
         else:
             weights = xp.asarray([
-                (self.graph[source][target].get(self.prm['weight'], 1.0)
-                 if self.prm['weight'] is not None else 1.0)
-                for source, target in edges
+                self._strength(source, target) for source, target in edges
             ])
             thresholds = xp.asarray([
                 self._threshold(node) for node in self.node_order
@@ -612,19 +615,8 @@ class Influence(Simulation):
 
     def plot_results(self, results):
         """Plot a normalized active-state or tracked-state trajectory."""
-        values = np.array(results, dtype=float)
-        if len(self.graph_og):
-            values /= len(self.graph_og)
-        fig = plt.figure(figsize=(6.4, 4.8))
-        plt.plot(values)
-        plt.xlabel('Steps')
-        plt.ylabel('Active fraction' if self.prm['model'] in {
-            'independent_cascade', 'linear_threshold'
-        } else 'Tracked-state fraction')
-        plt.ylim(0, 1)
-        plt.title(self.prm['model'].replace('_', ' ').title())
-        plt.savefig(os.path.join(self.save_dir, self.get_plot_title(self.prm['steps']) + '_results.pdf'))
-        plt.close(fig)
+        progressive = self.prm['model'] in ['independent_cascade', 'linear_threshold']
+        self._plot_series(results, 'Active fraction' if progressive else 'Tracked-state fraction', True)
 
     def get_visual_settings(self, step):
         """Return node and edge styles for a stored influence state."""

@@ -5,6 +5,8 @@ from collections import defaultdict
 from collections.abc import Mapping
 from numbers import Real
 
+from graph_tiger._edge_fields import validated_graph
+from graph_tiger.service import _trips
 from graph_tiger.simulations import Simulation
 from graph_tiger.graphs import electrical
 from graph_tiger.measures import run_measure, _betweenness_samples
@@ -12,6 +14,34 @@ from graph_tiger.attacks import run_attack_method, get_attack_category
 from graph_tiger.defenses import run_defense_method, get_defense_category
 from graph_tiger.edge_manipulation import _apply_defense_step
 from graph_tiger.utils import networkx_backend_kwargs
+
+
+def _trip_load(graph, trips, weight):
+    """Accumulate demand back through shortest-path predecessors, excluding endpoints."""
+
+    demand = defaultdict(lambda: defaultdict(float))
+    for u, v, amount in trips:
+        if u in graph and v in graph:
+            demand[u][v] += amount
+
+    load = dict.fromkeys(graph, 0.)
+    for source, targets in demand.items():
+        if weight is None:
+            parents, distance = nx.predecessor(graph, source, return_seen=True)
+        else:
+            parents, distance = nx.dijkstra_predecessor_and_distance(graph, source, weight=weight)
+        order = sorted(distance, key=distance.get)
+        count = {source: 1}
+        for v in order[1:]:
+            count[v] = sum(count[u] for u in parents[v])
+
+        through = defaultdict(float)
+        for v in reversed(order[1:]):
+            load[v] += through[v]
+            total = through[v] + targets.get(v, 0)
+            for u in parents[v]:
+                through[u] += total * (count[u] / count[v])
+    return load
 
 
 def _largest_surviving_component(graph, remaining):
@@ -67,10 +97,12 @@ class Cascading(Simulation):
         max_flow. Greedy ties follow graph node insertion order. Maximum flow
         uses Edmonds-Karp with that order; ties can affect subsequent failures.
     :param initial_load: optional complete node-to-load mapping for local sharing;
-        finite nonnegative values, default intact unweighted degrees
+        finite nonnegative values, default intact degrees or strengths
     :param capacities: optional complete node-to-capacity mapping for local sharing;
         finite nonnegative values, default (1+r) times initial load. Explicit
         capacities are used directly, without another redundancy multiplier.
+    :param trips: optional (source, target, demand) triples split across equal shortest
+        paths in exact CPU Motter–Lai or Crucitti runs. Unreachable trips carry no load.
     :param overload_tolerance: local overload margin scaled by max(1, capacity), zero for strict comparison
     :param initial_failures: optional iterable of initially failed nodes for local
         sharing; replaces attack selection and its budget, including when empty
@@ -83,7 +115,7 @@ class Cascading(Simulation):
 
     def __init__(self, graph, model='motter_lai', runs=10, steps=100, l=0.8, r=0.2,
                  beta=0, allocation='degree', initial_load=None, capacities=None,
-                 initial_failures=None, overload_tolerance=0, **kwargs):
+                 initial_failures=None, overload_tolerance=0, trips=None, **kwargs):
         super().__init__(graph, runs, steps, **kwargs)
 
         self.prm.update({
@@ -96,6 +128,7 @@ class Cascading(Simulation):
             'capacities': capacities,
             'initial_failures': initial_failures,
             'overload_tolerance': overload_tolerance,
+            'trips': trips,
             'c': len(self.graph_og),
 
             'robust_measure': 'largest_connected_component',
@@ -125,7 +158,7 @@ class Cascading(Simulation):
             os.makedirs(self.save_dir, exist_ok=True)
 
         if self.prm['model'] == 'local_load_sharing':
-            self.capacity_og = (dict(self.graph_og.degree()) if self.prm['initial_load'] is None
+            self.capacity_og = (dict(self.graph_og.degree(weight=self.edge_fields.get('strength'))) if self.prm['initial_load'] is None
                                 else self.prm['initial_load'].copy())
         else:
             self.capacity_og = self._initial_load()
@@ -175,6 +208,14 @@ class Cascading(Simulation):
             raise ValueError('overload_tolerance must be finite and nonnegative')
         if tolerance and self.prm['model'] != 'local_load_sharing':
             raise ValueError('overload_tolerance requires local_load_sharing')
+        if self.prm['trips'] is not None:
+            samples = self.prm['c']
+            if (self.prm['model'] not in ['motter_lai', 'crucitti'] or self.prm['backend'] == 'gpu'
+                    or (samples is not None and samples < len(self.graph_og))):
+                raise ValueError('trips require exact CPU Motter–Lai or Crucitti routing')
+            self.prm['trips'] = _trips(self.prm['trips'])
+            if any(u not in self.graph_og or v not in self.graph_og for u, v, _ in self.prm['trips']):
+                raise ValueError('trips require endpoints in the initial graph')
         local_options = ['initial_load', 'capacities', 'initial_failures']
         if self.prm['model'] != 'local_load_sharing':
             if self.prm['allocation'] != 'degree' or any(self.prm[k] is not None for k in local_options):
@@ -208,36 +249,50 @@ class Cascading(Simulation):
     def _initial_load(self):
         """Reuse intact CPU betweenness across sweeps, never the evolving load."""
 
-        if self._prepared is None or self.prm['backend'] != 'cpu' or type(self) is not Cascading:
-            return self.get_load(self.graph_og)
+        graph = self.graph_og
+        efficiency = self.edge_fields.get('efficiency') if self.prm['model'] == 'crucitti' else None
+        if efficiency:
+            graph = self.get_efficiency_graph(graph, self.edge_fields)
+        if (self._prepared is None or self.prm['backend'] != 'cpu' or type(self) is not Cascading
+                or self.prm['trips'] is not None):
+            return self.get_load(graph)
 
         samples = self.prm['c']
         sampled = samples is not None and samples < len(self.graph_og)
         if sampled and self.prm['seed'] is None:
-            return self.get_load(self.graph_og)
+            return self.get_load(graph)
 
-        key = (samples, self.prm['seed']) if sampled else None
+        key = (self.prm['model'], self.edge_fields.get('distance'), efficiency,
+               (samples, self.prm['seed']) if sampled else None)
         cached = self._prepared.cascade_load
         if cached is None or cached[0] != key:
-            load = self.get_load(self.graph_og)
+            load = self.get_load(graph)
             self._prepared.cascade_load = (key, load.copy())
             return load
         if sampled:
             self.get_random_seed()  # Match the sampled centrality draw on a cache miss.
         return cached[1].copy()
 
-    def get_load(self, graph, weight=None):
+    def get_load(self, graph, edge_fields=None):
         """
         Compute unnormalized shortest-path node load.
 
         :param graph: functioning NetworkX graph
-        :param weight: optional edge-distance attribute used for weighted routing
+        :param edge_fields: optional distance mapping for a routing graph
         :return: dictionary mapping node labels to load
         """
 
         if len(graph) == 0:
             return {}
 
+        fields = self.edge_fields
+        if edge_fields is not None:
+            graph, fields = validated_graph(graph, edge_fields)
+        weight = fields.get('distance')
+        if edge_fields is None and self.prm['model'] == 'crucitti':
+            weight = 'distance' if 'efficiency' in fields else None
+        if self.prm['trips'] is not None:
+            return _trip_load(graph, self.prm['trips'], weight)
         dispatch = {}
         if weight is None:
             dispatch = networkx_backend_kwargs(
@@ -265,7 +320,7 @@ class Cascading(Simulation):
         self.lost_load = value
 
     @staticmethod
-    def get_efficiency_graph(graph):
+    def get_efficiency_graph(graph, edge_fields=None):
         """
         Convert edge efficiencies into positive routing distances.
 
@@ -276,10 +331,11 @@ class Cascading(Simulation):
         :return: graph copy with reciprocal edge distances
         """
 
+        key = (edge_fields or {}).get('efficiency', 'efficiency')
         graph_ = graph.copy()
 
         for u, v, data in list(graph_.edges(data=True)):
-            efficiency = data.get('efficiency', 1)
+            efficiency = data.get(key, 1)
 
             if efficiency <= 0:
                 graph_.remove_edge(u, v)
@@ -287,6 +343,24 @@ class Cascading(Simulation):
                 graph_[u][v]['distance'] = 1 / efficiency
 
         return graph_
+
+    @staticmethod
+    def _efficiency_field(fields):
+        # Keep all mapped inputs intact for replay and recovery.
+        key = 'efficiency'
+        while key in fields.values():
+            key = '_tiger_' + key
+        return key
+
+    def _efficiency_key(self):
+        return self._efficiency_field(self.edge_fields)
+
+    def _routing_graph(self, graph):
+        return self.get_efficiency_graph(graph, {'efficiency': self._efficiency_key()})
+
+    def _initial_efficiency(self, data):
+        key = self.edge_fields.get('efficiency')
+        return data[key] if key else 1.
 
     def get_efficiency(self, graph):
         """
@@ -303,7 +377,7 @@ class Cascading(Simulation):
         if len(graph) <= 1:
             return 0
 
-        graph_ = self.get_efficiency_graph(graph)
+        graph_ = self._routing_graph(graph)
         efficiency = 0
 
         dispatch = networkx_backend_kwargs(
@@ -352,6 +426,7 @@ class Cascading(Simulation):
             attacked = run_attack_method(self.graph, self.prm['attack'], self.prm['k_a'],
                                          approx=self.prm['attack_approx'], seed=self.get_random_seed(),
                                          backend=self.prm['backend'],
+                                         edge_fields=self.edge_fields,
                                          min_gpu_nodes=self.prm['min_gpu_nodes'])
 
             if get_attack_category(self.prm['attack']) == 'node':
@@ -371,6 +446,7 @@ class Cascading(Simulation):
                 self.protected = set(run_defense_method(self.graph, self.prm['defense'],
                                                         self.prm['k_d'], seed=self.get_random_seed(),
                                                         backend=self.prm['backend'],
+                                                        edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                                                         min_gpu_nodes=self.prm['min_gpu_nodes']))
                 for n in self.protected:
                     self.capacity[n] = 2 * self.capacity[n]
@@ -383,6 +459,7 @@ class Cascading(Simulation):
                 edge_info = run_defense_method(
                     surviving, self.prm['defense'], self.prm['k_d'],
                     seed=self.get_random_seed(), backend=self.prm['backend'],
+                    edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                     min_gpu_nodes=self.prm['min_gpu_nodes'], excluded=self.failed_edges
                 )
                 for step in range(len(edge_info['added'])):
@@ -393,11 +470,11 @@ class Cascading(Simulation):
 
         if self.prm['model'] == 'crucitti':
             for u, v in self.graph.edges:
-                self.graph[u][v]['efficiency'] = 1.0
+                self.graph[u][v][self._efficiency_key()] = self._initial_efficiency(self.graph[u][v])
 
             nodes_functioning = set(self.graph.nodes).difference(self.failed)
-            graph_ = self.get_efficiency_graph(self.graph.subgraph(nodes_functioning).copy())
-            load = self.get_load(graph_, weight='distance')
+            graph_ = self._routing_graph(self.graph.subgraph(nodes_functioning))
+            load = self.get_load(graph_, edge_fields={'distance': 'distance'})
             self.load = {n: load.get(n, 0) for n in self.graph_og.nodes}
             self.overloaded = {n for n in nodes_functioning if self.load[n] > self.capacity[n]}
 
@@ -417,18 +494,17 @@ class Cascading(Simulation):
             self.sim_info[step] = {'measure': _largest_surviving_component(self.graph, nodes_functioning)}
             return
 
-        measure = 0
-        if len(nodes_functioning) > 0:
-            graph_ = self.graph.subgraph(nodes_functioning)
+        graph_ = self.graph.subgraph(nodes_functioning)
 
-            if self.prm['model'] == 'crucitti':
-                measure = self.get_efficiency(graph_)
-            else:
-                measure = run_measure(
-                    graph_, self.prm['robust_measure'],
-                    backend=self.prm['backend'],
-                    min_gpu_nodes=self.prm['min_gpu_nodes']
-                )
+        if self.prm['model'] == 'crucitti':
+            measure = self.get_efficiency(graph_)
+        else:
+            measure = run_measure(
+                graph_, self.prm['robust_measure'],
+                backend=self.prm['backend'],
+                edge_fields=self.edge_fields,
+                min_gpu_nodes=self.prm['min_gpu_nodes']
+            )
 
         if not self._record_history:
             self.sim_info[step] = {'measure': measure}
@@ -438,8 +514,9 @@ class Cascading(Simulation):
             'status': [self.load.get(n, 0) for n in self.graph_og.nodes],
             'failed': len(self.failed),
             'failed_edges': self.failed_edges,
+            'failed_nodes': self.failed.copy(),
             'overloaded': self.overloaded,
-            'edge_efficiency': {(u, v): data.get('efficiency', 1)
+            'edge_efficiency': {(u, v): data.get(self._efficiency_key(), 1)
                                 for u, v, data in self.graph.edges(data=True)},
             'shed_load': self.shed_load,
             'lost_load': self.lost_load,
@@ -485,15 +562,16 @@ class Cascading(Simulation):
 
         changed = False
         for u, v in self.graph.subgraph(nodes_functioning).edges:
-            efficiency = min(factor[u], factor[v])
+            efficiency = self._initial_efficiency(self.graph[u][v]) * min(factor[u], factor[v])
 
-            if not np.isclose(self.graph[u][v].get('efficiency', 1), efficiency):
+            previous = self.graph[u][v].get(self._efficiency_key(), 1)
+            if not np.isclose(previous, efficiency, atol=0, rtol=1e-12):
                 changed = True
 
-            self.graph[u][v]['efficiency'] = efficiency
+            self.graph[u][v][self._efficiency_key()] = efficiency
 
-        graph_ = self.get_efficiency_graph(self.graph.subgraph(nodes_functioning).copy())
-        load = self.get_load(graph_, weight='distance')
+        graph_ = self._routing_graph(self.graph.subgraph(nodes_functioning))
+        load = self.get_load(graph_, edge_fields={'distance': 'distance'})
         self.load = {n: load.get(n, 0) for n in self.graph_og.nodes}
         self.overloaded = {n for n in nodes_functioning if self.load[n] > self.capacity[n]}
 
@@ -534,10 +612,13 @@ class Cascading(Simulation):
                 self.lost_load += demand
             else:
                 if policy == 'degree':
-                    degrees = {j: self.graph_og.degree(j) for j in nbrs}
-                    scale = max(degrees.values())
+                    strength = self.edge_fields.get('strength')
+                    degrees = {j: self.graph_og.degree(j, weight=strength) for j in nbrs}
+                    scale = max(degrees.values()) or 1.
                     weights = {j: (degrees[j] / scale) ** self.prm['beta']
                                if scale else 1.0 for j in nbrs}
+                    if not any(weights.values()):
+                        weights = dict.fromkeys(nbrs, 1.)
                     total = sum(weights.values())
                     assigned = {j: demand * (weights[j] / total) for j in nbrs}
                 elif policy == 'proportional':
@@ -550,7 +631,7 @@ class Cascading(Simulation):
                     remaining = demand
                     if policy == 'greedy':
                         for j in sorted(nbrs, key=lambda j: -spare[j]):
-                            assigned[j] = min(remaining, spare[j])
+                            assigned[j] = min(remaining, spare[j], self._link_capacity(n, j))
                             remaining -= assigned[j]
                     else:
                         assigned = {j: flow.get(n, {}).get(j, 0.0) for j in nbrs}
@@ -558,6 +639,9 @@ class Cascading(Simulation):
                     for j in nbrs:
                         assigned[j] += remaining / len(nbrs)
                 for nb in nbrs:
+                    allowed = min(assigned[nb], self._link_capacity(n, nb))
+                    self.lost_load += assigned[nb] - allowed
+                    assigned[nb] = allowed
                     self.last_transfers[n, nb] = assigned[nb]
                     transfers[nb] += assigned[nb]
 
@@ -576,6 +660,10 @@ class Cascading(Simulation):
 
         return failed_new
 
+    def _link_capacity(self, u, v):
+        key = self.edge_fields.get('capacity')
+        return self.graph[u][v][key] if key else np.inf
+
     def _local_capacity_flow(self, sources, eligible, spare):
         """Joint headroom-fitting pass with deterministic insertion-order ties."""
         network = nx.DiGraph()
@@ -584,7 +672,8 @@ class Cascading(Simulation):
         for n in sources:
             network.add_edge(source, ('failed', n), capacity=self.load[n])
             for j in eligible[n]:
-                network.add_edge(('failed', n), ('recipient', j), capacity=self.load[n])
+                network.add_edge(('failed', n), ('recipient', j),
+                                 capacity=min(self.load[n], self._link_capacity(n, j)))
         for j in self.graph_og:
             if ('recipient', j) in network:
                 network.add_edge(('recipient', j), sink, capacity=spare[j])

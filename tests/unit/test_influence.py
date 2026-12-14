@@ -48,7 +48,7 @@ def test_independent_cascade_reads_edge_probabilities():
     graph = nx.path_graph(3)
     nx.set_edge_attributes(graph, {(0, 1): 1, (1, 2): 0}, 'probability')
     simulation = Influence(graph, model='independent_cascade', seeds={0},
-                           probability='probability', runs=1, steps=2)
+                           edge_fields={'probability': 'probability'}, runs=1, steps=2)
 
     assert simulation.run_single_sim() == [1, 2, 2]
 
@@ -57,7 +57,7 @@ def test_linear_threshold_combines_neighbor_influence():
     graph = nx.Graph([('u1', 'v', {'weight': 0.3}),
                       ('u2', 'v', {'weight': 0.4})])
     thresholds = {'u1': 1, 'u2': 1, 'v': 0.6}
-    simulation = Influence(graph, model='linear_threshold', seeds={'u1', 'u2'},
+    simulation = Influence(graph, model='linear_threshold', edge_fields={'strength': 'weight'}, seeds={'u1', 'u2'},
                            threshold=thresholds, runs=1, steps=1)
 
     assert simulation.run_single_sim() == [2, 3]
@@ -67,7 +67,7 @@ def test_linear_threshold_combines_neighbor_influence():
 def test_linear_threshold_does_not_activate_from_one_weak_neighbor():
     graph = nx.Graph([('u', 'v', {'weight': 0.4})])
     thresholds = {'u': 1, 'v': 0.6}
-    simulation = Influence(graph, model='linear_threshold', seeds={'u'},
+    simulation = Influence(graph, model='linear_threshold', edge_fields={'strength': 'weight'}, seeds={'u'},
                            threshold=thresholds, runs=1, steps=2)
 
     assert simulation.run_single_sim() == [1, 1, 1]

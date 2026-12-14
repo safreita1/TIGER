@@ -53,7 +53,7 @@ Environment and optional dependencies
 
 .. raw:: html
 
-   <p>The package supports Python 3.8 and later. CuPy 14 requires Python 3.10 or later. For nx-cugraph 26.12, use Python 3.12–3.14 on Linux or WSL2. These documented results were run on Python 3.14 with dependency versions recorded by each benchmark. Use an isolated environment and start with a small graph. Basic plotting does not need ForceAtlas2 or edge bundling.</p><p>The visualization extra can require a compiler for optional dependencies. If it fails, use NetworkX spring or spectral layouts. Native MP4 export is unavailable on Windows. Static figures remain available.</p>
+   <p>The package supports Python 3.8 and later. CuPy 14 requires Python 3.10 or later. For nx-cugraph 26.12, use Python 3.12–3.14 on Linux or WSL2. These documented results were run on Python 3.14 with dependency versions recorded by each benchmark. Use an isolated environment and start with a small graph. Basic plotting does not need ForceAtlas2 or edge bundling.</p><p>The visualization extra can require a compiler for optional dependencies. If it fails, use NetworkX spring or spectral layouts. On Windows the visualization extra includes an FFmpeg executable for MP4 export.</p>
 
 For the optional layouts and edge bundling, use the visualization extra.
 From a checkout, use ``python -m pip install -e ".[visualization]"``.
@@ -131,6 +131,6 @@ and run the following commands.
    python -m pytest tests --ignore=tests/integration/test_visualizations.py
 
 For plotting tests use ``python -m pip install -e ".[test,visualization]"``.
-Install FFmpeg for MP4 export outside Windows. Run ``python -m pytest``
+On Linux and macOS, install FFmpeg for MP4 export. Run ``python -m pytest``
 for all installed capabilities. See :ref:`experiment checks <experiment-tests>`
 for smaller suites.

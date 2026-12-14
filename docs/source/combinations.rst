@@ -111,10 +111,19 @@ a positive ``weight`` in either form. Do not mix fixed outage keys and
    * - ``start``
      - Initialize at most one process on the graph at this point. For a
        cascade, start before the trigger to keep pre-failure capacities.
-       Add relays and restore sites before starting any process.
+       Add relays before starting a built-in process. Restore its original
+       sites with ``repaired_nodes``. See :ref:`support-loss` for dependencies.
    * - ``advance``
      - Supply a nonnegative integer number of rounds after initialization.
        A stable or extinct state does not cancel later scheduled events.
+   * - ``set_nodes``, ``set_edges``
+     - Update operating, unprotected sites or links. Supply ``(v, attributes)``
+       pairs or ``(u, v, attributes)`` triples with attribute dictionaries.
+       Mapped fields must stay valid.
+   * - ``degrade_nodes``
+     - Supply ``(site, retained_fraction)`` pairs to reduce unprotected
+       operating site capacities in a running cascade. Overloads are checked
+       on the next advance.
    * - ``degrade``
      - Supply ``(u, v, retained_fraction)`` triples. Multiply existing
        capacities by fractions between zero and one. Protected edges
@@ -174,6 +183,10 @@ The start event creates the state that later rounds will update. An epidemic tra
      - Set ``initial_load``, ``capacities`` or a margin, and the allocation
        rule. Trigger with an outage event. Each failed site transfers once.
      - ``served_load``, ``pending_load``, ``lost_load``
+   * - ``coupled``
+     - Supply ``dependencies`` or a ``solver``. Both options can also
+       accompany a built-in process on CPU.
+     - Structural measures and named ``solver_`` outputs
 
 A ``monitors`` action records the first observed infection or activation.
 Request ``detected_at``, or ``detection_delay`` with a nonnegative ``miss``
@@ -192,6 +205,22 @@ models require a node attack when using an attack selector. Explicit
 ``legacy_redistribution`` is a direct cascade option only. Direct ``Diffusion``
 returns infected counts for SIS and recovered counts for SIR. Use the
 timeline metrics above to compare both models on the same outcome.
+
+**Missing measurements.** A disrupted network can have no route between
+two stations. Its diameter is then undefined. If a later repair opens a
+3.5-minute route between the only two surviving stations, the two readings
+are ``[None, 3.5]``. Direct attack, defense and cascade runs preserve this
+gap. The mean at a step is ``None`` if any run lacks a value at that step.
+Use ``average_inverse_distance`` when unreachable pairs should contribute zero.
+
+A final overload can remove the last site. With the default
+``disconnected='by_measure'``, request ``lost_load``, ``reachable_pairs``
+and ``toughness`` together in a local load-sharing timeline. After all
+pending load has been distributed, the lost load equals the initial total,
+zero pairs remain and toughness is undefined. Check each entry in
+``result['cases'][0]['status']`` before comparing scenarios. A disconnected
+case with positive weight makes the mean effective resistance infinite
+even when disconnection is very rare.
 
 .. _search-numerics:
 
@@ -252,7 +281,7 @@ candidate dictionaries. See :ref:`costed-actions` for the action fields.
      - Requires ``disconnected='by_measure'``. Check ``updates`` and
        ``fallbacks`` in the metadata. A direct check verifies the winner.
 
-The last three options belong inside ``numerics`` and require unit graphs,
+The last three options belong inside ``numerics`` and require
 no scenarios and no per-measure options. For a first-order screen use
 ``numerics={'screen': {'method': 'first_order', 'keep': 5}}``.
 To combine probes with a low-rank update use
@@ -279,42 +308,135 @@ costs two by default. Use ``budget_unit='swaps'`` to count it once.
 Weights, outages and replay
 ---------------------------
 
-A larger edge value can mean a longer trip or a stronger connection. Specify the meaning before searching, then keep it fixed for the comparison. The table applies to explicit edge weights in the plan API.
-
-.. list-table:: Interpreting a positive edge field with ``weight_kind``
-   :class: support-table
-   :header-rows: 1
-   :widths: 24 76
-
-   * - Interpretation
-     - Supported examples
-   * - ``distance``
-     - ``diameter``, ``radius``, ``average_distance``, ``retained_efficiency``,
-       ``detour_fraction`` and trip delivery
-   * - ``strength``
-     - ``spectral_radius``, ``spectral_gap``, ``natural_connectivity``
-   * - ``conductance``
-     - ``algebraic_connectivity``, ``pair_resistance``, ``effective_resistance``,
-       ``number_spanning_trees``, ``log_spanning_trees``
-
-Pass ``weight='minutes'`` or the actual field name. All edges need positive
-finite values. Include one ``attributes`` dictionary per addition in a
-portfolio or explicit rewire. Use direct search and the CPU. Named policy
-events and process starts require a separate unit graph. Counts such as
-``reachable_pairs`` still measure topology. A capacity field controls
-flow or delivery and does not by itself specify route length.
+A short rail link can carry heavy traffic yet have few seats left. Store
+all three values on the link. Use ``edge_fields`` to say which quantity a
+calculation should read. The keys are TIGER roles and the values are the
+attribute names in your graph. One role works the same way as several. For runnable scripts see
+:ref:`travel time and seats <plan-10>`, :ref:`per-contact transmission <plan-06>`
+and :ref:`repairing a timed link <plan-11>`.
 
 .. code-block:: python
 
    import networkx as nx
    from graph_tiger.evaluation import evaluate
+   from graph_tiger.measures import run_measure
+   from graph_tiger.optimization import optimize
 
-   graph = nx.path_graph(4)
-   nx.set_edge_attributes(graph, 2, 'minutes')
-   moves = [{'added': [(0, 3)], 'attributes': [{'minutes': 1}]}]
-   options = dict(metrics='diameter', weight='minutes', weight_kind='distance')
-   assert evaluate(graph, **options)['scores']['diameter'] == 6
-   assert evaluate(graph, {'actions': moves}, **options)['scores']['diameter'] == 3
+   graph = nx.Graph()
+   graph.add_edge("A", "B", minutes=2, traffic=8, seats=3)
+   graph.add_edge("B", "C", minutes=3, traffic=4, seats=5)
+   fields = {"distance": "minutes", "strength": "traffic", "capacity": "seats"}
+   assert run_measure(graph, "diameter", edge_fields={"distance": "minutes"}) == 5
+
+   options = {"delivered": {"trips": [("A", "C", 6)]}}
+   metrics = ["diameter", "delivered", "spectral_radius"]
+   result = evaluate(graph, edge_fields=fields, metrics=metrics, measure_options=options)
+   assert result["scores"]["delivered"] == 3
+
+   plan = optimize(graph, "add_edge", 1, "delivered", "maximize",
+                   edge_fields=fields, measure_options=options,
+                   edge_attributes={"minutes": 1, "traffic": 6, "seats": 5})
+   replay = evaluate(graph, plan, metrics=metrics, measure_options=options)
+   assert replay["scores"]["delivered"] == plan["after"] == 5
+
+Before the addition, the trip takes five minutes and the first link
+limits delivery to three passengers. A faster direct link carries five.
+The spectral radius uses traffic on both graphs. It never treats minutes
+as interaction strengths.
+
+.. list-table:: Which quantity does a method use?
+   :header-rows: 1
+   :class: support-table
+
+   * - Role
+     - Allowed values
+     - Where it enters the calculation
+   * - ``distance``
+     - Positive
+     - Shortest routes, distance statistics, harmonic centrality, betweenness
+       including sampled alternatives, Motter–Lai load and pair service.
+   * - ``strength``
+     - Nonnegative
+     - Adjacency spectra, degree sums, PageRank, eigenvectors, Katz, weighted
+       clustering, boundary size, expansion, modularity, cut conductance,
+       NetShield, NetMelt, NetGel and preferential policies.
+   * - ``conductance``
+     - Positive
+     - Laplacian spectra, electrical resistance, algebraic connectivity,
+       weighted spanning trees, their bounds, estimates and signed updates.
+   * - ``capacity``
+     - Nonnegative
+     - Delivery bottlenecks, upgrades, degradation and per-round limits on
+       local load transfers. Node capacities remain a separate input.
+   * - ``probability``
+     - From zero to one
+     - Per-contact SIS/SIR transmission, independent or competing cascades,
+       and independent edge outages.
+   * - ``efficiency``
+     - Positive
+     - Initial Crucitti efficiencies. Travel distance is the reciprocal of
+       current efficiency. An overloaded endpoint reduces the initial value.
+   * - ``cost``
+     - Positive integer
+     - With ``budget_unit='cost'``, pay for the new edges in an addition
+       or rewire and the existing edges in a removal or protection.
+       A portfolio uses its own explicit action costs.
+
+Use the same mapping with ``run_attack_method``, ``run_defense_method``,
+simulation constructors, ``evaluate`` and ``optimize``. Omit a role for its
+usual model default. A literal attribute called ``weight`` is inert unless
+mapped. Delivery and capacity events retain the conventional ``capacity``
+attribute when no capacity role is supplied. A missing conventional
+capacity leaves delivery unlimited on that link. Every explicitly named
+field must be present on every edge, including new ones. Its value must
+be finite and within the range of a Python float.
+
+**Units and precision.** Use one unit per role across the original graph
+and proposed links. TIGER widens fixed-width NumPy edge scalars before
+summing paths or degrees. The input graph keeps its original attributes.
+Use ``raw=True`` with ``run_measure`` when comparing small differences.
+For example, doubling all conductances doubles algebraic connectivity
+and halves effective resistance. Multiplying all strengths can change
+natural connectivity nonlinearly. A truncated spectrum still omits modes
+even when the retained eigenvalues are accurate.
+
+**Topology.** Connected components, reachability, bridges, articulation
+points, cardinality cuts, core numbers, transitivity, disjoint paths,
+line-graph rankings and uniform random policies keep their graph definitions.
+A zero-strength edge is still present. Remove it to disconnect its endpoints.
+Weighted clustering is zero when all strengths vanish. For eigenvector
+centrality, zero-strength edges transmit no influence. When power iteration
+is slow, the default undirected calculation uses the leading eigenvectors
+of the positive-strength components, retaining ties at the largest eigenvalue.
+NetMelt and NetGel require the positive-strength links to connect every
+vertex, with strong connectivity for a directed graph. Weighted tree totals sum products of conductances.
+Cut conductance instead divides a strength boundary by the smaller volume.
+
+**Processes.** Strength supplies linear-threshold contributions and relative
+voter sampling weights. Local redistribution uses intact strengths in place
+of degrees when supplied. The link limit caps each assigned transfer.
+An undeliverable share becomes lost load. Use a scalar ``b`` or a mapped
+probability for epidemics, and a scalar ``probability`` or a mapped probability
+for influence. Message-specific competitive rates can be supplied as a
+dictionary. Recovery ``d``, node thresholds and scenario ``weight`` retain
+their own meanings. For individual edge outages, ``sample_failures`` reads
+probabilities for independent draws or strengths for fixed-count sampling.
+
+**Search and replay.** Supply ``edge_attributes`` as a constant dictionary
+or a deterministic function ``(u, v) -> dict``. Explicit actions can instead
+include one dictionary per added link in ``attributes``. TIGER saves selected
+values in the plan. The evaluation result includes the resolved
+``edge_fields`` mapping. Omit ``edge_fields`` during replay to inherit its mapping.
+Changing that mapping, an active input value, or the node order invalidates
+the plan. Reuse the same scenarios, callbacks and attribute function for
+additional timeline defenses. Repairs restore the failed link's data,
+including upgrades made before the outage. A NetGel defense requests
+attributes only for eligible additions. A link awaiting repair is excluded.
+
+Heterogeneous NetGel scores and weighted EdgeRewire swaps may require
+enumerating the candidate pool. Restrict large searches or use a smaller
+graph first. A screen can miss the best candidate even when the selected
+score is checked directly. For device support see :doc:`parallelism`.
 
 * ``connectivity`` constrains each completed edit. ``preserve`` keeps
   previously connected survivors together and ``require`` demands one
@@ -336,3 +458,148 @@ flow or delivery and does not by itself specify route length.
 
 See :ref:`the first of thirteen downloadable studies <plan-01>` and :doc:`api-plans`
 for signatures, action dictionaries and metric options.
+
+
+Where a shared shock lands
+--------------------------
+
+A short flooded section can close an entire road even if the midpoint
+stays dry. Use ``edge_location='route'`` to measure the shortest distance
+to the segment. To follow bends, pass ``routes`` keyed by endpoint pairs,
+with complete coordinate sequences including both endpoints. Omitted
+routes then use straight segments. Use a common Cartesian coordinate
+system and the same length units throughout.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.failures import sample_failures, nearby_groups
+
+   graph = nx.path_graph(3)
+   positions = {0: (0, 0), 1: (10, 0), 2: (10, 5)}
+   flood = sample_failures(graph, 'both', positions=positions, centers=[(1, 0)],
+                           radius=.5, edge_location='route')
+   assert flood == [{'remove_nodes': [], 'remove_edges': [(0, 1)]}]
+
+   common = [('node', 0), ('edge', (1, 2))]
+   groups = [[('node', v)] for v in graph] + [common]
+   cases = sample_failures(graph, 'both', groups=groups, probability=[.1, .1, .1, .3],
+                           trials=100, seed=19)
+   print(nearby_groups(graph, size=2), cases[:2])
+
+Each singleton represents a local fault. A hit to the last group removes
+a site and a link together. Overlapping groups count each failed asset once.
+For local groups, ``nearby_groups`` chooses the nearest unassigned sites
+by hop count, staying within each connected component.
+
+For an irregular footprint use ``polygon`` with ordered vertices of a
+simple planar polygon in place of ``centers`` and ``radius``. Touching the
+boundary counts. For a gradual hazard, replace ``radius`` with a function
+of distance. The example assumes exposure decreases away from one center.
+Fragility converts the exposure to a failure probability in [0, 1].
+
+.. code-block:: python
+
+   import math
+   import networkx as nx
+   from graph_tiger.failures import sample_failures
+
+   graph = nx.path_graph(3)
+   cases = sample_failures(graph, 'both', trials=50, seed=19,
+                           positions={v: (v, 0) for v in graph}, centers=[(0, 0), (2, 0)],
+                           edge_location='route', hazard=lambda d: math.exp(-d),
+                           fragility=lambda asset, x: x if asset[0] == 'node' else .5*x)
+   print(cases[:2])
+
+.. _support-loss:
+
+When one service depends on another
+-----------------------------------
+
+A pumping station can keep operating on backup power for one round.
+A neighborhood needs the pump to remain online. Label sites by layer
+when identifiers overlap. Keep support rules separate from travel links
+so a power connection never becomes a shortcut for water.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.evaluation import evaluate
+
+   power, pump, district = ('power', 1), ('water', 1), ('water', 2)
+   graph = nx.Graph([(pump, district)])
+   graph.add_node(power)
+   rules = [dict(target=pump, providers=[power], delay=1),
+            dict(target=district, providers=[pump])]
+   events = [dict(start='coupled', dependencies=rules),
+             dict(remove_nodes=[power]), dict(advance=3)]
+   report = evaluate(graph, metrics='reachable_pairs', scenarios=dict(timeline=events), trace=True)
+   assert [e['failed'] for e in report['cases'][0]['trace']] == [[], [power], [], [pump], [district]]
+
+All rules read the operating sites at the beginning of a round. Failures
+take effect together at its end. A rule needs one live provider by default.
+Set ``minimum`` to the required count, or pass a provider-to-supply dictionary
+and a minimum total. Every rule on the same target must hold. A full round
+with enough supply resets the delay. Restoration requires a repair action.
+Protection blocks explicit outages. It does not supply missing inputs.
+
+For a domain calculation, pass ``solver=solve`` on the start event. TIGER
+calls ``solve(graph_copy, round_number)`` before each advance, starting at
+round one. Return a dictionary with optional ``failed_nodes``, ``failed_edges``
+and finite scalar ``outcomes``. The latest result is available with a
+``solver_`` prefix. A solver sees the pre-round graph, while the trace
+stores the post-round graph. Advance once more to recalculate after a repair.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.evaluation import evaluate
+
+   def solve(graph, step):
+       value = nx.maximum_flow_value(graph, 0, 2, capacity='lanes')
+       return {'outcomes': {'flow': value}}
+
+   graph = nx.cycle_graph(4)
+   nx.set_edge_attributes(graph, 3, 'lanes')
+   events = [dict(start='coupled', solver=solve), dict(advance=1),
+             dict(remove_edges=[(0, 1)]), dict(advance=1)]
+   report = evaluate(graph, metrics='solver_flow', scenarios=dict(timeline=events))
+   assert report['scores']['solver_flow'] == 3
+
+This checks a flow bound. For pressure or electrical redispatch, connect
+a domain solver with the appropriate physical equations and units.
+Keep callbacks deterministic for replay. Use a fixed horizon for coupled
+runs because support delays can change the next outcome on an unchanged graph.
+
+Partial service and repair
+--------------------------
+
+A bridge can remain usable by cars while trucks take a detour.
+To evaluate a single class, pass ``blocked_nodes`` and ``blocked_edges``
+in the delivery options. Each call allocates capacity among its own trips.
+Separate calls do not coordinate competition between classes.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.evaluation import evaluate
+
+   graph = nx.cycle_graph(4)
+   nx.set_edge_attributes(graph, 1, 'minutes')
+   nx.set_node_attributes(graph, 10, 'berths')
+   events = [dict(set_edges=[(0, 1, {'minutes': 8})]),
+             dict(set_nodes=[(3, {'berths': 4})])]
+   trucks = dict(trips=[(0, 2, 6)], blocked_edges=[(1, 2)], node_capacity='berths')
+   report = evaluate(graph, metrics=['reachable_demand', 'delivered'],
+                     measure_options={'delivered': trucks}, edge_fields={'distance': 'minutes'},
+                     scenarios=dict(timeline=events))
+   assert report['scores'] == {'reachable_demand': 6, 'delivered': 4}
+
+Site capacity applies to endpoints and intermediate stops. The bottleneck
+limits each trip's proportional share. To reduce a cascade's internal
+capacity use ``degrade_nodes``. Editing a site attribute alone leaves that
+internal capacity unchanged. Repairing a site restores surviving links.
+Independently failed links need their own repair. Transferred work stays
+with its recipients. Recovered SIR sites retain immunity on return.
+Other restored epidemic sites return susceptible. An influence site
+keeps its state and misses propagation rounds while offline.

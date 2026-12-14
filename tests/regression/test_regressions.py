@@ -513,7 +513,7 @@ def test_crucitti_uses_weighted_efficient_paths():
     cf.graph[0][2]['efficiency'] = 0.25
 
     graph = cf.get_efficiency_graph(cf.graph)
-    load = cf.get_load(graph, weight='distance')
+    load = cf.get_load(graph, edge_fields={'distance': 'distance'})
     efficiency = cf.get_efficiency(cf.graph)
 
     assert load[1] == 1

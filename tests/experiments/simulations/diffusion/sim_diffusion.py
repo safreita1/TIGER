@@ -14,19 +14,19 @@ def plot_results(graph, params, results):
                                                                           params['method'], params['k'])
 
     for strength, result in results.items():
-        result_norm = [r / len(graph) for r in result]
+        result_norm = [r / len(graph) if r is not None and graph else None for r in result]
         plt.plot(result_norm, label="Effective strength: {}".format(strength))
 
     plt.xlabel('Steps')
     plt.ylabel('Infected fraction' if params['model'] == 'SIS' else 'Recovered fraction')
     plt.legend()
-    plt.yscale('log')
-    plt.ylim(0.001, 1)
-    plt.title(title)
+    plt.ylim(0, 1)
+    plt.title(params['model'] + ' epidemic')
 
     save_dir = os.getcwd() + '/plots/' + title + '/'
     os.makedirs(save_dir, exist_ok=True)
 
+    fig.tight_layout()
     plt.savefig(save_dir + title + '.pdf')
     plt.show()
     plt.close(fig)

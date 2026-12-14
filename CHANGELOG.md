@@ -7,8 +7,73 @@ actions within a budget. The existing attack, defense and simulation entry
 points remain available. Review the sampling, ordering and numerical changes
 below before comparing results with 0.8.0.
 
+### Generators, disruptions and figures
+
+- Add fixed-edge, degree-preserving swap, regular, expected-degree, geometric
+  and two block models.
+  Check generator parameters and preserve isolated ring vertices on older
+  NetworkX versions. Parallel bridge fixtures support explicit simple projection.
+- Model mixed outages, route and polygon exposure, fragility, support delays,
+  selected-trip cascade load, site capacity and operating restrictions.
+  Timelines support attribute changes, site repairs and external solver callbacks.
+- Draw the operating links at each step, label fractions, separate load and
+  capacity, and show extinction. Plot replayed timelines with `trace='graph'`.
+  The Windows visualization extra includes an FFmpeg executable.
+- Keep the view fixed across frames, separate crowded automatic layouts
+  and group long influence legends by tracked state. Show exact agreement
+  in benchmark charts and preserve the scale of nonfractional measures.
+- Check sparse GPU eigenvector orthogonality before using partial spectra.
+
+### Edge attributes
+
+Use `edge_fields` for one or more distance, strength, conductance, capacity,
+probability, efficiency and cost attributes. Migrate `weight='minutes'` to
+`edge_fields={'distance': 'minutes'}`. Spectra and centralities now require
+an explicit mapping to read a literal NetworkX `weight` field. Include
+`edge_attributes` for generated additions. Recompute older weighted plans
+so their selected values and graph identity can be checked during replay.
+
 ### Reproducibility and boundary cases
 
+- A link repaired after a Crucitti process starts uses its mapped efficiency
+  even when the outage preceded initialization. Spectral layouts honor the
+  strength mapping and ignore unrelated weight attributes.
+- Resistance updates, spectral shortlists and weighted centralities handle
+  large changes of units. Spatial outages avoid fixed-width overflow when
+  computing link midpoints. Weighted examples cover travel time, capacity
+  and per-contact transmission probabilities.
+
+- When no site survives, `evaluate` reports undefined cut indices and
+  keeps the other observations. A positive chance of infinite resistance
+  still gives an infinite mean when scenario weights differ greatly.
+- Weighted degree products, cut conductance, modularity and trial standard
+  errors handle extreme units more reliably. Default eigenvector scores
+  and policies share the same fallback on disconnected graphs.
+- Mapped edge values outside the float range raise a field-specific
+  `ValueError` before a simulation starts.
+
+- Attack, defense and cascade trajectories retain `None` for undefined
+  measurements. A missing observation also leaves a gap in the step mean.
+- NetGel skips failed links before requesting addition attributes. Capacity
+  changes, demand totals and action costs avoid fixed-width overflow.
+- Fixed-width edge attributes are widened before accumulation. Weighted
+  spectra, search gains and Crucitti convergence now account for the scale
+  of the inputs. Small GPU problems use a dense solver for repeated modes.
+- EdgeRewire retains verified improvements that produce a repeated Fiedler
+  eigenvalue and stops before attempting another ranking.
+- PageRank policies use a tighter convergence tolerance before breaking ties.
+  Sampled edge betweenness now scales source contributions consistently across
+  supported NetworkX versions. Close rankings and older sampled scores can change.
+- Failure sampling and scenario averages handle extreme finite weight scales.
+- Truncated resistance uses a tighter solve with extra modes at small ranks
+  to resolve repeated eigenvalues. The score still uses the requested rank.
+- `graph_tiger.indices.resistance_bounds` bounds the omitted Laplacian tail
+  and can increase the rank to meet a requested relative interval width.
+- NetGel keeps an extra endpoint candidate to account for forbidden
+  self-loops. Eigenvector policies use a tighter tolerance and share a
+  fallback for slow convergence on undirected graphs.
+- Vertex-connected region sizes now use minimum vertex cuts so a separator
+  shared by two regions no longer causes a valid region to disappear.
 - Sampled centrality scores use the trial seed. Zero-budget events preserve the
   next selection, and cascade traces include failed relays.
 - Competitive cascades use independent random draws for transmissions and

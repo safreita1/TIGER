@@ -39,8 +39,9 @@ def add_summary(pdf, data):
     positions = np.arange(len(labels))
     axis.barh(positions, speedups, color='#2979a8')
     axis.axvline(1, color='#555555', linewidth=1)
-    axis.set_yticks(positions, labels)
-    axis.set_xlabel('Median CPU time / median GPU time')
+    axis.set_yticks(positions)
+    axis.set_yticklabels(labels)
+    axis.set_xlabel('Median of CPU / GPU time ratios')
     axis.set_title('GPU speedup across valid benchmark cases')
     axis.invert_yaxis()
     figure.tight_layout()
@@ -56,9 +57,9 @@ def add_measure_page(pdf, measure, data):
         'erdos_renyi': '#2c8c6b'
     }
 
-    for family, rows in data.groupby('family'):
+    for i, (family, rows) in enumerate(data.groupby('family')):
         summary = rows.groupby('nodes', as_index=False).median(numeric_only=True)
-        color = colors.get(family)
+        color = colors.get(family, 'C{}'.format(i % 10))
         label = family.replace('_', ' ')
         axes[0].plot(
             summary['nodes'], summary['cpu_median_seconds'],
@@ -81,7 +82,7 @@ def add_measure_page(pdf, measure, data):
     axes[0].set_yscale('log')
     axes[0].set_xlabel('Nodes')
     axes[0].set_ylabel('Median seconds')
-    axes[0].set_title('End-to-end runtime')
+    axes[0].set_title('Runtime · CPU dashed, GPU solid')
 
     axes[1].set_xscale('log')
     axes[1].axhline(1, color='#555555', linewidth=1)
@@ -90,8 +91,9 @@ def add_measure_page(pdf, measure, data):
     axes[1].set_title('Speedup')
 
     axes[2].set_xscale('log')
-    if (data['relative_error'].replace([np.inf, -np.inf], np.nan).dropna() > 0).any():
-        axes[2].set_yscale('log')
+    positive = data.loc[(data['relative_error'] > 0) & np.isfinite(data['relative_error']), 'relative_error']
+    if len(positive):
+        axes[2].set_yscale('symlog', linthresh=positive.min())
     axes[2].set_xlabel('Nodes')
     axes[2].set_ylabel('Relative error')
     axes[2].set_title('Numerical agreement')

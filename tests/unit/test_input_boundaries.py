@@ -35,10 +35,10 @@ def test_service_requires_valid_trips_and_lengths():
         delivery(graph.to_directed(), trips)
     with pytest.raises(ValueError, match='undirected'):
         pair_service(graph, graph.to_directed())
-    with pytest.raises(ValueError, match='positive length'):
-        delivery(graph, trips, weight='length')
-    with pytest.raises(ValueError, match='positive length'):
-        pair_service(graph, graph, weight='length')
+    with pytest.raises(ValueError, match='distance'):
+        delivery(graph, trips, edge_fields={'distance': 'length'})
+    with pytest.raises(ValueError, match='distance'):
+        pair_service(graph, graph, edge_fields={'distance': 'length'})
     with pytest.raises(ValueError, match='stretch'):
         pair_service(graph, graph, stretch=.9)
     with pytest.raises(ValueError, match='endpoints'):
@@ -61,8 +61,8 @@ def test_pair_service_validates_even_without_reference_pairs():
             pair_service(graph.to_directed(), graph)
         with pytest.raises(ValueError, match='undirected'):
             pair_service(graph, nx.MultiGraph())
-        with pytest.raises(ValueError, match='positive length'):
-            pair_service(graph, nx.path_graph(2), weight='cost')
+        with pytest.raises(ValueError, match='distance'):
+            pair_service(graph, nx.path_graph(2), edge_fields={'distance': 'cost'})
         assert all(value is None for value in pair_service(graph, graph).values())
 
 
@@ -121,7 +121,7 @@ def test_empty_outages_and_weighted_routes():
         graph = nx.path_graph(3)
         nx.set_edge_attributes(graph, length, 'distance')
         with pytest.raises(ValueError):
-            alternative_paths(graph, 0, 2, weight='distance')
+            alternative_paths(graph, 0, 2, edge_fields={'distance': 'distance'})
 
 
 def test_sparse_edgeless_measures_and_netshield():

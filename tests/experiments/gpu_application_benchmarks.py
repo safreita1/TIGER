@@ -115,7 +115,7 @@ def workloads(graph, seed, steps, samples):
             params.update({'seeds': {first}, 'probability': 0.2})
         elif model == 'linear_threshold':
             params.update({
-                'seeds': initial, 'threshold': 2, 'weight': None
+                'seeds': initial, 'threshold': 2
             })
         else:
             params.update({

@@ -101,7 +101,25 @@ def test_failed_swap_does_not_edit_input():
     assert nx.utils.graphs_equal(graph, original)
 
 
+def test_repeated_mode_after_improving_swap():
+    graph = nx.Graph()
+    graph.add_nodes_from(range(5))
+    graph.add_edges_from([(0, 1), (0, 3), (0, 4), (1, 2), (2, 3), (3, 4)])
+    for budget, reason in [(1, 'budget'), (2, 'repeated_fiedler')]:
+        plan = optimize(graph, 'rewire_edge', budget, 'algebraic_connectivity', 'maximize',
+                        mode='degree_preserving', method='edgerewire', budget_unit='swaps')
+        assert plan['spent'] == 1 and plan['stop_reason'] == reason
+        result = graph.copy()
+        result.remove_edges_from(plan['actions'][0]['removed'])
+        result.add_edges_from(plan['actions'][0]['added'])
+        assert dict(result.degree()) == dict(graph.degree())
+        values = np.linalg.eigvalsh(nx.laplacian_matrix(result).toarray())
+        assert np.isclose(values[1], values[2])
+        assert np.isclose(plan['after'], values[1]) and plan['after'] > plan['before']
+
+
 def main():
+    test_repeated_mode_after_improving_swap()
     test_directed_perron_and_solver_failures()
     test_invalid_laplacian_modes()
     test_bad_grounded_solve_and_signed_update()

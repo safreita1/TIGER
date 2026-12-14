@@ -38,7 +38,7 @@ def check(args):
     case = {'remove_nodes': ids}
     metrics = ['reachable_pair_retention', 'detour_fraction', 'retained_efficiency', 'largest_connected_component']
     scores = evaluate(graph, metrics=metrics, scenarios=case,
-                      weight='mapped' if step == 'flood' else 'projected')['scores']
+                      edge_fields={'distance': 'mapped' if step == 'flood' else 'projected'})['scores']
     row = [step] + [scores[m] for m in metrics]
     if step == 'flood':
         pairs = len(graph) * (len(graph) - 1) // 2

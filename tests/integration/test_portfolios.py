@@ -12,14 +12,14 @@ def test_weighted_distance_and_relay():
     graph = nx.path_graph(3)
     nx.set_edge_attributes(graph, 2, 'length')
     move = dict(relays=['R'], added=[(0, 'R'), ('R', 2)], attributes=[{'length': 1}, {'length': 1}])
-    result = evaluate(graph, {'actions': [move]}, weight='length',
+    result = evaluate(graph, {'actions': [move]}, edge_fields={'distance': 'length'},
                       metrics=['retained_efficiency', 'reachable_pair_retention', 'operating_fraction'])
     assert result['scores'] == {'retained_efficiency': 1.2, 'reachable_pair_retention': 1,
                                 'operating_fraction': 1}
     with pytest.raises(ValueError):
-        evaluate(graph, {'actions': [{'added': [(0, 2)]}]}, weight='length')
+        evaluate(graph, {'actions': [{'added': [(0, 2)]}]}, edge_fields={'distance': 'length'})
     assert 'R' not in graph
-    result = evaluate(graph, weight='length', metrics=['diameter', 'average_distance'])
+    result = evaluate(graph, edge_fields={'distance': 'length'}, metrics=['diameter', 'average_distance'])
     assert result['scores'] == {'diameter': 4, 'average_distance': 8 / 3}
 
 
@@ -52,13 +52,13 @@ def test_observed_repair_and_reduction():
 
     case = {'timeline': [{'remove_edges': [(1, 2)]}, {'observe': lambda g: tuple(nx.non_edges(g.subgraph([1, 2])))},
                          {'policy': respond, 'budget': 1}, {'remove_nodes': [0]}]}
-    out = evaluate(graph, scenarios=case, metrics=['smallest', 'diameter'], weight='length',
+    out = evaluate(graph, scenarios=case, metrics=['smallest', 'diameter'], edge_fields={'distance': 'length'},
                    reducers={'smallest': lambda history: min(s['edges'] for s in history)})
     assert out['scores'] == {'smallest': 2, 'diameter': 6}
     assert not out['cases'][0]['trace']
     case['timeline'][2]['budget'] = 0
     with pytest.raises(ValueError):
-        evaluate(graph, scenarios=case, weight='length')
+        evaluate(graph, scenarios=case, edge_fields={'distance': 'length'})
 
 
 def test_monitor_block_and_regimes():
@@ -97,12 +97,11 @@ def test_efficiency_and_cycles():
 def test_portfolio_floors_and_conductance():
     graph = nx.path_graph(3)
     nx.set_edge_attributes(graph, 2, 'g')
-    options = dict(weight='g', weight_kind='conductance')
+    options = dict(edge_fields={'conductance': 'g'})
     result = evaluate(graph, metrics=['effective_resistance', 'number_spanning_trees'], **options)
     assert result['scores']['effective_resistance'] == pytest.approx(2)
     assert result['scores']['number_spanning_trees'] == pytest.approx(4)
-    with pytest.raises(ValueError):
-        evaluate(graph, metrics='average_distance', **options)
+    assert evaluate(graph, metrics='average_distance', **options)['scores']['average_distance'] == pytest.approx(4 / 3)
     plan = optimize(graph, 'add_edge', 1, 'reachable_pairs', 'maximize',
                     method='joint', floors={'reachable_pairs': 4})
     assert plan['after'] is None and plan['stop_reason'] == 'infeasible'
@@ -117,15 +116,15 @@ def test_failed_site_and_concurrent_links():
     events = [{'remove_edges': [(0, 1)]}, {'remove_nodes': [1, 2]}, {'decision': 'repair'}]
     move = {'repaired_nodes': [1, 2]}
     report = evaluate(graph, {'actions': [move]}, scenarios={'timeline': events},
-                      weight='length', metrics=['reachable_pairs', 'retained_efficiency'])
+                      edge_fields={'distance': 'length'}, metrics=['reachable_pairs', 'retained_efficiency'])
     assert report['scores']['reachable_pairs'] == 3
     assert report['scores']['retained_efficiency'] == pytest.approx(15 / 26)
     move['repaired'] = [(1, 0)]
     report = evaluate(graph, {'actions': [move]}, scenarios={'timeline': events},
-                      weight='length', metrics='diameter')
+                      edge_fields={'distance': 'length'}, metrics='diameter')
     assert report['scores']['diameter'] == 6
     with pytest.raises(ValueError):
-        evaluate(graph, {'actions': [move]}, weight='length')
+        evaluate(graph, {'actions': [move]}, edge_fields={'distance': 'length'})
 
 
 def test_degradation_and_replay():
@@ -170,11 +169,11 @@ def test_weighted_replacement_and_missing_trip():
     nx.set_edge_attributes(graph, 2, 'length')
     move = dict(removed=[(1, 2)], added=[(0, 3)], attributes=[{'length': 1}])
     plan = optimize(graph, 'rewire_edge', 1, 'diameter', 'minimize', candidates=[move],
-                    mode='replacement', weight='length')
+                    mode='replacement', edge_fields={'distance': 'length'})
     assert (plan['before'], plan['after']) == (6, 5)
     assert evaluate(graph, plan, metrics='diameter')['scores']['diameter'] == 5
-    with pytest.raises(ValueError, match='weight interpretation'):
-        evaluate(graph, plan, metrics='spectral_radius', weight_kind='strength')
+    with pytest.raises(ValueError, match='edge_fields'):
+        evaluate(graph, plan, metrics='spectral_radius', edge_fields={'strength': 'length'})
     report = evaluate(graph, metrics='lost_demand', scenarios={'remove_nodes': [0]},
                       measure_options=dict(delivered=dict(trips=[(0, 3, 12)])))
     assert report['scores']['lost_demand'] == 12

@@ -1,5 +1,5 @@
 import os
-import platform
+import sys
 import tempfile
 from pathlib import Path
 
@@ -25,7 +25,7 @@ def run_test(params):
             if params['plot_transition']:
                 assert len(list(Path(directory).rglob('*.pdf'))) > 0
 
-            if params['gif_animation'] and platform.system() != 'Windows':
+            if params['gif_animation']:
                 assert len(list(Path(directory).rglob('*.mp4'))) == 1
 
             if params.get('gif_snaps'):
@@ -248,7 +248,8 @@ def test_small_process_plots_and_no_video_path():
         empty.save_dir = folder
         empty.plot_results([0])
         assert len(list(Path(folder).glob('*.pdf'))) == 1
-        with patch.object(platform, 'system', return_value='Windows'):
+        with patch('matplotlib.animation.writers.is_available', return_value=False), \
+                patch.dict(sys.modules, {'imageio_ffmpeg': None}):
             model = Diffusion(nx.path_graph(5), steps=10, seed=13, gif_animation=True, gif_snaps=False)
             model.run_single_sim()
             model.create_simulation_gif()
@@ -295,7 +296,8 @@ def test_model_summary_and_snapshot_exports(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     figures = plt.get_fignums()
     # Exercise the PDF-only path even on the Linux visualization runner.
-    monkeypatch.setattr(platform, 'system', lambda: 'Windows')
+    monkeypatch.setattr('matplotlib.animation.writers.is_available', lambda name: False)
+    monkeypatch.setitem(sys.modules, 'imageio_ffmpeg', None)
     params = dict(runs=1, steps=2, seed=3, gif_animation=True, gif_snaps=True, fa_iter=2)
     graph = nx.cycle_graph(6)
     for model, options in [(Cascading, dict(attack='id_node', k_a=1)),

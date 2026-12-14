@@ -2,7 +2,12 @@ import os
 import json
 import tempfile
 import urllib.request
+import math
+from itertools import combinations
+from numbers import Integral, Real
 import networkx as nx
+
+from graph_tiger._edge_fields import attribute_source, validated_graph
 
 
 bundled_graph_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/datasets/'
@@ -10,13 +15,14 @@ cache_graph_dir = os.path.join(os.path.expanduser('~'), '.graph_tiger', 'dataset
 # An unrelated package can also create site-packages/datasets.
 graph_dir = bundled_graph_dir if os.path.isfile(bundled_graph_dir + 'ky2.txt') else cache_graph_dir
 
-def graph_loader(graph_type, **kwargs):
+def graph_loader(graph_type, simple=False, **kwargs):
     """
     Loads any of the available graph models, supported user-downloaded datasets and toy graphs.
     In order to get a list of available graph options run 'get_graph_options()'.
 
     :param graph_type: a string representing the graph you want to load. For example, 'ER', 'WS', 'BA',
            'oregon_1' (must first download), 'electrical' (must first download)
+    :param simple: collapse parallel links, recording their count in multiplicity
     :param kwargs: allows user to specify specific graph model properties
     :return: an undirected NetworkX graph
     """
@@ -34,6 +40,11 @@ def graph_loader(graph_type, **kwargs):
     else:
         raise ValueError("Graph not supported. Select from one of the following graphs: {}".format(get_graph_options()))
 
+    if simple and graph.is_multigraph():
+        projected = nx.Graph(graph)
+        for u, v in projected.edges:
+            projected[u][v]['multiplicity'] = graph.number_of_edges(u, v)
+        return projected
     return graph
 
 
@@ -88,6 +99,23 @@ Graph Models
 """
 
 
+def _count(value, name, minimum=0, maximum=None):
+    if (not isinstance(value, Integral) or isinstance(value, bool) or value < minimum
+            or (maximum is not None and value > maximum)):
+        raise ValueError('invalid integer for ' + name)
+
+
+def _nonnegative(value, name):
+    if not isinstance(value, Real) or isinstance(value, bool) or not math.isfinite(value) or value < 0:
+        raise ValueError(name + ' must be finite and nonnegative')
+
+
+def _probability(p):
+    _nonnegative(p, 'probability')
+    if p > 1:
+        raise ValueError('probability exceeds one')
+
+
 def erdos_reyni(n, p=None, seed=None):
     """
     Returns a Erdos Reyni NetworkX graph
@@ -98,8 +126,10 @@ def erdos_reyni(n, p=None, seed=None):
     :return: a NetworkX graph
     """
 
+    _count(n, 'n')
     if p is None:
         p = min(1., 1.0 / n + 0.1) if n else 0.
+    _probability(p)
     return nx.generators.erdos_renyi_graph(n=n, p=p, seed=seed)
 
 
@@ -114,6 +144,11 @@ def watts_strogatz(n, m=4, p=0.05, seed=None):
     :return: a NetworkX graph
     """
 
+    _count(n, 'n')
+    _count(m, 'm', maximum=n)
+    _probability(p)
+    if m < 2:
+        return nx.empty_graph(n)
     return nx.generators.watts_strogatz_graph(n=n, k=m, p=p, seed=seed)
 
 
@@ -127,6 +162,8 @@ def barabasi_albert(n, m=3, seed=None):
     :return: a NetworkX graph
     """
 
+    _count(n, 'n')
+    _count(m, 'm', 1, n - 1)
     return nx.generators.barabasi_albert_graph(n=n, m=m, seed=seed)
 
 
@@ -141,7 +178,131 @@ def clustered_scale_free(n, m=3, p=0.3, seed=None):
     :return: a NetworkX graph
     """
 
+    _count(n, 'n')
+    _count(m, 'm', 1, n - 1)
+    _probability(p)
     return nx.powerlaw_cluster_graph(n=n, m=m, p=p, seed=seed)
+
+
+def rewired_graph(graph, swaps=1, seed=None, max_tries=100, edge_fields=None, edge_attributes=None):
+    """Draw a degree-preserving random comparison graph on the original sites.
+
+    :param graph: simple undirected graph, left unchanged
+    :param swaps: number of random double-edge swaps
+    :param seed: random seed
+    :param max_tries: attempt limit passed to NetworkX
+    :param edge_fields: optional attribute names by role
+    :param edge_attributes: dictionary or endpoint callback for new links
+    :return: a rewired copy. Connectivity can change and swaps may cancel.
+    """
+
+    _count(swaps, 'swaps')
+    _count(max_tries, 'max_tries', swaps)
+    if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph):
+        raise ValueError('swaps require a simple undirected graph')
+    graph, fields = validated_graph(graph, edge_fields)
+    result = graph.copy()
+    if not swaps:
+        return result
+    if graph.size() < 2 or (edge_attributes is None and any(data for _, _, data in graph.edges(data=True))):
+        raise ValueError('provide at least two links and edge_attributes for attributed graphs')
+    try:
+        nx.double_edge_swap(result, nswap=swaps, max_tries=max_tries, seed=seed)
+    except nx.NetworkXException as exc:
+        raise ValueError('could not complete the requested swaps') from exc
+    resolve = attribute_source(edge_attributes, fields)
+    if resolve:
+        for u, v in result.edges:
+            result[u][v].update(graph[u][v] if graph.has_edge(u, v) else resolve(u, v))
+    return result
+
+
+def fixed_edges(n, m, seed=None):
+    """Draw a uniform simple graph with n vertices and exactly m edges."""
+
+    _count(n, 'n')
+    _count(m, 'm', maximum=n * (n - 1) // 2)
+    return nx.gnm_random_graph(n, m, seed=seed)
+
+
+def random_regular(n, d, seed=None):
+    """Draw a simple d-regular graph on n vertices."""
+
+    _count(n, 'n')
+    _count(d, 'd', maximum=n - 1)
+    if n * d % 2:
+        raise ValueError('n times d must be even')
+    return nx.random_regular_graph(d, n, seed=seed) if d else nx.empty_graph(n)
+
+
+def expected_degree(weights, seed=None):
+    """Generate a loop-free Chung–Lu graph from nonnegative vertex weights."""
+
+    weights = list(weights)
+    for value in weights:
+        _nonnegative(value, 'weight')
+    if not any(weights):
+        return nx.empty_graph(len(weights))
+    return nx.expected_degree_graph(weights, selfloops=False, seed=seed)
+
+
+def geometric(n, radius, dim=2, seed=None):
+    """Connect uniform points in a unit cube within the given Euclidean radius."""
+
+    _count(n, 'n')
+    _count(dim, 'dim', 1)
+    _nonnegative(radius, 'radius')
+    return nx.random_geometric_graph(n, radius, dim=dim, seed=seed) if n else nx.Graph()
+
+
+def _validate_blocks(sizes, p):
+    for size in sizes:
+        _count(size, 'block size', 1)
+    if not len(sizes) or len(p) != len(sizes) or any(len(row) != len(sizes) for row in p):
+        raise ValueError('supply a square probability matrix matching the blocks')
+    for i, row in enumerate(p):
+        for j, value in enumerate(row):
+            _probability(value)
+            if value != p[j][i]:
+                raise ValueError('block probabilities must be symmetric')
+
+
+def block_model(sizes, p, seed=None):
+    """Generate blocks of the given sizes with symmetric between-block probabilities p."""
+
+    _validate_blocks(sizes, p)
+    return nx.stochastic_block_model(sizes, p, seed=seed)
+
+
+def degree_corrected_block(sizes, p, theta, seed=None):
+    """Bernoulli degree correction of the block model of Karrer and Newman (2011).
+
+    Propensities average one per block. Edge probabilities are theta[i] *
+    theta[j] * p[block_i][block_j] without clipping or parallel edges.
+    """
+
+    _validate_blocks(sizes, p)
+    if len(theta) != sum(sizes):
+        raise ValueError('supply one propensity per vertex')
+    graph = nx.Graph()
+    start = 0
+    for block, size in enumerate(sizes):
+        values = theta[start:start + size]
+        for value in values:
+            _nonnegative(value, 'propensity')
+        if not math.isclose(math.fsum(values), size):
+            raise ValueError('propensities must average one in every block')
+        graph.add_nodes_from(range(start, start + size), block=block)
+        start += size
+
+    rng = nx.utils.create_py_random_state(seed)
+    for i, j in combinations(graph, 2):
+        b = p[graph.nodes[i]['block']][graph.nodes[j]['block']]
+        chance = float(theta[i]) * float(theta[j]) * b
+        _probability(chance)
+        if rng.random() < chance:
+            graph.add_edge(i, j)
+    return graph
 
 
 """
@@ -514,7 +675,14 @@ models = {
     'ER': erdos_reyni,
     'WS': watts_strogatz,
     'BA': barabasi_albert,
-    'CSF': clustered_scale_free
+    'CSF': clustered_scale_free,
+    'GNM': fixed_edges,
+    'SWAP': rewired_graph,
+    'RR': random_regular,
+    'CL': expected_degree,
+    'RGG': geometric,
+    'SBM': block_model,
+    'DCSBM': degree_corrected_block
 }
 
 datasets = {

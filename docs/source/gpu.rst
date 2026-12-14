@@ -197,6 +197,14 @@ For example:
    # Require GPU execution regardless of the automatic crossover.
    run_measure(graph, "average_distance", backend="gpu")
 
+Partial spectral requests on the GPU use a dense solve through 256 nodes
+to handle repeated eigenvalues. For larger graphs TIGER checks sparse
+eigenvalues against the largest absolute row sum and checks that the returned
+eigenvectors are orthonormal. If either check fails,
+it retries with a dense GPU solve through 1,024 nodes and reports an error
+above that size. This check cannot detect every missed repeated eigenvalue.
+Compare with a full spectrum on a smaller representative graph.
+
 Without an override, TIGER uses this conservative policy for sparse graphs:
 
 .. list-table::

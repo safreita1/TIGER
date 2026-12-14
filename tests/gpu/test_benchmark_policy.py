@@ -100,3 +100,16 @@ def test_application_benchmark_checks_earlier_repetitions_and_finite_loads():
     assert not passed
     state = dict(trajectory=[1], failed=[], load=[np.inf])
     assert not applications.cascade_parity(state, state)
+
+
+def test_benchmark_plot_includes_exact_agreement():
+    data = pd.DataFrame({'family': ['geometric'] * 2, 'nodes': [100, 200],
+                         'cpu_median_seconds': [.2, .3], 'gpu_median_seconds': [.1, .2],
+                         'speedup': [2., 1.5], 'relative_error': [0., 1e-9]})
+    with patch.object(plot_gpu_benchmarks, 'PdfPages') as pdf:
+        plot_gpu_benchmarks.add_measure_page(pdf, 'spectral_radius', data)
+    runtime, speedup, errors = pdf.savefig.call_args[0][0].axes
+    assert errors.get_ylim()[0] <= 0
+    assert runtime.lines[0].get_color() == runtime.lines[1].get_color() == speedup.lines[0].get_color()
+    assert runtime.lines[0].get_linestyle() != runtime.lines[1].get_linestyle()
+    assert 'CPU' in runtime.get_title() and 'GPU' in runtime.get_title()

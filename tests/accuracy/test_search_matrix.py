@@ -18,7 +18,7 @@ def test_search_and_replay_matrix():
         options = dict(backend=backend, disconnected='largest_component' if isolated else 'raise')
         if weighted:
             nx.set_edge_attributes(g, 2., 'length')
-            options['weight'] = 'length'
+            options['edge_fields'] = {'distance': 'length'}
         pool = list(g.edges)[:4]
 
         def score(edges, g=g, weighted=weighted):
@@ -50,7 +50,7 @@ def test_search_and_replay_matrix():
     (dict(action='portfolio'), 'candidates'), (dict(objective=2), 'objective'),
     (dict(action='remove_node', candidates=[99]), 'candidate node'),
     (dict(candidates=[(0, 0)]), 'endpoints'), (dict(candidates=[(0, 1)]), 'availability'),
-    (dict(weight='length', numerics={'update': 'low_rank'}), 'weighted'),
+    (dict(edge_fields={'distance': 'length'}, numerics={'update': 'low_rank'}), 'low_rank'),
     (dict(floors={'diameter': 3}), 'floors'), (dict(numerics={'update': 'low_rank'}), 'low_rank'),
     (dict(method='miobi'), 'miobi'), (dict(numerics={'verify': 'never'}), 'verification'),
     (dict(numerics={'screen': {'method': 'probes'}}), 'probe'),

@@ -358,3 +358,20 @@ Start with ``graph_loader`` and pass a key from ``get_graph_options()``. Keys ar
                          (4, 5), (5, 6), (6, 7), (7, 4),
                          (2, 4), (2, 4), (2, 4)])
        return G</code></pre></details></div></details></div>
+
+Controlled graph ensembles
+--------------------------
+
+.. autofunction:: graph_tiger.graphs.rewired_graph
+
+.. autofunction:: graph_tiger.graphs.fixed_edges
+
+.. autofunction:: graph_tiger.graphs.random_regular
+
+.. autofunction:: graph_tiger.graphs.expected_degree
+
+.. autofunction:: graph_tiger.graphs.geometric
+
+.. autofunction:: graph_tiger.graphs.block_model
+
+.. autofunction:: graph_tiger.graphs.degree_corrected_block

@@ -41,7 +41,7 @@ def test_spectral_scaling_large_eigenvalue():
     graph = nx.complete_graph(3)
     nx.set_edge_attributes(graph, 400., 'weight')
     with np.errstate(over='raise', invalid='raise'):
-        assert abs(spectral_scaling(graph)) < 1e-12
+        assert abs(spectral_scaling(graph, edge_fields={'strength': 'weight'})) < 1e-12
 
 
 def test_edgeless_sparse_eigenvectors():

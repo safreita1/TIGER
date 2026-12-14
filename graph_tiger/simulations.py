@@ -1,6 +1,5 @@
 import os
 import random
-import platform
 from copy import copy, deepcopy
 from functools import cached_property
 import numpy as np
@@ -8,10 +7,12 @@ import pandas as pd
 import networkx as nx
 import matplotlib.pyplot as plt
 from collections import defaultdict
-from scipy.interpolate import interp1d
+from scipy.spatial import cKDTree
+from matplotlib.lines import Line2D
 from matplotlib import animation
 from matplotlib.colors import LinearSegmentedColormap
 
+from graph_tiger._edge_fields import validated_graph
 from graph_tiger._parallel import simulation_batches, simulation_workers
 from graph_tiger.utils import get_sparse_graph
 
@@ -23,6 +24,126 @@ class _PreparedGraph:
         self.graph = nx.freeze(graph.copy())
         self.contacts = None
         self.cascade_load = None
+
+
+def _positions(graph):
+    positions = nx.get_node_attributes(graph, 'pos')
+    if len(positions) == len(graph) and all(len(p) == 2 for p in positions.values()):
+        return positions
+    return None
+
+
+def _layout(graph, strength=None):
+    """Use supplied coordinates first, then a well-separated automatic layout."""
+
+    positions = _positions(graph)
+    if positions is not None:
+        return positions
+    n = len(graph)
+    if n < 3:
+        return nx.circular_layout(graph)
+
+    # Avoid sparse eigensolver failures on large or edgeless graphs. A
+    # collapsed spectral layout can hide an entire component behind a point.
+    if n < 500 and graph.size():
+        for layout in (nx.spectral_layout, nx.spring_layout):
+            options = {'seed': 17} if layout is nx.spring_layout else {}
+            positions = layout(graph, weight=strength, **options)
+            points = np.asarray(list(positions.values()))
+            span = np.ptp(points, axis=0).max()
+            separation = .04 if layout is nx.spectral_layout else .012
+            if span and not cKDTree(points).query_pairs(separation * span):
+                return positions
+
+    # Place sites along a spiral in breadth-first order. This keeps adjacent
+    # layers near one another without putting whole rows on the same edge.
+    network = graph.to_undirected(as_view=True) if graph.is_directed() else graph
+    order = {}
+    for v in network:
+        if v not in order:
+            order[v] = None
+            order.update((u, None) for _, u in nx.bfs_edges(network, v))
+    radius = np.sqrt(np.arange(n))
+    angle = 2 * np.sqrt(np.pi) * radius
+    points = np.column_stack((radius * np.cos(angle), radius * np.sin(angle)))
+    return dict(zip(order, points))
+
+
+def _frame_limits(ax, positions):
+    """Use identical physical limits even when a boundary link disappears."""
+
+    if positions:
+        points = np.asarray(list(positions.values()), dtype=float)
+        low, high = points.min(axis=0), points.max(axis=0)
+        margin = .06 * (max(high - low) or 1.)
+        ax.set_xlim(low[0] - margin, high[0] + margin)
+        ax.set_ylim(low[1] - margin, high[1] + margin)
+    ax.set_aspect('equal', adjustable='box')
+    ax.set_axis_off()
+
+
+def _model_name(name):
+    return name if name in ['SIS', 'SIR'] else name.replace('_', ' ').title()
+
+
+def _bundle(graph, positions):
+    if not graph.size():
+        return None
+    try:
+        from datashader.bundling import hammer_bundle
+    except ImportError as exc:
+        raise ImportError("edge bundling requires the 'visualization' extra") from exc
+
+    # Datashader joins endpoints to the position table by row index.
+    index = {node: i for i, node in enumerate(graph)}
+    points = pd.DataFrame([positions[node] for node in graph], columns=['x', 'y'])
+    if (points.max() == points.min()).any():
+        return None
+    edges = [(index[u], index[v]) for u, v in graph.edges()]
+    return hammer_bundle(points, pd.DataFrame(edges, columns=['source', 'target']))
+
+
+def plot_timeline(report, path, case=0, trial=0, steps=None):
+    """Save selected event snapshots from evaluate(..., trace='graph').
+
+    :param report: evaluation result, including a replayed optimization plan
+    :param path: output file, for example a PDF or PNG
+    :param case: scenario index
+    :param trial: realization index within that scenario
+    :param steps: event indices, default first, middle and last
+    """
+
+    record = report['cases'][case]
+    history = record.get('trials', [record])[trial]['trace']
+    if not history or 'graph' not in history[0]:
+        raise ValueError("use trace='graph' to plot event snapshots")
+    indices = sorted({0, len(history) // 2, len(history) - 1}) if steps is None else list(steps)
+    if not indices:
+        raise ValueError('choose at least one event')
+    union = nx.Graph()
+    for event in history:
+        union.update(event['graph'])
+    pos = _layout(union, report['edge_fields'].get('strength'))
+    cols = min(len(indices), 3)
+    rows = (len(indices) + cols - 1) // cols
+    fig, axes = plt.subplots(rows, cols, figsize=(4 * cols, 3.8 * rows + .5), squeeze=False)
+    try:
+        for ax in axes.flat[len(indices):]:
+            ax.set_visible(False)
+        for ax, i in zip(axes.flat, indices):
+            event = history[i]
+            graph = event['graph']
+            nx.draw_networkx_edges(graph, pos, ax=ax, edge_color='#80939e')
+            nx.draw_networkx_nodes(union, pos, ax=ax, node_size=65,
+                                   node_color=['#16776e' if v in graph else '#d7dce0' for v in union])
+            ax.set_title('Event {} · time {}\n{} nodes · {} links'.format(
+                i, event['time'], len(graph), graph.size()))
+            _frame_limits(ax, pos)
+        fig.suptitle('Operating sites in teal · unavailable sites in gray', fontsize=10)
+        fig.tight_layout()
+        fig.savefig(path)
+    finally:
+        plt.close(fig)
 
 
 class Simulation:
@@ -59,6 +180,9 @@ class Simulation:
             'fa_iter': 200
         }
 
+        if 'weight' in kwargs or 'weight_kind' in kwargs:
+            raise ValueError('use edge_fields for edge attributes')
+        self.graph_og, self.edge_fields = validated_graph(self.graph_og, kwargs.get('edge_fields'))
         self.prm.update(kwargs)
 
         if isinstance(runs, bool) or not isinstance(runs, (int, np.integer)) or runs <= 0:
@@ -91,7 +215,7 @@ class Simulation:
     @cached_property
     def sparse_graph(self):
         """Return the original adjacency matrix, building it only on first access."""
-        return get_sparse_graph(self.graph_og)
+        return get_sparse_graph(self.graph_og, self.edge_fields)
 
     def begin_reset(self):
         """
@@ -130,7 +254,7 @@ class Simulation:
         Gets the graph coordinates, which can be:
         (1) set in the graph itself with the 'pos' tag on the vertices,
         (2) positioned according to the force atlas2 algorithm,
-        (3) positioned using a spectral layout.
+        (3) placed automatically using a spectral, spring or spiral layout.
 
         Then lays out the edges, can be curved, bundled, or straight
 
@@ -138,11 +262,10 @@ class Simulation:
         """
         edge_pos = None
 
-        node_pos = {k: v['pos'] for k, v in dict(self.graph.nodes).items() if 'pos' in v}   # check graph for coords
-        node_pos = node_pos if len(node_pos) == len(self.graph) else None
+        node_pos = _positions(self.graph)
 
         # node positions
-        if self.prm['node_style'] == 'force_atlas' and node_pos is None:
+        if self.prm['node_style'] == 'force_atlas' and node_pos is None and self.graph.size():
             try:
                 from fa2 import ForceAtlas2
             except ImportError as exc:
@@ -152,20 +275,10 @@ class Simulation:
             node_pos = force.forceatlas2_networkx_layout(self.graph, pos=None, iterations=self.prm['fa_iter'])
 
         elif node_pos is None:
-            node_pos = nx.spectral_layout(self.graph)
+            node_pos = _layout(self.graph, self.edge_fields.get('strength'))
 
-        # edge positions
         if self.prm['edge_style'] == 'bundled':
-            try:
-                from datashader.bundling import hammer_bundle
-            except ImportError as exc:
-                raise ImportError("edge bundling requires the 'visualization' extra") from exc
-
-            # Datashader joins endpoints to the position table by row index.
-            index = {node: i for i, node in enumerate(self.graph)}
-            pos = pd.DataFrame([node_pos[node] for node in self.graph], columns=['x', 'y'])
-            edges = [(index[u], index[v]) for u, v in self.graph.edges()]
-            edge_pos = hammer_bundle(pos, pd.DataFrame(edges, columns=['source', 'target']))
+            edge_pos = _bundle(self.graph, node_pos)
 
         return node_pos, edge_pos
 
@@ -175,33 +288,35 @@ class Simulation:
 
         :param results: a list of floats representing each simulation output
         """
-        normalize = self.child_class() == 'Diffusion' or self.prm.get('robust_measure') == 'largest_connected_component'
-        results_plot = [r / len(self.graph_og) for r in results] if normalize and len(self.graph_og) > 0 else results
-
-        fig = plt.figure(figsize=(6.4, 4.8))
-
         if self.child_class() == 'Diffusion':
-            plt.plot(results_plot, label="Effective strength: {}".format(self.get_effective_strength()))
+            label = 'Infected fraction' if self.prm['model'] == 'SIS' else 'Recovered fraction'
+            self._plot_series(results, label, True)
+        else:
+            measure = self.prm['robust_measure']
+            fraction = measure == 'largest_connected_component'
+            self._plot_series(results, 'Largest component fraction' if fraction else measure, fraction)
 
-            if self.prm['model'] == 'SIS':
-                plt.ylabel('Infected Nodes')
-            else:
-                plt.ylabel('Recovered Nodes')
-
-            plt.legend()
-            plt.yscale('log')
-            plt.ylim(0.001, 1)
-
-        elif self.child_class() == 'Cascading' or self.child_class() == 'Attack' or self.child_class() == 'Defense':
-            plt.plot(results_plot)
-            plt.ylabel(self.prm['robust_measure'])
-            if normalize:
+    def _plot_series(self, results, label, fraction):
+        values = list(results)
+        if fraction and self.graph_og:
+            values = [v / len(self.graph_og) if v is not None else None for v in values]
+        fig = plt.figure(figsize=(6.4, 4.8))
+        try:
+            line, = plt.plot(values)
+            if len(values) == 1 or None in values:
+                line.set_marker('o')
+            if self.child_class() == 'Diffusion' and self.prm['diffusion'] is None:
+                line.set_label('Effective strength: {}'.format(self.get_effective_strength()))
+                plt.legend()
+            if fraction:
                 plt.ylim(0, 1)
-
-        plt.xlabel('Steps')
-        plt.title(self.child_class())
-        plt.savefig(os.path.join(self.save_dir, self.get_plot_title(self.prm['steps']) + '_results.pdf'))
-        plt.close(fig)
+            plt.xlabel('Steps')
+            plt.ylabel(label)
+            plt.title(_model_name(self.prm.get('model', self.child_class())))
+            fig.tight_layout()
+            plt.savefig(os.path.join(self.save_dir, self.get_plot_title(self.prm['steps']) + '_results.pdf'))
+        finally:
+            plt.close(fig)
 
     def get_plot_title(self, step):
         """
@@ -259,25 +374,15 @@ class Simulation:
 
             for node, load in zip(self.graph_og.nodes, self.sim_info[step]['status']):
                 capacity = self.capacity[node]
-                if self.prm['max_val'] > 0:
-                    cval = interp1d([0, self.prm['max_val']], [20, 1500])
-                    ns.append(float(cval(capacity)))
-                else:
-                    ns.append(20)
+                maximum = self.prm['max_val']
+                ns.append(20 + 580 * (capacity / maximum) if maximum else 20)
+                nc.append(1. if load > capacity else .8 * load / capacity if capacity else 0.)
 
-                if capacity > 0 and load <= capacity:
-                    cval = interp1d([0, capacity], [0, 0.8])
-                    nc.append(float(cval(load)))
-                elif load > capacity:
-                    nc.append(1)
-                else:
-                    nc.append(0)
-
-            cmap = plt.get_cmap('jet', 5)
+            cmap = plt.get_cmap('viridis')
 
         elif self.child_class() == 'Diffusion':
             nc, ns = [], []
-            ew = 0.1
+            ew = .65
             ec = '#1F76B4'
 
             for node, s in zip(self.graph_og.nodes, self.sim_info[step]['status']):
@@ -290,37 +395,133 @@ class Simulation:
                 else:
                     nc.append(s)
                     ns.append(20)
-            cmap = LinearSegmentedColormap.from_list('mycmap', ['#67CAFF', '#17255A', '#FF5964'])
+            cmap = LinearSegmentedColormap.from_list('mycmap', ['#3797b2', '#17255A', '#d54233'])
 
         elif self.child_class() == 'Attack' or self.child_class() == 'Defense':
             ew = 5
             ec = 'gray'
-            nc = self.sim_info[step]['status']
+            nc = [.15 if status == .15 else .75 for status in self.sim_info[step]['status']]
             ns = [120 if status == 1 else 40 for status in self.sim_info[step]['status']]
-            cmap = plt.get_cmap('gist_rainbow_r')
+            cmap = plt.get_cmap('viridis')
 
         nc = np.array(nc)
         ns = np.array(ns)
 
         return nc, ns, ec, ew, cmap
 
+    def _frame_graph(self, step):
+        """Reconstruct the operating topology without storing a graph per frame."""
+
+        info = self.sim_info[step]
+        if self.child_class() in ['Attack', 'Defense']:
+            graph = self.graph.copy()
+            if self.child_class() == 'Defense':
+                graph.remove_edges_from(info['failed_edges'])
+            for i, edge in enumerate(info['edges_added']):
+                graph.remove_edges_from(info['edges_removed'][i:i + 1])
+                graph.add_edge(*edge)
+            if self.child_class() == 'Attack':
+                graph.remove_edges_from(info['failed_edges'])
+            graph.remove_nodes_from([n for n, status in zip(self.graph, info['status']) if status == 1])
+            return graph
+        if self.child_class() == 'Cascading':
+            frame = self.graph.subgraph(set(self.graph) - info['failed_nodes'])
+            if self.prm['model'] == 'crucitti':
+                frame = frame.copy()
+                frame.remove_edges_from(e for e, value in info['edge_efficiency'].items() if value <= 0)
+            return frame
+        return self.graph
+
     def draw_graph(self, step):
-        """
-        Draws the graph
+        """Draw the current links and states at fixed positions, marking failed sites."""
 
-        :param step: current iteration of the simulation
-        :return: matplotlib.collections.PathCollection PathCollection` of the nodes.
-        """
+        if not hasattr(self, 'node_pos'):
+            self.node_pos, self.edge_pos = self.get_graph_coordinates()
+        ax = plt.gca()
+        fig = ax.figure
+        width, height = fig.get_size_inches()
         nc, ns, ec, ew, cmap = self.get_visual_settings(step)
-
-        if self.prm['edge_style'] == 'bundled':
-            plt.plot(self.edge_pos.x, self.edge_pos.y, zorder=1, linewidth=ew, color=ec)
-
+        frame = self._frame_graph(step)
+        bundled = self.edge_pos
+        if self.prm['edge_style'] == 'bundled' and frame.edges != self.graph_og.edges:
+            bundled = _bundle(frame, self.node_pos)
+        # Scale from the original graph so that a deletion does not change
+        # the apparent size of every remaining site or link.
+        n, m = len(self.graph_og), self.graph_og.size()
+        ns = ns * min(1., 640 / max(n, 1))
+        ew = min(ew, max(.35, 9 / np.sqrt(max(m, 1))))
+        opacity = max(.16, min(.85, 12 / np.sqrt(max(m, 1)), 3. * n / max(1, 2 * m)))
+        if bundled is None:
+            nx.draw_networkx_edges(frame, pos=self.node_pos, width=ew, edge_color=ec, alpha=opacity)
         else:
-            nx.draw_networkx_edges(self.graph, pos=self.node_pos, width=ew, edge_color=ec)
+            plt.plot(bundled.x, bundled.y, zorder=1, linewidth=ew, color=ec, alpha=opacity)
 
-        nodes = nx.draw_networkx_nodes(self.graph, pos=self.node_pos, cmap=cmap, vmin=0, vmax=self.prm['max_val'], node_size=ns, node_color=nc)
+        maximum = 1
+        if self.child_class() == 'Cascading':
+            labels = [(0, 'Idle'), (.8, 'At capacity'), (1, 'Overloaded')]
+        elif self.child_class() == 'Diffusion':
+            labels = [(0, 'Susceptible'), (.5, 'Immune'), (1, 'Infected')]
+        elif self.child_class() == 'Influence':
+            maximum = self.prm['max_val']
+            labels = list(enumerate(self.state_values))
+            # Large categorical keys cannot be read on a small canvas. Use
+            # the same tracked-state comparison as the result curve.
+            longest = max(len(str(label)) for _, label in labels)
+            if len(labels) > 12 or longest > 22 or len(labels) * (longest + 4) > 5 * width * height:
+                tracked = self.prm['tracked_state']
+                nc = np.asarray([int(state == tracked) for state in self.sim_info[step]['status']])
+                maximum = 1
+                cmap = plt.get_cmap('coolwarm')
+                text = str(tracked)
+                limit = max(15, int(4 * width))
+                if len(text) > limit:
+                    text = text[:limit - 8] + '…' + text[-7:]
+                labels = [(0, 'Other states'), (1, 'Tracked · ' + text)]
+        else:
+            labels = [(.15, 'Largest component'), (.75, 'Other components')]
 
+        failed = [v for v in self.graph_og if v not in frame]
+        handles = [Line2D([], [], marker='o', linestyle='', color=cmap(float(value) / maximum),
+                          label=str(label)) for value, label in labels]
+        if self.child_class() in ['Attack', 'Defense', 'Cascading']:
+            handles.append(Line2D([], [], marker='x', linestyle='', color='#d63e30', label='Failed'))
+
+        name = _model_name(self.prm.get('model', self.child_class()))
+        ax.set_title('{} · step {}\n{} nodes · {} links'.format(name, step, len(frame), frame.size()),
+                     fontsize=min(12, 2.6 * width))
+        font = min(10, 2.2 * width)
+        longest = max((len(h.get_label()) for h in handles), default=1)
+        columns = max(1, min(len(handles), int(width * 64 / (font * (3 + .58 * longest)))))
+        rows = (len(handles) + columns - 1) // columns
+        if len(fig.axes) == 1:
+            fig.subplots_adjust(left=.05, right=.95, top=1 - .55 / height,
+                                bottom=min(.45, (.2 + rows * font / 44) / height))
+        ax.legend(handles=handles, loc='upper center', bbox_to_anchor=(.5, -.015), ncol=columns,
+                  fontsize=font, frameon=False, handlelength=1, columnspacing=1, borderaxespad=.1)
+        _frame_limits(ax, self.node_pos)
+
+        # Only the space left after the title and legend is available for
+        # markers. Measure it in points, including the stroke of failed sites.
+        diameter = 25.
+        if n > 1:
+            ax.apply_aspect()
+            points = ax.transData.transform(list(self.node_pos.values()))
+            spacing = cKDTree(points).query(points, k=2)[0][:, 1].min() * 72 / fig.dpi
+            diameter = max(5., spacing - .5)
+        if self.child_class() == 'Cascading':
+            # Preserve capacity ordering and keep even idle sites visible.
+            ns = 4 + (ns - 4) * min(1., (diameter ** 2 - 4) / (600 - 4))
+        else:
+            ns = np.minimum(ns, diameter ** 2)
+        if failed:
+            ns = np.where([v in frame for v in self.graph_og], ns, 0)
+        nodes = nx.draw_networkx_nodes(self.graph_og, pos=self.node_pos, cmap=cmap, vmin=0, vmax=maximum,
+                                       node_size=ns, node_color=nc, linewidths=.3, edgecolors='white')
+        if failed:
+            stroke = min(2., diameter / 5)
+            nx.draw_networkx_nodes(self.graph_og, self.node_pos, nodelist=failed, node_shape='x',
+                                   node_color='#d63e30', node_size=min(110, (diameter - stroke) ** 2),
+                                   linewidths=stroke)
         return nodes
 
     def plot_network(self, step):
@@ -329,67 +530,62 @@ class Simulation:
 
         :param step: current iteration of the simulation
         """
-        fig = plt.figure(figsize=(20, 20))
+        fig = plt.figure(figsize=(9, 9))
 
-        self.draw_graph(step)
-
-        plt.axis('image')
-        title = self.get_plot_title(step)
-        plt.savefig(os.path.join(self.save_dir, title + '.pdf'))
-        plt.close(fig)
-
+        try:
+            self.draw_graph(step)
+            title = self.get_plot_title(step)
+            plt.savefig(os.path.join(self.save_dir, title + '.pdf'))
+        finally:
+            plt.close(fig)
 
     def create_simulation_gif(self):
         """
         Save MP4 on supported platforms and optional PDF frames on all platforms.
         """
-        fig = plt.figure(figsize=(20, 20))
-        nodes = self.draw_graph(step=0)
+        fig = plt.figure(figsize=(9, 9))
 
         def update(step):
-            nc, ns, _, _, _ = self.get_visual_settings(step)
-
-            nodes.set_array(nc)
-            nodes.set_sizes(ns)
-
+            fig.clear()
+            self.draw_graph(step)
             if self.prm['gif_snaps']:
-                snap_dir = os.path.join(self.save_dir, 'gif_snaps/')
+                snap_dir = os.path.join(self.save_dir, 'gif_snaps')
                 os.makedirs(snap_dir, exist_ok=True)
-
-                plt.savefig(snap_dir + 'step_{}.pdf'.format(step))
-
-            return nodes,
+                fig.savefig(os.path.join(snap_dir, 'step_{}.pdf'.format(step)))
 
         if self.child_class() == 'Diffusion':
             frames = list(range(0, self.prm['steps'] + 1, 10))
             if self.prm['steps'] not in frames:
                 frames.append(self.prm['steps'])
-            interval = 20
             fps = 5
         elif self.child_class() == 'Cascading':
-            frames = self.prm['steps'] + 1
-            interval = 20
+            frames = range(self.prm['steps'] + 1)
             fps = 3
         else:
-            frames = self.prm['steps'] + 1
-            interval = 20
+            frames = range(self.prm['steps'] + 1)
             fps = 1
 
-        if platform.system() != 'Windows':
-            anim = animation.FuncAnimation(fig, update, frames=frames, interval=interval, blit=not self.prm['gif_snaps'], repeat=False)
-            writer = animation.FFMpegWriter(fps=fps, extra_args=['-vcodec', 'libx264'])
-
-            title = self.get_plot_title(self.prm['steps'])
-            gif_path = os.path.join(self.save_dir, title + '.mp4')
-            anim.save(gif_path, writer=writer)
-        elif self.prm['gif_snaps']:
-            for step in range(frames) if isinstance(frames, int) else frames:
-                update(step)
-            print('Saved PDF snapshots. MP4 export is unavailable on Windows.')
-        else:
-            print('MP4 export is unavailable on Windows. Set gif_snaps=True to save PDF snapshots.')
-
-        plt.close(fig)
+        try:
+            binary = None
+            if not animation.writers.is_available('ffmpeg'):
+                try:
+                    from imageio_ffmpeg import get_ffmpeg_exe
+                    binary = get_ffmpeg_exe()
+                except (ImportError, RuntimeError):
+                    if self.prm['gif_snaps']:
+                        for step in frames:
+                            update(step)
+                    print('MP4 export requires FFmpeg. Use gif_snaps=True for PDF snapshots.')
+                    return
+            with plt.rc_context({'animation.ffmpeg_path': binary} if binary else {}):
+                writer = animation.FFMpegWriter(fps=fps, codec='libx264')
+                title = self.get_plot_title(self.prm['steps'])
+                with writer.saving(fig, os.path.join(self.save_dir, title + '.mp4'), fig.dpi):
+                    for step in frames:
+                        update(step)
+                        writer.grab_frame()
+        finally:
+            plt.close(fig)
 
     def _history_mode(self):
         # Subclasses and instance-level hooks can consume intermediate states.
@@ -477,7 +673,7 @@ class Simulation:
         Averages the simulation over the number of 'runs'.
 
         :param n_jobs: override the configured worker count for this call.
-        :return: a list containing the average value at each 'step' of the simulation.
+        :return: a mean per step, or None at steps with any undefined observations
         """
         print('Running simulation {} times'.format(self.prm['runs']))
 
@@ -510,8 +706,8 @@ class Simulation:
             raise ValueError('simulation runs returned different timeline lengths')
 
         avg_results = []
-        for t in range(result_length):
-            avg_results.append(np.mean([sim_results[r][t] for r in range(self.prm['runs'])]))
+        for values in zip(*sim_results):
+            avg_results.append(None if None in values else np.mean(values))
 
         return avg_results
 

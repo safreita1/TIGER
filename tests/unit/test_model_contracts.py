@@ -187,7 +187,7 @@ def test_zero_budget_and_edge_diffusion():
 def test_threshold_attributes_and_competing_priorities():
     graph = nx.path_graph(3)
     nx.set_node_attributes(graph, {0: 2, 1: 1, 2: 2}, 'quota')
-    options = dict(model='linear_threshold', seeds=[0], weight=None, threshold='quota', steps=3)
+    options = dict(model='linear_threshold', seeds=[0], edge_fields={}, threshold='quota', steps=3)
     model = Influence(graph, **options)
     assert not model._absorbed()
     model.run_linear_threshold_step()

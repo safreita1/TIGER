@@ -44,7 +44,7 @@ def test_batched_model_state_and_seeds():
             (Diffusion, dict(model='SIR', c=0.5, b=0.7, d=0.1)),
             (Diffusion, dict(c=0.3, diffusion='min', method='rnd_node', k=2)),
             (Influence, dict(seeds=[0], probability=0.7)),
-            (Influence, dict(model='linear_threshold', seeds=[1, 3], threshold=1, weight=None)),
+            (Influence, dict(model='linear_threshold', seeds=[1, 3], threshold=1)),
             (Influence, dict(model='competitive_cascade', message_seeds={'a': [1], 'b': [3]},
                              probability=0.8, tracked_state='a')),
             (Influence, dict(model='voter', initial_state={n: n % 2 for n in graph})),

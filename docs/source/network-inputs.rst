@@ -16,7 +16,7 @@ What is supported out of the box?
 
 .. raw:: html
 
-   <p>Use a toy graph to check a calculation, a generator to vary one property, or a dataset to study a particular network. TIGER 0.9.0 provides four generators, fourteen named datasets, and ten toy graphs. Names are case-sensitive. Print the installed version’s catalog rather than guessing a loader key:</p><pre><code>from graph_tiger.graphs import graph_loader, get_graph_options
+   <p>Use a toy graph to check a calculation, a generator to vary one property, or a dataset to study a particular network. TIGER 0.9.0 provides eleven generators, fourteen named datasets, and ten toy graphs. Names are case-sensitive. Print the installed version’s catalog rather than guessing a loader key:</p><pre><code>from graph_tiger.graphs import graph_loader, get_graph_options
 
    print(get_graph_options())
    G = graph_loader(&quot;karate&quot;)
@@ -38,7 +38,92 @@ Generate a synthetic network
    ER = graph_loader(&quot;ER&quot;, n=100, p=0.05, seed=17)
    WS = graph_loader(&quot;WS&quot;, n=100, m=4, p=0.1, seed=17)
    BA = graph_loader(&quot;BA&quot;, n=100, m=3, seed=17)
-   CSF = graph_loader(&quot;CSF&quot;, n=100, m=3, p=0.3, seed=17)</code></pre><p>Use valid NetworkX generator parameters: for example, BA and CSF require 1 ≤ m &lt; n. In WS, <code>m</code> is the number of ring neighbors, not the number of edges added by a growing node; choose an even value for the intended symmetric ring degree. These generators need no dataset downloads.</p>
+   CSF = graph_loader(&quot;CSF&quot;, n=100, m=3, p=0.3, seed=17)</code></pre><p>Use integer sizes and probabilities in [0, 1]. BA and CSF require 1 ≤ m &lt; n. WS uses a ring with 2 floor(m/2) neighbors. Counts of zero or one leave all vertices isolated. Setting m equal to n gives a complete graph for n ≥ 2. No generator downloads data.</p>
+
+To isolate the effect of communities, hold the number of sites and
+expected number of links roughly constant. In this example, each site has
+59 possible neighbors in its own block and 60 outside. Choose the internal
+probability to give each site six neighbors on average.
+
+.. code-block:: python
+
+   from graph_tiger.graphs import graph_loader
+
+   outside = .004
+   inside = (6 - 60 * outside) / 59
+   p = [[inside, outside], [outside, inside]]
+   graph = graph_loader('SBM', sizes=[60, 60], p=p, seed=17)
+   print(len(graph), graph.size())
+
+The other generators let you choose which property to hold fixed.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Key
+     - What varies across draws
+     - Arguments
+   * - ``GNM``
+     - Links vary while their count stays fixed.
+     - ``n=120, m=360``
+   * - ``SWAP``
+     - Rewire a copy of an existing graph while preserving each site's degree.
+     - ``graph=graph, swaps=10, max_tries=500``
+   * - ``RR``
+     - Every vertex has degree ``d``. The product of n and d must be even.
+     - ``n=120, d=6``
+   * - ``CL``
+     - Chung–Lu uses relative degree weights. Excluding loops can reduce expected degrees.
+     - ``weights=[2, 10] * 60``
+   * - ``RGG``
+     - Sample points in a unit cube of dimension ``dim`` and join nearby sites.
+     - ``n=120, radius=.14, dim=2``
+   * - ``SBM``
+     - Each block pair has its own edge probability.
+     - ``sizes=[60, 60], p=p``
+   * - ``DCSBM``
+     - Within each block, vary each site's propensity to form links.
+     - ``sizes=[60, 60], p=p, theta=[.5, 1.5] * 60``
+
+TIGER uses a simple Bernoulli variant of the degree correction in
+`Karrer and Newman (2011) <https://doi.org/10.1103/PhysRevE.83.016107>`_.
+Multiply the block probability by the two endpoint propensities. Their
+mean must be one in each block. A probability above one raises an error.
+
+For a random comparison, draw a fresh ``SWAP`` graph from the same input
+for each seed. Swaps can cancel or disconnect the graph. Supply
+``edge_attributes`` for new links if the input carries edge data.
+A finite sequence of swaps does not guarantee uniform sampling.
+
+For a targeted comparison, use the same degree constraint in ``optimize``.
+Here each site has two neighbors, and the objective is to shorten the
+links without disconnecting the network.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.graphs import graph_loader
+   from graph_tiger.evaluation import evaluate
+   from graph_tiger.optimization import optimize
+
+   graph = nx.cycle_graph([0, 4, 1, 5, 2, 6, 3, 7])
+   sample = graph_loader('SWAP', graph=graph, swaps=2, seed=17)
+   assert dict(sample.degree()) == dict(graph.degree())
+
+   def length(g):
+       return sum(abs(u - v) for u, v in g.edges)
+
+   plan = optimize(graph, 'rewire_edge', 1, length, 'minimize',
+                   mode='degree_preserving', budget_unit='swaps', connectivity='require')
+   result = evaluate(graph, plan, metrics=length, trace='graph')
+   assert result['scores']['length'] < length(graph)
+
+The toy graphs ``c4_2_bridge`` and ``c4_3_bridge`` preserve parallel links.
+For a simple-graph plan, use ``graph_loader('c4_3_bridge', simple=True)``.
+This records each count under ``multiplicity``. Set
+``edge_fields={'strength': 'multiplicity'}`` when parallel links represent
+additive strength. A failure of that projected edge removes all copies.
+
 
 .. _network-inputs-datasets:
 
@@ -197,11 +282,14 @@ Before measuring the graph, compare its node count, edge count and direction wit
 Which operations read weights?
 ------------------------------
 
-A link weight can mean distance, strength or capacity. The table describes
-direct calls and simulation classes. For ``evaluate`` and ``optimize``,
-:ref:`specify what the weights mean <weighted-plans>` explicitly.
+A rail link can have both a duration and a passenger count. Map the
+attribute names once with ``edge_fields={'distance': 'minutes', 'strength': 'traffic'}``.
+Routing then minimizes minutes and an adjacency spectrum uses traffic.
+For a file read with ``read_weighted_edgelist``, choose the role explicitly,
+for example ``edge_fields={'distance': 'weight'}``. Check that every link
+has the selected attributes. See :ref:`weighted-plans` for the role table,
+model defaults and a complete example of adding a new link.
 
 .. raw:: html
 
-   <div class="table-scroll"><table><thead><tr><th>Operation</th><th>TIGER 0.9.0 behavior</th></tr></thead><tbody><tr><td>Spectral measures and NetShield</td><td>Read the NetworkX weight attribute; missing weights mean 1.</td></tr><tr><td>Direct path measures, degree and betweenness attacks</td><td>Use unweighted degree or hop-based paths. Edge-degree attack score is d(u)d(v).</td></tr><tr><td>SIS and SIR</td><td>Use one transmission probability b per infected–susceptible edge; ignore edge weights.</td></tr><tr><td>Influence models</td><td>Independent and competitive cascades may follow directed edges and edge-specific probabilities. Linear threshold reads edge weights and node thresholds. Voter currently requires an undirected graph.</td></tr><tr><td>Motter–Lai</td><td>Unweighted shortest-path betweenness; input edge weights are not traffic distances.</td></tr><tr><td>Local load sharing</td><td>Defaults use intact unweighted degree for initial load and recipient weights; supplied loads, capacities, failures, and headroom-based allocation policies are also supported.</td></tr><tr><td>Crucitti</td><td>Initial incident-edge efficiency is 1; simulated efficiencies determine routing distances.</td></tr></tbody></table></div><p>A spectral diagnostic computed from weighted contacts need not describe an unweighted epidemic on those same links. For an unweighted study, set every weight to 1 before both selection and simulation. Some karate-club examples retain NetworkX’s supplied weights; the preventive-defense and SIR-ensemble studies explicitly use unit weights.</p>
     <p><a href="api-graphs.html">Graph loader API and source</a> · <a href="measures.html">Robustness measures</a></p>

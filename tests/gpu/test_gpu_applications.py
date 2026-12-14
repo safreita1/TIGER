@@ -49,7 +49,7 @@ def test_linear_threshold_cpu_gpu_parity():
     graph = nx.barabasi_albert_graph(250, 4, seed=17)
     params = {
         'model': 'linear_threshold', 'seeds': {0, 1},
-        'threshold': 2, 'weight': None, 'runs': 1, 'steps': 8,
+        'threshold': 2, 'runs': 1, 'steps': 8,
         'seed': 17
     }
     cpu = Influence(graph, backend='cpu', **params)
@@ -77,6 +77,14 @@ def test_competitive_influence_cpu_gpu_parity(tie_break):
 
     assert gpu.run_single_sim() == cpu.run_single_sim()
     assert gpu.state == cpu.state
+
+
+def test_eigenvector_rankings_on_device():
+    if not networkx_gpu_status()['available'] or not gpu_available():
+        pytest.skip('CUDA backends unavailable')
+    for graph, method, expected in [(nx.graph_atlas(436), 'eig_line_edge', [(3, 6)]),
+                                    (nx.path_graph(101), 'eig_node', [50])]:
+        assert run_attack_method(graph, method, k=1, backend='gpu') == expected
 
 
 def test_networkx_centrality_attack_and_defense_parity():
@@ -195,3 +203,46 @@ def test_dispatch_after_topology_edits():
             value = run_measure(graph, 'average_clustering_coefficient', backend=backend,
                                 min_gpu_nodes=0, raw=True)
             assert value == pytest.approx(expected)
+
+
+def test_edge_field_device_parity():
+    if not gpu_available():
+        pytest.skip('CUDA device unavailable')
+    graph = nx.path_graph(120)
+    for u, v in graph.edges:
+        graph[u][v].update(flow=(u % 5 + 1) / 5, g=u % 3 + 1, p=u % 4 / 3, weight=20)
+    fields = {'strength': 'flow', 'conductance': 'g', 'probability': 'p'}
+    for name in ['spectral_radius', 'natural_connectivity', 'algebraic_connectivity', 'effective_resistance']:
+        cpu = run_measure(graph, name, edge_fields=fields, backend='cpu', raw=True)
+        gpu = run_measure(graph, name, edge_fields=fields, backend='gpu', raw=True)
+        assert gpu == pytest.approx(cpu, rel=1e-6)
+    for model, options in [('SIS', {'c': .4}), ('SIR', {'c': .4}),
+                           ('independent_cascade', {'seeds': {0, 2, 30}}),
+                           ('linear_threshold', {'seeds': {1, 2}, 'threshold': .7}),
+                           ('competitive_cascade', {'message_seeds': {1: [3], 2: [6]}})]:
+        cls = Diffusion if model in ['SIS', 'SIR'] else Influence
+        params = dict(model=model, edge_fields=fields, runs=1, steps=8, seed=13, **options)
+        cpu = cls(graph, backend='cpu', **params)
+        gpu = cls(graph, backend='gpu', **params)
+        assert gpu.run_single_sim() == cpu.run_single_sim()
+        if cls is Diffusion:
+            assert cpu.infected == gpu.infected and cpu.vaccinated == gpu.vaccinated
+    if networkx_gpu_status()['available']:
+        # Ignore a misleading default weight and converge on long, nearly tied paths.
+        for u, v in graph.edges:
+            graph[u][v]['weight'] = 1 + u % 5
+        assert run_attack_method(graph, 'pr_node', k=2, backend='gpu') == run_attack_method(graph, 'pr_node', k=2)
+
+
+def test_weighted_complete_graph_modes():
+    if not gpu_available():
+        pytest.skip('CUDA device unavailable')
+    n = 101
+    graph = nx.complete_graph(n)
+    for value in [1e-9, 1e6]:
+        nx.set_edge_attributes(graph, value, 'g')
+        expected = {'effective_resistance': 4 / value, 'number_spanning_trees': (n * value) ** 4 / n,
+                    'algebraic_connectivity': n * value}
+        for name, result in expected.items():
+            found = run_measure(graph, name, k=5, backend='gpu', raw=True, edge_fields={'conductance': 'g'})
+            assert found == pytest.approx(result, rel=1e-7, abs=0)

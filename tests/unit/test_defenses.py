@@ -99,8 +99,37 @@ def test_method_selection():
                 graph_.add_edge(u, v)
 
 
+def test_direct_node_defenses():
+    import numpy as np
+    import pytest
+    from graph_tiger import defenses
+    from graph_tiger.attacks import run_attack_method
+
+    graph = nx.barbell_graph(4, 2)
+    for u, v in graph.edges:
+        graph[u][v].update(flow=1 + u + 2 * v, time=1 + (u * v) % 4)
+    fields = dict(strength='flow', distance='time')
+    original = graph.copy()
+    for method in get_defense_methods():
+        if get_defense_category(method) != 'node':
+            continue
+        options = dict(edge_fields=fields)
+        if method == 'rnd_node':
+            options = dict(rng=np.random.RandomState(17))
+        expected = run_defense_method(graph, method, k=2, seed=17, edge_fields=fields)
+        assert defenses.methods[method](graph, k=2, **options) == expected
+    for method in ['ib_node', 'rb_node']:
+        options = dict(k=2, approx=4, seed=17, edge_fields=fields)
+        assert defenses.methods[method](graph, **options) == run_attack_method(graph, method, **options)
+    for method in ['add_edge_pr', 'add_edge_eig']:
+        with pytest.raises(ValueError, match='CPU'):
+            run_defense_method(graph, method, k=1, edge_fields=fields, backend='gpu')
+    assert nx.utils.graphs_equal(graph, original)
+
+
 def main():
     test_defense_strength()
+    test_direct_node_defenses()
     test_missing_links_follow_node_order()
     test_eigenvector_addition_after_fragmentation()
     test_eigenvector_addition_on_separate_paths()

@@ -1,4 +1,5 @@
 import math
+from random import Random
 
 import networkx as nx
 
@@ -72,17 +73,20 @@ def test_invalid_simulation_options():
 def test_live_influence_link_validation():
     graph = nx.path_graph(4)
     nx.set_edge_attributes(graph, 0., 'chance')
-    independent = dict(start='independent_cascade', seeds=[0], probability='chance')
+    nx.set_edge_attributes(graph, 1., 'share')
+    independent = dict(start='independent_cascade', seeds=[0])
     competitive = dict(start='competitive_cascade', message_seeds={1: [0], 2: [2]},
                        probability={1: 'chance', 2: 0})
-    threshold = dict(start='linear_threshold', seeds=[0], weight='share', threshold=1)
+    threshold = dict(start='linear_threshold', seeds=[0], threshold=1)
     for start in [independent, competitive, threshold]:
+        fields = {'strength': 'share'} if start == threshold else (
+            {'probability': 'chance'} if start == independent else {})
         invalid = [{'share': -1}, {'share': math.nan}] if start == threshold else [{}, {'chance': 1.2}]
         for data in invalid:
             edit = {'actions': [{'added': [(0, 3)], 'attributes': [data]}]}
-            rejected(evaluate, graph, scenarios={'timeline': [start, edit, {'advance': 1}]})
+            rejected(evaluate, graph, edge_fields=fields, scenarios={'timeline': [start, edit, {'advance': 1}]})
         edit = {'actions': [{'added': [(0, 3)], 'attributes': [{'chance': 1, 'share': 1}]}]}
-        result = evaluate(graph, metrics='active_count', scenarios={'timeline': [start, edit, {'advance': 1}]})
+        result = evaluate(graph, metrics='active_count', edge_fields=fields, scenarios={'timeline': [start, edit, {'advance': 1}]})
         assert result['scores']['active_count'] == (3 if start == threshold else 2)
     assert not graph.has_edge(0, 3)
 
@@ -111,6 +115,10 @@ def test_priority_permutation():
 
 
 def test_sampled_centralities_follow_trial_seeds():
+    for k in [1, 2, 6]:
+        value = run_measure(nx.complete_graph(6), 'average_edge_betweenness', k=k, seed=1, raw=True)
+        assert math.isclose(value, 1)
+
     graph = nx.path_graph(12)
     options = dict(vertex_score=dict(kind='betweenness', node=3, k=3),
                    edge_score=dict(kind='betweenness', edge=(4, 5), k=3))
@@ -118,7 +126,10 @@ def test_sampled_centralities_follow_trial_seeds():
     for trial in result['cases'][0]['trials']:
         seed = trial['seed']
         assert trial['scores']['vertex_score'] == nx.betweenness_centrality(graph, k=3, seed=seed)[3]
-        assert trial['scores']['edge_score'] == nx.edge_betweenness_centrality(graph, k=3, seed=seed)[4, 5]
+        # Each sampled source sends one path to each node on the opposite side.
+        pivots = Random(seed).sample(list(graph), 3)
+        crossings = sum(7 if v < 5 else 5 for v in pivots)
+        assert math.isclose(trial['scores']['edge_score'], crossings / (3 * 11))
     assert result == evaluate(graph, metrics=list(options), measure_options=options, trials=4,
                               seed=17, n_jobs=2)
 
@@ -141,7 +152,17 @@ def test_centrality_sample_counts():
     assert result['scores']['edge_score'] == nx.edge_betweenness_centrality(graph)[1, 2]
 
 
+def test_scenario_weight_scale():
+    graph = nx.path_graph(5)
+    for scale in [1., 1e308, 1e-320]:
+        cases = [dict(weight=scale), dict(weight=scale, remove_nodes=[2])]
+        result = evaluate(graph, scenarios=cases, aggregate='mean', metrics=['largest_connected_component', 'smallest'],
+                          reducers={'smallest': lambda history: min(s['edges'] for s in history)})
+        assert result['scores'] == {'largest_connected_component': 3.5, 'smallest': 3.}
+
+
 def main():
+    test_scenario_weight_scale()
     test_oversized_exact_budget_is_infeasible()
     test_centrality_sample_counts()
     test_sampled_centralities_follow_trial_seeds()

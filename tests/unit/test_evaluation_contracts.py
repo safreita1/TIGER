@@ -48,26 +48,26 @@ def test_invalid_event_sequences(events, reason):
 @pytest.mark.parametrize('options,reason', [
     (dict(disconnected='ignore'), 'disconnected'), (dict(metrics=['diameter'] * 2), 'unique'),
     (dict(metrics='delivered'), 'supply trips'), (dict(metrics='detection_delay'), 'penalty'),
-    (dict(metrics='log_spanning_trees', weight='length'), 'conductance'),
-    (dict(metrics='resistance_decrease', weight='length'), 'unit graph'),
-    (dict(metrics='transitivity', weight='length'), 'unit graph'),
-    (dict(metrics='reference_efficiency_ratio', weight='length'), 'unit graph'),
-    (dict(metrics='spectral_radius', weight='length'), 'weight interpretation'),
+    (dict(metrics='log_spanning_trees', edge_fields={'conductance': 'missing'}), 'conductance'),
+    (dict(metrics='resistance_decrease', edge_fields={'conductance': ''}), 'attribute'),
+    (dict(metrics='transitivity', edge_fields={'strength': None}), 'attribute'),
+    (dict(metrics='reference_efficiency_ratio', edge_fields={'distance': 'missing'}), 'distance'),
+    (dict(metrics='spectral_radius', edge_fields={'strength': 1}), 'attribute'),
     (dict(metrics=lambda _: [1]), 'scalar'),
     (dict(scenarios=dict(timeline=[], remove_nodes=[])), 'fixed outages'),
     (dict(scenarios=dict(bad=True)), 'scenario option'),
     (dict(plan=dict(actions=[dict(added=[(0, 2)])]), scenarios=dict(timeline=[])), 'decision slot'),
-    (dict(plan={}), 'actions'), (dict(weight_kind='flow'), 'weight interpretation'),
+    (dict(plan={}), 'actions'), (dict(edge_fields={'flow': 'length'}), 'edge_fields'),
     (dict(measure_options={'diameter': 1}), 'dictionary'),
-    (dict(connectivity='none'), 'connectivity rule'), (dict(weight='length', backend='gpu'), 'CPU'),
+    (dict(connectivity='none'), 'connectivity rule'), (dict(metrics='diameter', edge_fields={'distance': 'length'}, backend='gpu'), 'CPU'),
     (dict(metrics=[]), 'at least one metric'), (dict(scenarios=[{}, {}]), 'explicit aggregate'),
     (dict(aggregate='median'), 'mean'), (dict(backend='tpu'), 'backend'),
     (dict(trials=0), 'trials'), (dict(scenarios={'weight': 0}), 'weights'),
     (dict(scenarios={'timeline': [dict(start='SIS')]}, reducers={'prevalence': len}), 'process output'),
     (dict(scenarios={'timeline': [dict(start='SIS')]}, backend='gpu'), 'CPU'),
-    (dict(scenarios={'timeline': [dict(start='SIS')]}, weight='length'), 'separate projections'),
-    (dict(scenarios={'timeline': [dict(attack='id_node')]}, weight='length'), 'unweighted'),
-    (dict(scenarios={'timeline': [dict(defense='id_node')]}, weight='length'), 'unweighted'),
+    (dict(scenarios={'timeline': [dict(start='SIS', b=.5)]}, edge_fields={'probability': 'length'}), 'probability'),
+    (dict(scenarios={'timeline': [dict(attack='id_node')]}, edge_fields={'strength': 'absent'}), 'strength'),
+    (dict(scenarios={'timeline': [dict(defense='id_node')]}, edge_fields={'strength': 'absent'}), 'strength'),
     (dict(reducers={'transitivity': len}), 'override')])
 def test_evaluation_contract(options, reason):
     graph = nx.path_graph(4)
@@ -82,8 +82,9 @@ def test_invalid_graph_and_disconnect_policies():
         evaluate(nx.DiGraph(), metrics='diameter')
     weighted = nx.path_graph(3)
     weighted[0][1]['weight'] = 2
-    with pytest.raises(ValueError, match='unit weights'):
-        evaluate(weighted, metrics='diameter')
+    assert evaluate(weighted, metrics='diameter')['scores']['diameter'] == 2
+    with pytest.raises(ValueError, match='distance'):
+        evaluate(weighted, metrics='diameter', edge_fields={'distance': 'weight'})
     with pytest.raises(ValueError, match='connected graph'):
         evaluate(nx.empty_graph(3), disconnected='raise', metrics='diameter')
     with pytest.raises(ValueError, match='separates'):

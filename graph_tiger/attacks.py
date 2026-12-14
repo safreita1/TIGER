@@ -6,8 +6,9 @@ from itertools import combinations
 import numpy as np
 from scipy.sparse.linalg import eigsh
 
+from graph_tiger._edge_fields import degree_factors, normalized_strength, validated_graph
 from graph_tiger.simulations import Simulation
-from graph_tiger.measures import run_measure, _betweenness_samples
+from graph_tiger.measures import run_measure, _betweenness_samples, _edge_betweenness
 from graph_tiger.graphs import graph_loader
 from graph_tiger.utils import (
     get_adjacency_spectrum,
@@ -25,7 +26,7 @@ def _component_status(original, current):
 
 
 def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
-                      min_gpu_nodes=None):
+                      min_gpu_nodes=None, edge_fields=None):
     """
     Runs a specified attack on an undirected graph, returning a list of nodes or edges.
 
@@ -47,6 +48,7 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
         raise ValueError('min_gpu_nodes must be nonnegative')
     if not isinstance(k, (int, np.integer)) or k < 0:
         raise ValueError('k must be a nonnegative integer')
+    graph, fields = validated_graph(graph, edge_fields)
     if k == 0:
         return []
 
@@ -59,17 +61,26 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
 
     if method in ['rnd_node', 'rnd_edge']:
         return methods[method](graph, k, rng=rng)
+    if '_line_edge' in method:
+        if method == 'deg_line_edge':
+            return methods[method](graph, k)
+        return methods[method](graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes)
+
+    if ((method.startswith(('ib_', 'rb_')) and 'distance' in fields)
+            or (method in ['pr_node', 'eig_node'] and 'strength' in fields)):
+        if backend == 'gpu':
+            raise ValueError('weighted centrality ranking requires the CPU')
+        backend = 'cpu'
     if method in ['ib_node', 'rb_node', 'ib_edge', 'rb_edge']:
         approx = np.inf if approx is None else approx
-        return methods[method](graph, k, approx=approx, seed=seed,
+        return methods[method](graph, k, approx=approx, seed=seed, edge_fields=fields,
                                backend=backend, min_gpu_nodes=min_gpu_nodes)
 
-    if method in ['ns_node', 'pr_node', 'eig_node', 'ns_line_edge',
-                  'pr_line_edge', 'eig_line_edge']:
-        return methods[method](graph, k, backend=backend,
+    if method in ['ns_node', 'pr_node', 'eig_node']:
+        return methods[method](graph, k, backend=backend, edge_fields=fields,
                                min_gpu_nodes=min_gpu_nodes)
 
-    return methods[method](graph, k)
+    return methods[method](graph, k, edge_fields=fields)
 
 
 def _top_nodes(graph, centrality, k):
@@ -119,7 +130,7 @@ def get_attack_category(method):
     return category
 
 
-def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None):
+def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None):
     """
     Get k nodes to attack based on the NetShield algorithm :cite:`tong2010vulnerability`.
 
@@ -132,7 +143,12 @@ def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None):
         sparse_graph = graph
         nodes_graph = list(range(graph.shape[0]))
     else:
-        sparse_graph = get_sparse_graph(graph)
+        key = (edge_fields or {}).get('strength')
+        if key:
+            graph, _ = validated_graph(graph, edge_fields)
+            graph = normalized_strength(graph, key)
+            edge_fields = {'strength': key}
+        sparse_graph = get_sparse_graph(graph, edge_fields)
         nodes_graph = list(graph.nodes)
 
     if k == 0:
@@ -152,7 +168,7 @@ def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None):
     else:
         lam, u = get_adjacency_spectrum(
             graph, k=1, which='LA', backend=backend,
-            min_gpu_nodes=min_gpu_nodes, operation='netshield'
+            min_gpu_nodes=min_gpu_nodes, operation='netshield', edge_fields=edge_fields
         )
         if len(lam) > 1:
             largest = int(np.argmax(lam))
@@ -177,9 +193,23 @@ def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None):
 
     return [nodes_graph[idx] for idx in nodes]
 
-def get_node_pr(graph, k=3, backend='cpu', min_gpu_nodes=None):
+def _pagerank(graph, backend, min_gpu_nodes, edge_fields=None):
+    """Resolve close scores before the seven-decimal policy tie break."""
+    dispatch = networkx_backend_kwargs(graph, backend, min_gpu_nodes, operation='pagerank')
+    key = (edge_fields or {}).get('strength')
+    graph = normalized_strength(graph, key)
+    if dispatch.get('backend') == 'cugraph' and key is None:
+        # cuGraph's unweighted float32 path can stall at this tolerance.
+        key = 'weight'
+        if any(key in data for _, _, data in graph.edges(data=True)):
+            graph = graph.copy()
+            nx.set_edge_attributes(graph, 1., key)
+    return nx.pagerank(graph, alpha=0.85, tol=1e-10, max_iter=500, weight=key, **dispatch)
+
+
+def get_node_pr(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None):
     """
-    Get k nodes to attack based on top PageRank entries :cite`page1999pagerank`.
+    Get k nodes to attack based on top PageRank entries :cite:`page1999pagerank`.
 
     :param graph: an undirected NetworkX graph
     :param k: number of nodes to attack
@@ -187,16 +217,49 @@ def get_node_pr(graph, k=3, backend='cpu', min_gpu_nodes=None):
     :return: a list of nodes to attack
     """
 
-    dispatch = networkx_backend_kwargs(
-        graph, backend, min_gpu_nodes, operation='pagerank'
-    )
-    centrality = nx.pagerank(graph, alpha=0.85, **dispatch)
+    centrality = _pagerank(graph, backend, min_gpu_nodes, edge_fields)
     nodes = _top_nodes(graph, centrality, k)
 
     return nodes
 
 
-def get_node_eig(graph, k=3, backend='cpu', min_gpu_nodes=None):
+def _principal_centrality(graph, backend, min_gpu_nodes, edge_fields=None):
+    """Project the uniform start of power iteration onto the leading eigenspace."""
+    key = (edge_fields or {}).get('strength')
+    support = nx.subgraph_view(graph, filter_edge=lambda u, v: graph[u][v][key] > 0) if key else graph
+    pairs = []
+    for nodes in nx.connected_components(support):
+        component = graph.subgraph(nodes)
+        values, vectors = get_adjacency_spectrum(
+            component, k=1, edge_fields={'strength': key} if key else None,
+            backend=backend, min_gpu_nodes=min_gpu_nodes
+        )
+        pairs.append((values[-1], abs(vectors[:, -1]), list(component)))
+
+    largest = max(value for value, _, _ in pairs)
+    scores = dict.fromkeys(graph, 0.)
+    for value, vector, nodes in pairs:
+        if np.isclose(value, largest, rtol=1e-10, atol=1e-12):
+            scores.update(zip(nodes, vector * vector.sum()))
+    norm = np.linalg.norm(list(scores.values()))
+    return {node: score / norm for node, score in scores.items()}
+
+
+def _eigenvector_centrality(graph, backend, min_gpu_nodes, edge_fields=None):
+    """Use the same convergence rule for node, line-graph and edge-addition scores."""
+    graph = normalized_strength(graph, (edge_fields or {}).get('strength'))
+    dispatch = networkx_backend_kwargs(graph, backend, min_gpu_nodes, operation='eigenvector')
+    try:
+        return nx.eigenvector_centrality(graph, tol=1e-8, max_iter=500,
+                                         weight=(edge_fields or {}).get('strength'), **dispatch)
+    except nx.PowerIterationFailedConvergence:
+        # A small spectral gap can make power iteration slow even on a path.
+        if graph.is_directed():
+            raise
+        return _principal_centrality(graph, backend, min_gpu_nodes, edge_fields)
+
+
+def get_node_eig(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None):
     """
     Get k nodes to attack based on top eigenvector centrality entries
 
@@ -205,18 +268,13 @@ def get_node_eig(graph, k=3, backend='cpu', min_gpu_nodes=None):
     :return: a list of nodes to attack
     """
 
-    dispatch = networkx_backend_kwargs(
-        graph, backend, min_gpu_nodes, operation='eigenvector'
-    )
-    centrality = nx.eigenvector_centrality(
-        graph, tol=1E-3, max_iter=500, **dispatch
-    )
+    centrality = _eigenvector_centrality(graph, backend, min_gpu_nodes, edge_fields)
     nodes = _top_nodes(graph, centrality, k)
 
     return nodes
 
 
-def get_node_id(graph,  k=3):
+def get_node_id(graph,  k=3, edge_fields=None):
     """
     Get k nodes to attack based on Initial Degree (ID) Removal :cite:`beygelzimer2005improving`.
 
@@ -226,13 +284,13 @@ def get_node_id(graph,  k=3):
     :return: a list of nodes to attack
     """
 
-    centrality = dict(graph.degree())
+    centrality = dict(graph.degree(weight=(edge_fields or {}).get('strength')))
     nodes = heapq.nlargest(k, centrality, key=centrality.get)
 
     return nodes
 
 
-def get_node_rd(graph, k=3):
+def get_node_rd(graph, k=3, edge_fields=None):
     """
     Get k nodes to attack based on Recalculated Degree (RD) Removal :cite:`beygelzimer2005improving`.
 
@@ -245,7 +303,7 @@ def get_node_rd(graph, k=3):
 
     nodes = []
     for _ in range(k):
-        u = get_node_id(graph_, k=1)[0]
+        u = get_node_id(graph_, k=1, edge_fields=edge_fields)[0]
 
         nodes.append(u)
         graph_.remove_node(u)
@@ -254,7 +312,7 @@ def get_node_rd(graph, k=3):
 
 
 def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
-                min_gpu_nodes=None):
+                min_gpu_nodes=None, edge_fields=None):
     """
     Get k nodes to attack based on Initial Betweenness (IB) Removal :cite:`beygelzimer2005improving`.
 
@@ -272,7 +330,7 @@ def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
         operation='average_vertex_betweenness', exact=samples is None
     )
     centrality = nx.betweenness_centrality(
-        graph, k=samples, seed=seed, **dispatch
+        graph, k=samples, seed=seed, weight=(edge_fields or {}).get('distance'), **dispatch
     )
     nodes = _top_nodes(graph, centrality, k)
 
@@ -280,7 +338,7 @@ def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
 
 
 def get_node_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
-                min_gpu_nodes=None):
+                min_gpu_nodes=None, edge_fields=None):
     """
     Get k nodes to attack based on Recalculated Betweenness (RB) Removal :cite:`beygelzimer2005improving`.
 
@@ -296,7 +354,7 @@ def get_node_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     nodes = []
     for _ in range(k):
         u = get_node_ib(
-            graph_, k=1, approx=approx, seed=seed, backend=backend,
+            graph_, k=1, edge_fields=edge_fields, approx=approx, seed=seed, backend=backend,
             min_gpu_nodes=min_gpu_nodes
         )[0]
 
@@ -401,7 +459,7 @@ def get_edge_line_deg(graph, k=3):
     return get_node_id(line_graph, k=k)
 
 
-def get_edge_id(graph, k=3):
+def get_edge_id(graph, k=3, edge_fields=None):
     """
     Get k edges to attack based on Initial Degree (ID) Removal :cite:`holme2002attack`.
 
@@ -411,13 +469,15 @@ def get_edge_id(graph, k=3):
     :return: a list of edge tuples to attack
     """
 
-    centrality = {(u, v): graph.degree(u) * graph.degree(v) for u, v in graph.edges}
+    key = (edge_fields or {}).get('strength')
+    degree = degree_factors(graph, key)
+    centrality = {(u, v): degree[u] * degree[v] for u, v in graph.edges}
     edges = heapq.nlargest(k, centrality, key=centrality.get)
 
     return edges
 
 
-def get_edge_rd(graph, k=3):
+def get_edge_rd(graph, k=3, edge_fields=None):
     """
     Get k edges to attack based on Recalculated Degree (RD) Removal :cite:`holme2002attack`.
 
@@ -430,7 +490,7 @@ def get_edge_rd(graph, k=3):
 
     edges = []
     for _ in range(k):
-        u, v = get_edge_id(graph_, k=1)[0]
+        u, v = get_edge_id(graph_, k=1, edge_fields=edge_fields)[0]
 
         edges.append((u, v))
         graph_.remove_edge(u, v)
@@ -439,7 +499,7 @@ def get_edge_rd(graph, k=3):
 
 
 def get_edge_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
-                min_gpu_nodes=None):
+                min_gpu_nodes=None, edge_fields=None):
     """
     Get k edges to attack based on Initial Betweenness (IB) Removal :cite:`holme2002attack`.
 
@@ -455,8 +515,8 @@ def get_edge_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
         graph, backend, min_gpu_nodes,
         operation='average_edge_betweenness'
     )
-    centrality = nx.edge_betweenness_centrality(
-        graph, k=samples, seed=seed, **dispatch
+    centrality = _edge_betweenness(
+        graph, k=samples, seed=seed, weight=(edge_fields or {}).get('distance'), **dispatch
     )
     edges = _top_edges(graph, centrality, k)
 
@@ -464,7 +524,7 @@ def get_edge_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
 
 
 def get_edge_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
-                min_gpu_nodes=None):
+                min_gpu_nodes=None, edge_fields=None):
     """
     Get k edges to attack based on Recalculated Betweenness (RB) Removal :cite:`holme2002attack`.
 
@@ -480,7 +540,7 @@ def get_edge_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
 
     for _ in range(k):
         u, v = get_edge_ib(
-            graph_, k=1, approx=approx, seed=seed, backend=backend,
+            graph_, k=1, edge_fields=edge_fields, approx=approx, seed=seed, backend=backend,
             min_gpu_nodes=min_gpu_nodes
         )[0]
 
@@ -630,6 +690,7 @@ class Attack(Simulation):
             defense = run_defense_method(
                 self.graph_, self.prm['defense'], self.prm['k_d'],
                 seed=self.get_random_seed(), backend=self.prm['backend'],
+                edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                 min_gpu_nodes=self.prm['min_gpu_nodes']
             )
             if get_defense_category(self.prm['defense']) == 'node':
@@ -644,6 +705,7 @@ class Attack(Simulation):
                 self.graph_, self.prm['attack'], self.prm['steps'],
                 approx=self.prm['attack_approx'], seed=attack_seed,
                 backend=self.prm['backend'],
+                edge_fields=self.edge_fields,
                 min_gpu_nodes=self.prm['min_gpu_nodes']
             )
 
@@ -659,6 +721,7 @@ class Attack(Simulation):
         measure = run_measure(
             self.graph_, self.prm['robust_measure'],
             backend=self.prm['backend'],
+            edge_fields=self.edge_fields,
             min_gpu_nodes=self.prm['min_gpu_nodes']
         )
 
@@ -674,6 +737,7 @@ class Attack(Simulation):
             'status': _component_status(self.graph, self.graph_),
             'failed': len(failed),
             'blocked': len(attempted) - len(failed),
+            'failed_edges': attempted if get_attack_category(self.prm['attack']) == 'edge' else [],
             'edges_added': self.edge_changes.get('added', []),
             'edges_removed': self.edge_changes.get('removed', []),
             'measure': measure,
@@ -700,8 +764,7 @@ class Attack(Simulation):
 
             self.track_simulation(step + 1)
 
-        results = [self.sim_info[step]['measure'] if self.sim_info[step]['measure'] is not None else 0
-                   for step in range(self.prm['steps'] + 1)]
+        results = [self.sim_info[step]['measure'] for step in range(self.prm['steps'] + 1)]
         return results
 
 

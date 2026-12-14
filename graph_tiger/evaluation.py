@@ -5,12 +5,14 @@ from concurrent.futures import TimeoutError as FutureTimeoutError
 from copy import deepcopy
 from functools import partial
 from hashlib import sha256
+from itertools import chain
 import math
 from numbers import Integral, Real
 from random import Random
 
 import networkx as nx
 
+from graph_tiger._edge_fields import attribute_source, native_number, validate_data, validated_graph
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.attacks import get_attack_category, run_attack_method
 from graph_tiger.defenses import get_defense_category, run_defense_method
@@ -18,7 +20,7 @@ from graph_tiger.edge_manipulation import _apply_edge_edit
 from graph_tiger.measures import run_measure
 from graph_tiger.structure import structural_scores
 from graph_tiger.indices import cut_indices, _electrical, _resistance_decrease
-from graph_tiger.service import delivery, pair_service, _positive
+from graph_tiger.service import delivery, pair_service, _positive, _trips
 
 
 class _Infeasible(ValueError):
@@ -60,33 +62,31 @@ def _callback_copy(value, graph):
     return deepcopy(value, {id(node): node for node in graph})
 
 
-def _fingerprint(graph, weight=None):
+def _fingerprint(graph, edge_fields=None):
     """Identify the reference topology and the tie-breaking node order."""
 
     order = {v: i for i, v in enumerate(graph)}
     edges = sorted((min(order[u], order[v]), max(order[u], order[v])) for u, v in graph.edges)
-    if weight is not None or any('capacity' in data for _, _, data in graph.edges(data=True)):
-        nodes = list(graph)
-        edges = [(i, j, graph[nodes[i]][nodes[j]].get(weight), graph[nodes[i]][nodes[j]].get('capacity'))
-                 for i, j in edges]
+    fields = edge_fields or {}
+    keys = sorted(set(fields.values()) | {fields.get('capacity', 'capacity')})
+    nodes = list(graph)
+    edges = [(i, j, tuple(graph[nodes[i]][nodes[j]].get(key) for key in keys)) for i, j in edges]
     return sha256(repr((tuple(graph), edges)).encode('utf8')).hexdigest()
 
 
-def _validate_graph(graph, weight=None):
+def _validate_graph(graph, edge_fields=None):
     if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph):
         raise ValueError('plans require a simple undirected graph')
-    if weight is not None:
-        if not isinstance(weight, str) or any(not _positive(data.get(weight)) for _, _, data in graph.edges(data=True)):
-            raise ValueError('every edge needs a finite positive weight in the chosen field')
-    elif any(data.get('weight', 1) != 1 for _, _, data in graph.edges(data=True)):
-        raise ValueError('plans require unit weights, use an explicit unweighted copy')
+    return validated_graph(graph, edge_fields)
 
 
-def _apply(graph, actions, connectivity, protected, unavailable, weight=None, state=None):
+def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=None, state=None):
     """Commit edits to a private working copy, checking whole-action feasibility."""
 
     if connectivity not in ['allow', 'preserve', 'require']:
         raise ValueError('unknown connectivity rule')
+    fields = edge_fields or {}
+    capacity = fields.get('capacity', 'capacity')
     for action in actions:
         allowed = {'removed_nodes', 'removed', 'added', 'cost', 'protected_nodes', 'protected_edges',
                    'capacity', 'attributes', 'relays', 'repaired', 'repaired_nodes', 'blocked_nodes', 'blocked_edges', 'monitors'}
@@ -142,17 +142,16 @@ def _apply(graph, actions, connectivity, protected, unavailable, weight=None, st
             raise _Infeasible('retired edge is unavailable at the decision')
         _apply_edge_edit(graph, removed, added)
         for (u, v), data in zip(added, attributes):
-            graph[u][v].update(data)
-        if added:
-            _validate_graph(graph, weight)
+            graph[u][v].update(validate_data(data, fields))
         for u, v, amount in action.get('capacity', []):
             if not _positive(amount):
                 raise ValueError('provide a positive capacity increment')
             if not graph.has_edge(u, v):
                 raise _Infeasible('capacity requires an operating edge')
-            if 'capacity' not in graph[u][v]:
+            if capacity not in graph[u][v]:
                 raise ValueError('an upgrade requires an existing capacity')
-            graph[u][v]['capacity'] += amount
+            graph[u][v][capacity] = native_number(graph[u][v][capacity]) + native_number(amount)
+            validate_data(graph[u][v], fields)
         for key in ['blocked_nodes', 'blocked_edges', 'monitors']:
             for item in action.get(key, []):
                 edge = key == 'blocked_edges'
@@ -182,7 +181,7 @@ def _pairs(graph):
 
 
 def _observations(graph, reference, metrics, disconnected, measure_options, seed, backend, outcomes,
-                  weight=None, weight_kind='distance'):
+                  fields):
     if disconnected not in ['by_measure', 'raise', 'largest_component']:
         raise ValueError('unknown disconnected graph rule')
     if disconnected == 'raise' and (not graph or not nx.is_connected(graph)):
@@ -218,19 +217,23 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
                 options = measure_options.get(key, {})
                 if 'trips' not in options:
                     raise ValueError("supply trips in measure_options['delivered'] or the metric's own options")
-                deliveries[key] = delivery(graph, weight=weight, **options)
+                deliveries[key] = delivery(graph, edge_fields=fields, **options)
             value = deliveries[key][name]
         elif name in ['retained_efficiency', 'detour_fraction']:
             if service is None:
-                base, current, distance = reference, graph, weight
+                base, current, routes = reference, graph, fields
                 if 'original_pair_efficiency' in outcomes:
                     from graph_tiger.cascading import Cascading
 
-                    base = reference.copy()
-                    nx.set_edge_attributes(base, 1., 'distance')
-                    current = Cascading.get_efficiency_graph(graph)
-                    distance = 'distance'
-                service = pair_service(base, current, distance, **measure_options.get('detour_fraction', {}))
+                    if 'efficiency' in fields:
+                        base = Cascading.get_efficiency_graph(reference, fields)
+                    else:
+                        base = reference.copy()
+                        nx.set_edge_attributes(base, 1., 'distance')
+                    key = Cascading._efficiency_field(fields)
+                    current = Cascading.get_efficiency_graph(graph, {'efficiency': key})
+                    routes = {'distance': 'distance'}
+                service = pair_service(base, current, routes, **measure_options.get('detour_fraction', {}))
             value = service[name]
         elif name == 'detection_delay':
             miss = measure_options.get(name, {}).get('miss')
@@ -241,20 +244,21 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
                 value = miss
         elif name in ['edge_expansion', 'toughness', 'vertex_integrity', 'scattering_number', 'vertex_tenacity']:
             if cuts is None:
-                cuts = cut_indices(graph)
-            value = cuts[name]
+                cuts = cut_indices(graph, edge_fields=fields) if graph else {}
+            value = cuts.get(name)
         elif name in ['pair_resistance', 'log_spanning_trees']:
-            if weight is not None and weight_kind != 'conductance':
-                raise ValueError('electrical metrics require conductance weights')
-            value = _electrical(graph, name, weight, **measure_options.get(name, {}))
+            value = _electrical(graph, name, fields.get('conductance'), **measure_options.get(name, {}))
         elif name == 'resistance_decrease':
-            if weight is not None or backend == 'gpu':
-                raise ValueError('resistance_decrease requires a CPU unit graph')
-            value = _resistance_decrease(reference, graph)
+            if backend == 'gpu':
+                raise ValueError('resistance_decrease requires the CPU')
+            value = _resistance_decrease(reference, graph, fields)
         elif name in structural_scores:
-            if weight is not None or backend == 'gpu':
-                raise ValueError('structural scores require a CPU unit graph')
+            if backend == 'gpu':
+                raise ValueError('structural scores require the CPU')
             options = measure_options.get(name, {})
+            if name in ['vertex_score', 'edge_score', 'alternative_betweenness', 'eccentricity',
+                        'modularity', 'boundary_size', 'conductance']:
+                options = dict(options, edge_fields=fields)
             if name in ['vertex_score', 'edge_score'] and options.get('kind') == 'betweenness':
                 options = dict(options, seed=seed)
             if name == 'alternative_betweenness':
@@ -274,11 +278,11 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
                 reached += count * (count - 1) // 2
             value = reached / total if total else 0.
         elif name == 'reference_efficiency_ratio':
-            if weight is not None or backend == 'gpu':
-                raise ValueError('reference efficiency requires a CPU unit graph')
+            if backend == 'gpu':
+                raise ValueError('reference efficiency requires the CPU')
             def efficiency_sum(network):
                 return sum(1 / d for u in reference if u in network
-                           for v, d in nx.single_source_shortest_path_length(network, u).items()
+                           for v, d in nx.single_source_dijkstra_path_length(network, u, weight=fields.get('distance')).items()
                            if d and v in reference)
 
             original = efficiency_sum(reference)
@@ -293,28 +297,14 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
             value = None
         elif name in ['diameter', 'average_distance', 'radius'] and (not graph or not nx.is_connected(graph)):
             value = None
-        elif weight is not None and name in ['diameter', 'average_distance', 'radius']:
-            distances = nx.all_pairs_dijkstra_path_length(graph, weight=weight)
-            if name == 'average_distance':
-                value = sum(sum(d.values()) for _, d in distances) / (len(graph) * (len(graph) - 1)) if len(graph) > 1 else 0
-            else:
-                value = (max if name == 'diameter' else min)(max(d.values()) for _, d in distances)
         elif name == 'radius':
-            value = nx.radius(graph) if graph and nx.is_connected(graph) else None
+            paths = nx.all_pairs_dijkstra_path_length(graph, weight=fields.get('distance'))
+            value = min(max(row.values()) for _, row in paths)
         elif name in ['bridges', 'articulation_points']:
             value = sum(1 for _ in (nx.bridges(graph) if name == 'bridges' else nx.articulation_points(graph)))
         else:
             try:
-                working = graph
-                if weight is not None:
-                    families = {'distance': set(), 'strength': {'spectral_radius', 'spectral_gap', 'natural_connectivity'},
-                                'conductance': {'number_spanning_trees', 'effective_resistance', 'algebraic_connectivity'}}
-                    if name not in families[weight_kind] | {'largest_connected_component'}:
-                        raise ValueError('unsupported weight interpretation for {}'.format(name))
-                    working = graph.copy()
-                    for _, _, data in working.edges(data=True):
-                        data['weight'] = data[weight]
-                value = run_measure(working, name, raw=True, seed=seed, backend=backend,
+                value = run_measure(graph, name, raw=True, seed=seed, backend=backend, edge_fields=fields,
                                     **measure_options.get(name, {}))
             except (FutureTimeoutError, TimeoutError):
                 status[name] = 'timeout'
@@ -349,7 +339,60 @@ def _timeline(case, at, has_plan):
     return events
 
 
-def _start_process(graph, event, seed, backend):
+class _Coupling:
+    """Evaluate all support rules on the same pre-round operating graph."""
+
+    def __init__(self, reference, dependencies, solver):
+        self.rules = []
+        self.solver = solver
+        self.outcomes = {}
+        if solver is not None and not callable(solver):
+            raise ValueError('provide a callable solver')
+        for rule in dependencies:
+            if (not isinstance(rule, dict) or set(rule) - {'target', 'providers', 'minimum', 'delay'}
+                    or 'target' not in rule or rule['target'] not in reference):
+                raise ValueError('invalid support rule or target')
+            providers = rule.get('providers', [])
+            weights = dict(providers) if isinstance(providers, dict) else dict.fromkeys(providers, 1)
+            minimum = rule.get('minimum', 1)
+            delay = rule.get('delay', 0)
+            if (not weights or len(weights) != len(providers) or rule['target'] in weights
+                    or not set(weights) <= reference or not all(map(_positive, weights.values()))
+                    or not _positive(minimum) or minimum > math.fsum(weights.values())
+                    or not isinstance(delay, Integral) or delay < 0):
+                raise ValueError('invalid support providers, minimum or delay')
+            self.rules.append((rule['target'], weights, minimum, delay))
+        self.missing = [0] * len(self.rules)
+        if not self.rules and solver is None:
+            raise ValueError('provide dependencies or a solver')
+
+    def step(self, graph, step):
+        nodes, edges = set(), []
+        for i, (target, weights, minimum, delay) in enumerate(self.rules):
+            supply = math.fsum(w for v, w in weights.items() if v in graph)
+            self.missing[i] = self.missing[i] + 1 if target in graph and supply < minimum else 0
+            if self.missing[i] > delay:
+                nodes.add(target)
+                self.missing[i] = 0
+
+        if self.solver is not None:
+            result = self.solver(_callback_copy(graph, graph), step)
+            if not isinstance(result, dict) or set(result) - {'failed_nodes', 'failed_edges', 'outcomes'}:
+                raise ValueError('invalid solver result')
+            nodes.update(result.get('failed_nodes', []))
+            edges = list(result.get('failed_edges', []))
+            if not nodes.issubset(graph) or any(not graph.has_edge(u, v) for u, v in edges):
+                raise ValueError('solver failures must identify operating assets')
+            outcomes = result.get('outcomes', {})
+            if not isinstance(outcomes, dict) or any(
+                    not isinstance(k, str) or not k or not isinstance(v, Real) or not math.isfinite(v)
+                    for k, v in outcomes.items()):
+                raise ValueError('provide named finite solver outcomes')
+            self.outcomes = {'solver_' + k: native_number(v) for k, v in outcomes.items()}
+        return nodes, edges
+
+
+def _start_process(graph, event, seed, backend, fields):
     """Initialize one existing TIGER model without an implicit second trigger."""
 
     from graph_tiger.cascading import Cascading
@@ -360,9 +403,9 @@ def _start_process(graph, event, seed, backend):
     options = dict(event)
     options.pop('start')
     common = dict(model=model, runs=1, steps=1, seed=seed, backend=backend,
-                  _prepare_plots=False)
+                  _prepare_plots=False, edge_fields=fields)
     if model in ['motter_lai', 'crucitti', 'local_load_sharing']:
-        if set(options) - {'r', 'initial_load', 'capacities', 'allocation', 'beta', 'overload_tolerance'}:
+        if set(options) - {'r', 'initial_load', 'capacities', 'allocation', 'beta', 'overload_tolerance', 'trips'}:
             raise ValueError('unknown cascade option')
         return Cascading(graph, attack=None, k_a=0, **common, **options)
     if backend == 'gpu':
@@ -381,7 +424,7 @@ def _start_process(graph, event, seed, backend):
         process.peak_infected = len(process.infected)
         return process
     if model in Influence.models:
-        if set(options) - {'seeds', 'probability', 'weight', 'threshold', 'initial_state',
+        if set(options) - {'seeds', 'probability', 'threshold', 'initial_state',
                            'message_seeds', 'tracked_state', 'tie_break', 'priority'}:
             raise ValueError('unknown influence option')
         return Influence(graph, **common, **options)
@@ -400,14 +443,15 @@ def _advance(current, process):
     if model == 'motter_lai':
         return process.run_motter_lai_step()
     if model == 'crucitti':
-        routing = process.get_efficiency_graph(current)
-        process.load = process.get_load(routing, weight='distance')
+        routing = process._routing_graph(current)
+        process.load = process.get_load(routing, edge_fields={'distance': 'distance'})
         process.run_crucitti_step()
     elif model in ['SIS', 'SIR']:
         process.infected.intersection_update(current)
-        process.vaccinated.intersection_update(current)
         if current:
+            immune = process.vaccinated.difference(current)
             process._run_array_simulation('cpu')
+            process.vaccinated.update(immune)
         process.peak_infected = max(process.peak_infected, len(process.infected))
     else:
         process.node_order = tuple(current)
@@ -442,7 +486,7 @@ def _outcomes(process, graph):
     return {'active_count': sum(process.state[v] == process.prm['tracked_state'] for v in graph)}
 
 
-def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
+def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge_attributes):
     """Execute one matched timeline. Only explicit observations reach a policy."""
 
     current = graph.copy()
@@ -458,29 +502,73 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
     clock = 0
     process = None
     local_routes = None
+    coupling = None
     rng = Random(seed)
     actions = plan.get('actions', [])
+    capacity = fields.get('capacity', 'capacity')
+    resolve = attribute_source(edge_attributes, fields)
+
+    def fail_node(node):
+        state['failed_nodes'][node] = dict(current.nodes[node])
+        for u, v, data in current.edges(node, data=True):
+            state['incident'][frozenset((u, v))] = dict(data)
+        current.remove_node(node)
+
+    def process_outcomes():
+        scores = _outcomes(process, current)
+        if coupling is not None:
+            scores.update(coupling.outcomes)
+        return scores
 
     def edit(moves):
-        if process is not None and any(move.get('relays') or move.get('repaired_nodes') for move in moves):
-            raise ValueError('add or restore sites before initializing the process')
-        _apply(current, moves, connectivity, protected, unavailable, weight, state)
+        moves = [dict(move) for move in moves]
+        repaired = [v for move in moves for v in move.get('repaired_nodes', [])]
+        if process is not None and (any(move.get('relays') for move in moves)
+                                    or any(v not in process.graph_og for v in repaired)):
+            raise ValueError('add new sites before initializing the process')
+        for move in moves:
+            if move.get('added') and 'attributes' not in move and (fields or edge_attributes is not None):
+                move['attributes'] = [resolve(u, v) for u, v in move['added']]
+        _apply(current, moves, connectivity, protected, unavailable, fields, state)
+        if process is not None and repaired:
+            model = process.prm['model']
+            if model in ['motter_lai', 'local_load_sharing']:
+                process.failed.difference_update(repaired)
+                process.processed.difference_update(repaired)
+            elif model in ['SIS', 'SIR']:
+                process.infected.difference_update(repaired)
+            elif model in ['independent_cascade', 'linear_threshold']:
+                process.active.update(v for v in repaired if process.state[v])
+
         if process is not None and process.prm['model'] in ['independent_cascade', 'competitive_cascade',
                                                             'linear_threshold']:
             process._validate_links(current)
+        if process is not None and process.prm['model'] == 'crucitti':
+            for move in moves:
+                for u, v in move.get('added', []):
+                    if current.has_edge(u, v):
+                        data = current[u][v]
+                        data[process._efficiency_key()] = process._initial_efficiency(data)
         if local_routes is not None:
+            for move in moves:
+                for u, v, _ in move.get('capacity', []):
+                    if current.has_edge(u, v) and local_routes.has_edge(u, v):
+                        local_routes[u][v].update(current[u][v])
             # Mirror link edits in order. A failed site keeps its last routes
             # until its load is transferred, even if it fails before advance.
             for move in moves:
                 local_routes.remove_edges_from(move.get('removed', []))
-                local_routes.add_edges_from(move.get('added', []))
-                local_routes.add_edges_from(move.get('repaired', []))
+                for key in ['added', 'repaired']:
+                    for u, v in move.get(key, []):
+                        if current.has_edge(u, v):
+                            local_routes.add_edge(u, v)
+                            local_routes[u][v].update(current[u][v])
 
     def cascade_state():
-        return (tuple(current), tuple(round(d.get('efficiency', 1), 12)
+        return (tuple(current), tuple(d.get(process._efficiency_key(), 1)
                                       for _, _, d in current.edges(data=True)))
 
-    def record(event, failed=(), blocked=()):
+    def record(event, failed=(), blocked=(), failed_edges=()):
         nonlocal detected
         if process is not None and detected is None:
             active = getattr(process, 'infected', getattr(process, 'active', set()))
@@ -491,18 +579,38 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
         if trace:
             history.append({'time': clock, 'event': event, 'failed': list(failed),
                             'blocked': list(blocked), 'nodes': len(current),
-                            'edges': current.number_of_edges(), 'outcomes': _outcomes(process, current)})
+                            'edges': current.number_of_edges(), 'outcomes': process_outcomes()})
+            if failed_edges:
+                history[-1]['failed_edges'] = failed_edges
+            if trace == 'graph':
+                history[-1]['graph'] = _callback_copy(current, current)
 
     for event in _timeline(case, at, bool(actions)):
         if 'advance' not in event:
             seen.clear()
             period = None
         if 'start' in event:
-            if weight is not None:
-                raise ValueError('weighted service and structural process models require separate projections')
-            if process is not None:
+            if process is not None or coupling is not None:
                 raise ValueError('only one process may be started in a timeline')
-            process = _start_process(current, event, seed, backend)
+            options = dict(event)
+            if event['start'] == 'coupled' or 'dependencies' in event or 'solver' in event:
+                if backend == 'gpu':
+                    raise ValueError('coupled timelines require the CPU')
+                coupling = _Coupling(state['reference'], options.pop('dependencies', []), options.pop('solver', None))
+            if event['start'] in ['motter_lai', 'crucitti'] and options.get('trips') is not None:
+                trips = _trips(options['trips'])
+                if any(u not in state['reference'] or v not in state['reference'] for u, v, _ in trips):
+                    raise ValueError('trips require known endpoints')
+                options['trips'] = [(u, v, d) for u, v, d in trips if u in current and v in current]
+            if event['start'] != 'coupled':
+                process = _start_process(current, options, seed, backend, fields)
+            elif len(options) != 1:
+                raise ValueError('unknown coupled option')
+            if event['start'] == 'crucitti':
+                # A link already down at startup may return during the cascade.
+                links = (data for _, _, data in current.edges(data=True))
+                for data in chain(links, unavailable.values()):
+                    data[process._efficiency_key()] = process._initial_efficiency(data)
             if event['start'] == 'local_load_sharing':
                 local_routes = process.graph
             record(event)
@@ -521,16 +629,49 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
             edit(actions)
         elif key == 'actions':
             edit(value)
+        elif key in ['set_nodes', 'set_edges']:
+            for item in value:
+                *asset, data = item
+                if not isinstance(data, dict) or not data:
+                    raise ValueError('supply a nonempty attribute dictionary')
+                if key == 'set_nodes':
+                    node, = asset
+                    if node in current and node not in protected[0]:
+                        current.nodes[node].update(_callback_copy(data, current))
+                else:
+                    u, v = asset
+                    if current.has_edge(u, v) and frozenset(asset) not in protected[1]:
+                        attrs = current[u][v]
+                        attrs.update(_callback_copy(data, current))
+                        attrs.update(validate_data(attrs, fields))
+                        if (process is not None and process.prm['model'] == 'crucitti'
+                                and fields.get('efficiency') in data):
+                            attrs[process._efficiency_key()] = process._initial_efficiency(attrs)
+                        if local_routes is not None:
+                            local_routes[u][v].update(attrs)
+            if process is not None and hasattr(process, '_validate_links'):
+                process._validate_links(current)
+        elif key == 'degrade_nodes':
+            if process is None or not hasattr(process, 'capacity'):
+                raise ValueError('node derating requires a running cascade')
+            for node, fraction in value:
+                if not isinstance(fraction, Real) or not 0 <= fraction <= 1:
+                    raise ValueError('degradation requires a retained fraction from zero to one')
+                if node in current and node not in protected[0]:
+                    process.capacity[node] *= native_number(fraction)
         elif key == 'degrade':
             for u, v, fraction in value:
                 if not isinstance(fraction, Real) or not 0 <= fraction <= 1:
                     raise ValueError('degradation requires a retained fraction from zero to one')
                 if not current.has_edge(u, v):
                     continue
-                if 'capacity' not in current[u][v]:
+                if capacity not in current[u][v]:
                     raise ValueError('degradation requires edge capacities')
                 if frozenset((u, v)) not in protected[1]:
-                    current[u][v]['capacity'] *= fraction
+                    current[u][v][capacity] = native_number(current[u][v][capacity]) * native_number(fraction)
+                    validate_data(current[u][v], fields)
+                    if local_routes is not None:
+                        local_routes[u][v].update(current[u][v])
         elif key == 'observe':
             observation = value(_callback_copy(current, current))
             observed = (_callback_copy(observation, current),)
@@ -541,47 +682,54 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
             if isinstance(moves, dict):
                 moves = moves['actions']
             moves = _snapshot(list(moves))
-            if sum(move.get('cost', 1) for move in moves) > event['budget']:
+            if sum(native_number(move.get('cost', 1)) for move in moves) > event['budget']:
                 raise _Infeasible('response exceeds its budget')
             edit(moves)
             event = {'actions': moves}
             observed = None
         elif key == 'advance':
-            if process is None or not isinstance(value, Integral) or value < 0:
+            if (process is None and coupling is None) or not isinstance(value, Integral) or value < 0:
                 raise ValueError('advance requires a started process and nonnegative integer steps')
             for _ in range(value):
-                model = process.prm['model']
+                model = process.prm['model'] if process is not None else 'coupled'
                 operating = current
                 if state['blocked_nodes'] or state['blocked_edges']:
-                    if model in ['motter_lai', 'crucitti', 'local_load_sharing']:
+                    if model in ['motter_lai', 'crucitti', 'local_load_sharing', 'coupled']:
                         raise ValueError('transmission blocking requires diffusion or influence')
                     operating = current.copy()
                     operating.remove_edges_from(list(operating.edges(state['blocked_nodes'])))
                     operating.remove_edges_from([tuple(edge) for edge in state['blocked_edges']])
-                if model in ['motter_lai', 'crucitti']:
-                    signature = cascade_state()
-                    seen[signature] = clock
-                failed = _advance(operating, process)
-                current.remove_nodes_from(failed)
+                if coupling is None and model in ['motter_lai', 'crucitti']:
+                    seen[cascade_state()] = clock
+                failed, links = coupling.step(current, clock + 1) if coupling else (set(), [])
+                if process is not None:
+                    failed.update(_advance(operating, process))
+                for u, v in links:
+                    if current.has_edge(u, v):
+                        unavailable[frozenset((u, v))] = dict(current[u][v])
+                        current.remove_edge(u, v)
+                if links and local_routes is not None:
+                    local_routes.remove_edges_from(links)
+                ordered_failures = [v for v in current if v in failed] if failed else []
+                for node in ordered_failures:
+                    fail_node(node)
                 clock += 1
-                if model in ['motter_lai', 'crucitti']:
+                if coupling is None and model in ['motter_lai', 'crucitti']:
                     signature = cascade_state()
                     period = clock - seen[signature] if signature in seen else None
-                elif model == 'local_load_sharing':
+                elif coupling is None and model == 'local_load_sharing':
                     period = 1 if not failed and not (process.failed - process.processed) else None
-                record(event, [v for v in process.graph_og if v in failed])
+                record(event, ordered_failures, failed_edges=links)
             continue
         elif key in ['remove_nodes', 'remove_edges', 'attack']:
             nodes = key == 'remove_nodes'
             if key == 'attack':
                 nodes = get_attack_category(value) == 'node'
-                if weight is not None:
-                    raise ValueError('named attacks require an unweighted projection')
                 attempts = event.get('budget', 1)
                 if attempts and event.get('budget_rule') == 'successes':
                     attempts = min(len(current) if nodes else current.size(),
                                    attempts + len(protected[0 if nodes else 1]))
-                value = run_attack_method(current, value, k=attempts,
+                value = run_attack_method(current, value, k=attempts, edge_fields=fields,
                                           seed=rng.randrange(2**31) if attempts else None, backend=backend)
             failed, blocked = [], []
             for asset in value:
@@ -593,10 +741,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
                     if asset in protected[0] or asset not in current:
                         blocked.append(asset)
                         continue
-                    state['failed_nodes'][asset] = dict(current.nodes[asset])
-                    for u, v, data in current.edges(asset, data=True):
-                        state['incident'][frozenset((u, v))] = dict(data)
-                    current.remove_node(asset)
+                    fail_node(asset)
                 else:
                     u, v = asset
                     if u not in state['reference'] or v not in state['reference'] or u == v:
@@ -622,25 +767,26 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
             record(event, failed, blocked)
             continue
         elif key == 'defense':
-            if weight is not None:
-                raise ValueError('named defenses require an unweighted projection')
             budget = event.get('budget', 1)
             changes = run_defense_method(current, value, k=budget,
                                          seed=rng.randrange(2**31) if budget else None, backend=backend,
-                                         excluded=set(unavailable))
+                                         excluded=set(unavailable), edge_fields=fields, edge_attributes=edge_attributes)
             if get_defense_category(value) == 'node':
                 protected[0].update(changes)
                 event = dict(event, selected=list(changes))
             else:
                 edits = [{'added': [edge], 'removed': changes.get('removed', [])[i:i + 1]}
                          for i, edge in enumerate(changes['added'])]
+                if 'attributes' in changes:
+                    for move, data in zip(edits, changes['attributes']):
+                        move['attributes'] = [data]
                 edit(edits)
                 event = dict(event, selected=edits)
         else:
             raise ValueError("unknown event '{}'".format(key))
         record(event)
 
-    outcomes = _outcomes(process, current)
+    outcomes = process_outcomes()
     outcomes['detected_at'] = detected
     termination = 'horizon'
     if period:
@@ -657,7 +803,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, weight):
 def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=None,
              connectivity=None, disconnected=None, measure_options=None,
              seed=None, backend=None, trace=False, trials=None, reducers=None,
-             weight=None, weight_kind=None, n_jobs=1):
+             edge_fields=None, edge_attributes=None, n_jobs=1):
     """Replay an ordered plan on independent copies and measure final outcomes.
 
     :param graph: simple undirected NetworkX graph
@@ -671,12 +817,12 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     :param measure_options: per-measure keywords. Delivery metrics default to the delivered options
     :param seed: local seed for policy selections and sampled measures
     :param backend: cpu, auto or gpu for supported measures and policies
-    :param trace: include ordered event histories
+    :param trace: include ordered event histories, or 'graph' for independent graph snapshots
     :param n_jobs: CPU workers across cases and trials, 1 for serial or -1 for all available CPUs
     :param trials: independent trials per case, defaults to the plan's trial count or one
     :param reducers: named scalar functions of the ordered trial history
-    :param weight: optional positive edge attribute. Supply attributes on additions
-    :param weight_kind: distance, strength or conductance
+    :param edge_fields: attribute names by role, inherited from a supplied plan by default
+    :param edge_attributes: mapping or function of two endpoints for new links
     :return: dictionary with aggregate scores and individual case records
     """
 
@@ -691,14 +837,10 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     if backend is None:
         backend = metadata.get('backend', 'cpu')
     jobs = workers(n_jobs, backend)
-    weight = metadata.get('weight') if weight is None else weight
-    weight_kind = metadata.get('weight_kind', 'distance') if weight_kind is None else weight_kind
-    if weight_kind not in ['distance', 'strength', 'conductance']:
-        raise ValueError('unknown weight interpretation')
-    _validate_graph(graph, weight)
-    if 'weight' in metadata and (weight != metadata['weight'] or weight_kind != metadata['weight_kind']):
-        raise ValueError('replay requires the original weight interpretation')
-    if 'reference' in metadata and metadata['reference'] != _fingerprint(graph, weight):
+    graph, fields = _validate_graph(graph, metadata.get('edge_fields') if edge_fields is None else edge_fields)
+    if 'edge_fields' in metadata and fields != metadata['edge_fields']:
+        raise ValueError('replay requires the original edge_fields')
+    if 'reference' in metadata and metadata['reference'] != _fingerprint(graph, fields):
         raise ValueError('the plan was selected for a different reference graph or node order')
     at = metadata.get('at') if at is None else at
     seed = metadata.get('seed') if seed is None else seed
@@ -721,14 +863,8 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     if isinstance(metrics, str) or callable(metrics):
         metrics = [metrics]
     metrics = list(metrics)
-    if weight is not None and weight_kind != 'distance' and set(metrics).intersection({
-            'delivery_fraction', 'delivered', 'reachable_demand', 'lost_demand', 'detour_fraction',
-            'diameter', 'average_distance', 'radius', 'retained_efficiency'}):
-        raise ValueError('distance measures require length weights')
     if connectivity not in ['allow', 'preserve', 'require']:
         raise ValueError('unknown connectivity rule')
-    if weight is not None and backend == 'gpu':
-        raise ValueError('weighted plans require CPU evaluation')
     if reducers:
         from graph_tiger.measures import measures
 
@@ -762,13 +898,13 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     def trial(item):
         case, child = item
         current, history, outcomes, termination, period = _run(
-            graph, plan, case, at, child, connectivity, backend, trace or bool(reducers), weight)
+            graph, plan, case, at, child, connectivity, backend, trace or bool(reducers), fields, edge_attributes)
         for name, reducer in (reducers or {}).items():
             if name in outcomes:
                 raise ValueError('a reducer cannot replace a process output')
             outcomes[name] = reducer(_callback_copy(history, graph))
         values, status, count = _observations(current, graph, metrics, disconnected,
-                                              measure_options or {}, child, backend, outcomes, weight, weight_kind)
+                                              measure_options or {}, child, backend, outcomes, fields)
         return {'scores': values, 'status': status, 'seed': child,
                 'observed_nodes': count, 'reference_nodes': len(graph), 'trace': history if trace else [],
                 'termination': termination, 'period': period}
@@ -787,13 +923,20 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
             means, errors = {}, {}
             for name in runs[0]['scores']:
                 samples = [run['scores'][name] for run in runs]
-                means[name] = None if None in samples else sum(samples) / trials
-                if means[name] is not None and math.isfinite(means[name]):
-                    variance = sum((v - means[name]) ** 2 for v in samples) / (trials - 1)
-                    errors[name] = math.sqrt(variance / trials)
+                if None in samples:
+                    means[name] = None
+                    continue
+                means[name] = sum(v / trials for v in samples)
+                if math.isfinite(means[name]):
+                    scale = math.sqrt(trials * (trials - 1))
+                    errors[name] = math.hypot(*((v - means[name]) / scale for v in samples))
             records.append({'scores': means, 'standard_error': errors, 'trials': runs, 'weight': case_weight})
 
     scores = {}
+    # Normalize before multiplication so a common weight scale cannot overflow.
+    scale = max(record['weight'] for record in records)
+    weights = [record['weight'] / scale for record in records]
+    total = sum(weights)
     for name in records[0]['scores']:
         values = [record['scores'][name] for record in records]
         if None in values:
@@ -802,8 +945,13 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
             scores[name] = (min if aggregate == 'min' else max)(values)
         elif len(records) == 1:
             scores[name] = values[0]
+        elif any(math.isinf(v) for v in values):
+            # A positive weight can round to zero and turn 0 * infinity into NaN.
+            if math.inf in values and -math.inf in values:
+                scores[name] = None
+            else:
+                scores[name] = math.inf if math.inf in values else -math.inf
         else:
-            total = sum(record['weight'] for record in records)
-            scores[name] = sum(record['weight'] * record['scores'][name] for record in records) / total
+            scores[name] = sum((w / total) * value for w, value in zip(weights, values))
 
-    return {'scores': scores, 'cases': records}
+    return {'scores': scores, 'cases': records, 'edge_fields': fields}

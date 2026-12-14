@@ -22,7 +22,7 @@ def test_epidemic_clock_and_intervention():
 def test_influence_timelines():
     graph = nx.path_graph(4)
     cases = [({'start': 'independent_cascade', 'seeds': [0], 'probability': 1}, 3),
-             ({'start': 'linear_threshold', 'seeds': [0], 'threshold': 1, 'weight': None}, 3),
+             ({'start': 'linear_threshold', 'seeds': [0], 'threshold': 1}, 3),
              ({'start': 'voter', 'initial_state': dict.fromkeys(graph, 1)}, 4),
              ({'start': 'competitive_cascade', 'message_seeds': {'a': [0], 'b': [3]},
                'tracked_state': 'a', 'probability': 1}, 2)]
@@ -120,9 +120,10 @@ def test_process_boundaries_after_site_failures():
     events = [dict(start='SIS', infected=[0], b=1, d=0), dict(remove_nodes=[0, 1, 2]), dict(advance=2)]
     report = evaluate(graph, metrics='infected_count', scenarios=dict(timeline=events))
     assert report['scores']['infected_count'] == 0
-    for move in [dict(repaired_nodes=[1]), dict(relays=[5], added=[(0, 5)])]:
-        with pytest.raises(ValueError, match='before initializing'):
-            evaluate(graph, scenarios=dict(timeline=events + [dict(actions=[move])]))
+    restored = events + [dict(actions=[dict(repaired_nodes=[0])]), dict(advance=1)]
+    assert evaluate(graph, metrics='infected_count', scenarios=dict(timeline=restored))['scores']['infected_count'] == 0
+    with pytest.raises(ValueError, match='before initializing'):
+        evaluate(graph, scenarios=dict(timeline=events + [dict(actions=[dict(relays=[5], added=[(0, 5)])])]))
 
     events[0] = dict(start='voter', initial_state={0: 1, 1: 0, 2: 0})
     report = evaluate(graph, metrics='active_count', scenarios=dict(timeline=events), trace=True)

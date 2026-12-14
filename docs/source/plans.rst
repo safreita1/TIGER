@@ -78,7 +78,7 @@ only asks whether a link exists, make a binary copy and keep the source data.
 This example counts the 561 reachable pairs of club members. With AS-733,
 the same projection drops the self-loops. The first AS-733 load needs a cache
 or network access. Keep meaningful distances or conductances and specify
-``weight`` and ``weight_kind`` for the supported weighted studies.
+:ref:`edge_fields <weighted-plans>` to assign their roles.
 
 .. code-block:: python
 
@@ -173,9 +173,12 @@ In SIR, recovery gives immunity. Both trajectories include step zero
 and 25 updates, but the direct simulation reports **infected** people
 for SIS and **recovered** people for SIR. Keep those outcomes separate.
 
-The second comparison adds a link after five SIS rounds. It reports the
-final infected fraction and the peak infected count over ten trials.
-Increase the trial count and inspect the standard errors.
+The second experiment assigns a transmission probability to each contact.
+People in the same group of 12 have a 12% chance of transmission per step.
+Across groups the chance is 4%. Map the ``risk`` attribute to ``probability``
+and omit the global ``b``. After five SIS rounds the defense adds one link
+with a specified 4% chance. Compare the final infected fraction and peak
+infected count across ten trials, then inspect the standard errors.
 
 .. literalinclude:: ../../examples/06_process.py
    :language: python
@@ -223,10 +226,17 @@ EdgeRewire searches for a pair of edges to swap while keeping every degree fixed
 10. Buy upgrades under a cost limit
 -----------------------------------
 
-Which change delivers the most service for three credits? Compare exact
-enumeration with a beam of two partial plans. A separate evaluation outage
-tests whether the chosen investment still works. Each demand takes the
-smallest capacity share on its path. Of eight requested units, the upgrade raises delivery from two to six. Four still arrive during the separate outage.
+Which change serves the most passengers for three credits? Give each
+link two weights. The ``distance`` role reads ``minutes`` to choose routes.
+The ``capacity`` role reads ``seats`` to limit the passengers who can travel.
+A capacity action increases the mapped seat count.
+
+Compare exact enumeration with a beam that keeps two partial plans.
+A one-minute bypass takes passengers off the shared link and raises
+delivery from two to six of eight. A five-minute bypass with the same
+seats attracts nobody because the existing route takes four minutes.
+Replay the selected plan under a separate outage. Four passengers
+still arrive.
 
 .. literalinclude:: ../../examples/10_portfolio.py
    :language: python
@@ -354,7 +364,7 @@ Additional scalar objectives
 
 To evaluate a particular site, route or community, choose one of the following scores. The :ref:`option table <score-options>` lists each key and the fields it expects.
 
-Use these names with ``evaluate`` or ``optimize`` on simple undirected unit graphs
+Use these names with ``evaluate`` or ``optimize`` on simple undirected graphs
 on CPU. Supply options under the metric name in ``measure_options``.
 The classic ``get_measures()`` registry still lists the 17 standalone measures.
 
@@ -385,7 +395,7 @@ The classic ``get_measures()`` registry still lists the 17 standalone measures.
 
 For a hybrid Kirchhoff estimate, call
 ``graph_tiger.indices.resistance_estimates(graph, [], probes=32, modes=4, seed=7)``
-on a connected unit graph with at least five vertices. The total combines
+on a connected graph with at least five vertices. The total combines
 four computed nonconstant Laplacian modes with the residual trace estimate.
 The edge scores still use the full projected solves. The default of zero
 modes preserves the pure probe estimator. Use :ref:`approx-quality` to
@@ -510,8 +520,11 @@ The verified ``edgerewire`` search adapts
 Use the generic searches for other objectives and rewire modes. The
 ranking merges ordered pairs with a heap and skips equivalent sibling
 leaves. It can still examine quadratically many pairs. Sparse factorization
-memory depends on graph structure. Repeated Fiedler modes require a direct
-search or a different proposal method.
+memory depends on graph structure. The initial graph needs a
+simple Fiedler eigenvalue to rank proposals. If a verified improvement
+produces a repeated Fiedler eigenvalue, TIGER keeps the swap. With budget
+remaining, it stops with ``repeated_fiedler``. Use direct greedy search
+when a unique ranking is unavailable.
 Dense screening and the MIOBI variant support up to 2,000 sites.
 
 For direct greedy resistance or spanning-tree comparisons, set

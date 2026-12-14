@@ -11,6 +11,17 @@ from graph_tiger.evaluation import evaluate
 from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import run_measure
 from graph_tiger.optimization import optimize
+from tests.experiments.simulations.process_cohort import club_split
+
+
+def test_observed_club_split():
+    result = club_split()
+    assert result['members'] == 32
+    # The propagation rule has an exact reference. Agreement with the
+    # observed membership is an empirical result, not a required accuracy.
+    correct = list(result['correct_by_priority'].values())
+    assert len(correct) == 2 and 0 < result['tied'] < result['members']
+    assert abs(correct[0] - correct[1]) <= result['tied']
 
 
 def offline_graph(name):
@@ -128,6 +139,7 @@ def test_empirical_processes():
 
 
 def main():
+    test_observed_club_split()
     test_offline_graphs()
     test_low_mode_candidates()
     test_empirical_outages()

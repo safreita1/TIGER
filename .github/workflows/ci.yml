@@ -83,6 +83,20 @@ jobs:
             python "$GITHUB_WORKSPACE/tests/accuracy/test_independent_usage.py"
           done
 
+  windows-video:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check rendering and bundled FFmpeg
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python -m pip install -e '.[test]' imageio-ffmpeg
+          python -m pytest tests/integration/test_rendered_states.py
+
   visualization:
     runs-on: ubuntu-latest
 

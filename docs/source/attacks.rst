@@ -5,6 +5,12 @@ Attack types
 
    <div class="tag">Guide</div><p class="lead">Which hurts connectivity more, losing a random site or losing a busy junction? An attack selects nodes or edges to remove. Compare the service that survives the same number of attempts on the same graph.</p>
 
+A busy junction may have only two links. With
+``edge_fields={'strength': 'traffic', 'distance': 'minutes'}``, degree
+attacks rank nodes by total incident traffic and betweenness attacks use
+fastest routes. Line-graph rankings use topology. See the
+:ref:`edge roles <weighted-plans>` before comparing policies.
+
 .. _attacks-policies:
 
 .. raw:: html
@@ -16,7 +22,7 @@ Initial and recalculated policies
 
 .. raw:: html
 
-   <p>Initial degree (ID) ranks nodes once by incident-edge count. Initial betweenness (IB) ranks them by shortest-path brokerage. Recalculated degree (RD) and betweenness (RB) update their scores after every removal. Recalculation can adapt to changed structure, at added computational cost; it does not guarantee a stronger attack on every graph.</p>
+   <p>By default, initial degree (ID) ranks nodes once by incident-edge count. Initial betweenness (IB) ranks them by shortest-path brokerage. Recalculated degree (RD) and betweenness (RB) update their scores after every removal. Recalculation can adapt to changed structure, at added computational cost; it does not guarantee a stronger attack on every graph.</p>
 
    <p>To rank links by the connections they share, a line graph treats each edge as a node and joins two nodes when the original links share an endpoint. For example, <code>deg_line_edge</code> counts how many other links touch each link. TIGER builds the line graph in the original graph’s edge order so tied rankings are reproducible across workers. Keep that order when rebuilding a graph for replay.</p>
 
@@ -125,6 +131,12 @@ Other selection policies
 .. raw:: html
 
    <p>Degree and betweenness measure local connections and shortest routes. Spectral policies instead estimate the effect on the largest eigenvalue of the adjacency matrix, called the spectral radius.</p><p>For edge ID and RD, TIGER scores an edge {u,v} by <code>degree(u) * degree(v)</code>. RD updates this score after each planned deletion. IB/RB rank shortest-path betweenness, with <code>approx</code> counting sampled source nodes even for edge attacks. <a href="references.html#ref-holme2002attack">Source</a></p><div class="table-scroll"><table><thead><tr><th>Family</th><th>Selection idea</th><th>What it does not establish</th></tr></thead><tbody><tr><td>NetMelt (<code>netmelt_edge</code>)</td><td>Ranks existing edges by a first-order estimate of their effect on adjacency spectral radius. <a href="references.html#ref-tong2012gelling">Source</a></td><td>It optimizes the spectral proxy, not LCC or every application outcome.</td></tr><tr><td>NetShield (<code>ns_node</code>)</td><td>Greedily selects a node set using a leading-eigenpair approximation to spectral-radius reduction. <a href="references.html#ref-tong2010vulnerability">Source</a></td><td>Not an optimal LCC attack or defense for every process.</td></tr><tr><td>PageRank / eigenvector</td><td>Ranks recursively central nodes; emphasizes well-connected neighborhoods. <a href="references.html#ref-page1999pagerank">Source</a></td><td>Not a direct measure of geographic exposure or operational demand.</td></tr><tr><td>Line-graph edge baselines</td><td>Treat each original edge as a node and rank the resulting line graph.</td><td>These are the paper's comparison methods, not NetMelt itself.</td></tr></tbody></table></div><p><a href="api-attacks.html">Selection functions and parameters</a> · <a href="parallelism.html#policy-devices">All attack keys and device support</a>. In Attack, recalculated attack orders are generated on a working copy before node protection is applied. For an attacker that retargets a defended network, write that decision loop explicitly and state the changed threat model.</p>
+
+Close eigenvector scores can change the order of selected nodes or edges.
+TIGER uses a tolerance of :math:`10^{-8}` for power iteration. If 500 iterations
+are insufficient on an undirected graph, TIGER computes the leading
+eigenvectors of its connected components with the requested backend. The same rule applies to line-graph
+attacks and eigenvector-based edge additions.
 
 .. _attacks-netmelt:
 

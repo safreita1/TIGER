@@ -29,6 +29,10 @@ default 20% margin, a node with five neighbors can carry six units.
 
    L_i(0) = k_i, \qquad C_i = (1 + r)\,L_i(0)
 
+For a weighted network, ``edge_fields={'strength': 'traffic'}`` replaces
+degree with the sum of incident traffic in the initial load and sharing
+rule. An explicit ``initial_load`` overrides the default loads.
+
 **Sharing the load.** When node :math:`i` fails, it passes its current
 load :math:`L_i` to its functioning neighbors :math:`N_i^+`. The default
 ``degree`` policy uses a nonnegative exponent :math:`\beta` (``beta`` in
@@ -77,7 +81,10 @@ Choose a local allocation policy
 
 Set ``allocation`` to choose how the model distributes the load. TIGER
 adds up all transfers in a round before checking for overloads. A failed
-node's load counts as ``lost_load`` only if it has no functioning neighbor.
+node with no functioning neighbor loses its entire load. With a mapped
+link ``capacity``, each transfer is capped and any excess also counts as
+``lost_load``. These link limits differ from the receiving nodes’ capacities.
+See :ref:`edge roles <weighted-plans>`.
 
 .. list-table::
    :class: support-table
@@ -176,7 +183,7 @@ Supply application loads and capacities
 
 .. raw:: html
 
-   <p><code>initial_load</code> and <code>capacities</code> are complete node-to-value dictionaries of finite nonnegative numbers. If you omit loads, TIGER uses the original unweighted degrees. If you omit capacities, TIGER applies the reserve margin to the initial loads. Explicit capacities bypass this margin. Inputs are copied and restored on reset. Existing node-defense options can still increase those capacities.</p><p><code>initial_failures</code> supplies an exact initiating set instead of attack selection; an empty list means no initiating failures. This option and the supplied load/capacity mappings apply to <code>local_load_sharing</code> only. The field <code>last_transfers[(i, j)]</code> reports the completed transfers of the latest redistribution round. <code>lost_load</code> is cumulative unserved work; <code>shed_load</code> remains a backward-compatible alias, including in older CSVs and figures. Neither is a deliberate shedding control.</p>
+   <p><code>initial_load</code> and <code>capacities</code> are complete node-to-value dictionaries of finite nonnegative numbers. If you omit loads, TIGER uses the original degrees or the sum of incident strengths when mapped. If you omit capacities, TIGER applies the reserve margin to the initial loads. Explicit capacities bypass this margin. Inputs are copied and restored on reset. Existing node-defense options can still increase those capacities.</p><p><code>initial_failures</code> supplies an exact initiating set instead of attack selection; an empty list means no initiating failures. This option and the supplied load/capacity mappings apply to <code>local_load_sharing</code> only. The field <code>last_transfers[(i, j)]</code> reports the completed transfers of the latest redistribution round. <code>lost_load</code> is cumulative unserved work; <code>shed_load</code> remains a backward-compatible alias, including in older CSVs and figures. Neither is a deliberate shedding control.</p>
 
 .. _cascades-allocation-single-example:
 
@@ -457,3 +464,35 @@ Compare routing models on a power-grid subnetwork
            results[model, r] = raw / baseline</code></pre></details><figure id="global-cascade-results"><img loading="lazy" src="guide-results/power-routing-motter_lai.svg" alt="Retained connectivity over 200 rounds for three Motter–Lai capacities" style="width:100%;height:auto"><img loading="lazy" src="guide-results/power-routing-crucitti.svg" alt="Relative weighted efficiency over 200 rounds for three Crucitti capacities" style="width:100%;height:auto"><figcaption>Exact routing calculations, one initial high-degree removal, 200 rounds, seed 7. These deterministic parameter comparisons have no uncertainty band. Step zero is already attacked.</figcaption></figure><p class="study-interpretation">At round 200, Motter–Lai retains 22.2%, 22.2%, 24.4% of original-node connectivity for r=0.2, 0.5, and 1. The corresponding Crucitti efficiency ratios are 24.0%, 25.0%, 26.5%. Compare capacities within a model, not percentages between these two different outcomes.</p><p>The last 20 Crucitti rounds span efficiency-ratio ranges of 0.0067, 0.0040, 0.0000. A nonzero range indicates continuing variation: a plotted endpoint is not automatically a steady state. More capacity does not by itself guarantee a better finite-time routing outcome.</p><p><a href="guide-results/power-routing.csv">Download all trajectories</a>, <a href="guide-results/power-routing.json">network selection and settings</a>, or the <a href="guide-results/run-cascade-guide-networks.py">complete figure runner</a>.</p>
 
 To put a new link into service during a running cascade, follow :ref:`the timed Motter–Lai example <plan-05>`. It keeps capacities fixed and varies the intervention round.
+
+
+Routing only the trips that matter
+----------------------------------
+
+When demand is concentrated between a few terminals, all-pairs load can
+hide a critical transfer station. Pass ``trips`` to Motter–Lai or Crucitti
+to define demand by source, destination and amount. Here six units split
+evenly between two routes. Losing site 1 sends all six through site 3,
+whose capacity is only 3.6.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.cascading import Cascading
+   from graph_tiger.evaluation import evaluate
+
+   graph = nx.cycle_graph(4)
+   trips = [(0, 2, 6)]
+   sim = Cascading(graph, attack=None, trips=trips, r=.2)
+   assert sim.load == {0: 0, 1: 3, 2: 0, 3: 3}
+   events = [dict(start='motter_lai', trips=trips, r=.2),
+             dict(remove_nodes=[1]), dict(advance=1)]
+   report = evaluate(graph, scenarios=dict(timeline=events), trace=True)
+   assert report['cases'][0]['trace'][-1]['failed'] == [3]
+
+Only intermediate sites carry load. Unreachable trips contribute zero.
+TIGER counts shortest paths per origin and distributes demand backwards
+in proportion to those counts. This uses exact CPU routing. Sampling and
+forced GPU execution are unavailable for selected trips. Omit ``trips``
+to keep all-pairs routing. For a single chosen route and capacity limits
+see :doc:`combinations`.

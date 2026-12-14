@@ -27,6 +27,12 @@ Robustness measures
 The first score drops from four nodes to two. The second drops from
 about 0.72 to 0.33. Each reachable pair contributes the reciprocal of
 its shortest distance, and unreachable pairs contribute zero.
+
+By default, distance counts hops. For travel times, pass
+``edge_fields={'distance': 'minutes'}`` to ``run_measure``. The same graph
+can use ``strength`` for adjacency spectra and ``conductance`` for Laplacian
+spectra. See :ref:`weights, outages and replay <weighted-plans>` for a
+worked comparison.
 Use ``raw=True`` to compare values before display rounding.
 
 .. _measures-measure-reference:

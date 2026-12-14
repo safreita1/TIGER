@@ -7,13 +7,14 @@ from graph_tiger.evaluation import evaluate
 @pytest.mark.parametrize('model,options,expected', [
     ('independent_cascade', {'probability': 1.}, [1, 3, 4]),
     ('independent_cascade', {'probability': 0.}, [1, 1, 1]),
-    ('linear_threshold', {'threshold': .5, 'weight': 'share'}, [1, 3, 4]),
-    ('linear_threshold', {'threshold': .6, 'weight': 'share'}, [1, 1, 1])])
+    ('linear_threshold', {'threshold': .5}, [1, 3, 4]),
+    ('linear_threshold', {'threshold': .6}, [1, 1, 1])])
 def test_diamond_frontiers(model, options, expected):
     graph = nx.cycle_graph(4)
     nx.set_edge_attributes(graph, .5, 'share')
     events = [{'start': model, 'seeds': [0], **options}, {'advance': 2}]
-    result = evaluate(graph, metrics='active_count', scenarios={'timeline': events}, trace=True)
+    result = evaluate(graph, metrics='active_count', scenarios={'timeline': events}, trace=True,
+                      edge_fields={'strength': 'share'})
     assert [x['outcomes']['active_count'] for x in result['cases'][0]['trace']] == expected
 
 

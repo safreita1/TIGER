@@ -4,11 +4,11 @@ import networkx as nx
 from collections import defaultdict
 from itertools import combinations, permutations
 
+from graph_tiger._edge_fields import attribute_source, degree_factors, validated_graph
 from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import run_measure
 from graph_tiger.simulations import Simulation
-from graph_tiger.utils import networkx_backend_kwargs
-from graph_tiger.edge_manipulation import get_edge_netgel, leading_eigenpair, _apply_defense_step
+from graph_tiger.edge_manipulation import get_edge_netgel, _apply_defense_step
 from graph_tiger.attacks import get_node_ns as get_node_ns_attack
 from graph_tiger.attacks import get_node_pr as get_node_pr_attack
 from graph_tiger.attacks import get_node_eig as get_node_eig_attack
@@ -18,10 +18,11 @@ from graph_tiger.attacks import get_node_rb as get_node_rb_attack
 from graph_tiger.attacks import get_node_id as get_node_id_attack
 from graph_tiger.attacks import get_node_rd as get_node_rd_attack
 from graph_tiger.attacks import get_attack_category, run_attack_method, _component_status
+from graph_tiger.attacks import _eigenvector_centrality, _pagerank
 
 
 def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
-                       min_gpu_nodes=None, excluded=None):
+                       min_gpu_nodes=None, excluded=None, edge_fields=None, edge_attributes=None):
     """
     Runs a specified defense on an undirected graph.
     Missing links follow graph node order for seeded draws and centrality ties.
@@ -46,6 +47,7 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     if not isinstance(k, (int, np.integer)) or k < 0:
         raise ValueError('k must be a nonnegative integer')
 
+    graph, fields = validated_graph(graph, edge_fields)
     category = get_defense_category(method)
     if k == 0:
         return [] if category == 'node' else defaultdict(list)
@@ -67,18 +69,33 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     if method.startswith('rewire_edge') and k > len(graph.edges):
         raise ValueError('k exceeds the number of available edges')
 
-    rng = np.random.RandomState(seed)
-    if method in ['rnd_node', 'add_edge_random', 'rewire_edge_random',
-                  'rewire_edge_random_neighbor', 'rewire_edge_preferential',
+    if category == 'node':
+        from graph_tiger.attacks import run_attack_method
+
+        return run_attack_method(graph, method, k, seed=seed, backend=backend,
+                                 min_gpu_nodes=min_gpu_nodes, edge_fields=fields)
+
+    if method in ['add_edge_random', 'rewire_edge_random', 'rewire_edge_random_neighbor',
+                  'rewire_edge_preferential', 'rewire_edge_preferential_random']:
+        options['rng'] = np.random.RandomState(seed)
+    if method in ['add_edge_pr', 'add_edge_eig']:
+        if 'strength' in fields:
+            if backend == 'gpu':
+                raise ValueError('weighted centrality ranking requires the CPU')
+            backend = 'cpu'
+        options.update(backend=backend, min_gpu_nodes=min_gpu_nodes)
+    if method in ['add_edge_netgel', 'add_edge_preferential', 'rewire_edge_preferential',
                   'rewire_edge_preferential_random']:
-        return methods[method](graph, k, rng=rng, **options)
+        options['edge_attributes'] = edge_attributes
+    if method not in ['add_edge_random', 'rewire_edge_random', 'rewire_edge_random_neighbor']:
+        options['edge_fields'] = fields
 
-    if method in ['ns_node', 'pr_node', 'eig_node', 'ib_node', 'rb_node',
-                  'add_edge_pr', 'add_edge_eig']:
-        return methods[method](graph, k, seed=seed, backend=backend,
-                               min_gpu_nodes=min_gpu_nodes, **options)
+    changes = methods[method](graph, k, **options)
+    if (fields or edge_attributes is not None) and 'attributes' not in changes:
+        resolve = attribute_source(edge_attributes, fields, graph.is_directed())
+        changes['attributes'] = [resolve(u, v) for u, v in changes['added']]
+    return changes
 
-    return methods[method](graph, k, **options)
 
 def get_defense_methods():
     """
@@ -106,7 +123,7 @@ def get_defense_category(method):
     return category
 
 
-def get_node_ns(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None):
+def get_node_ns(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_fields=None):
     """
     Get k nodes to defend based on the Netshield algorithm :cite:`tong2010vulnerability`.
 
@@ -117,11 +134,11 @@ def get_node_ns(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None):
     """
 
     return get_node_ns_attack(
-        graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes
+        graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes, edge_fields=edge_fields
     )
 
 
-def get_node_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None):
+def get_node_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_fields=None):
     """
     Get k nodes to defend based on top PageRank entries :cite:`page1999pagerank`.
 
@@ -132,11 +149,11 @@ def get_node_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None):
     """
 
     return get_node_pr_attack(
-        graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes
+        graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes, edge_fields=edge_fields
     )
 
 
-def get_node_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None):
+def get_node_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_fields=None):
     """
     Get k nodes to defend based on top eigenvector centrality entries
 
@@ -146,12 +163,12 @@ def get_node_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None):
     """
 
     return get_node_eig_attack(
-        graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes
+        graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes, edge_fields=edge_fields
     )
 
 
 def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
-                min_gpu_nodes=None):
+                min_gpu_nodes=None, edge_fields=None):
     """
     Get k nodes to defend based on Initial Betweenness (IB) Removal :cite:`holme2002attack`.
 
@@ -165,12 +182,12 @@ def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
 
     return get_node_ib_attack(
         graph, k, approx, seed=seed, backend=backend,
-        min_gpu_nodes=min_gpu_nodes
+        min_gpu_nodes=min_gpu_nodes, edge_fields=edge_fields
     )
 
 
 def get_node_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
-                min_gpu_nodes=None):
+                min_gpu_nodes=None, edge_fields=None):
     """
     Get k nodes to defend based on Recalculated Betweenness (RB) Removal :cite:`holme2002attack`
 
@@ -184,11 +201,11 @@ def get_node_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
 
     return get_node_rb_attack(
         graph, k, approx, seed=seed, backend=backend,
-        min_gpu_nodes=min_gpu_nodes
+        min_gpu_nodes=min_gpu_nodes, edge_fields=edge_fields
     )
 
 
-def get_node_id(graph, k=3):
+def get_node_id(graph, k=3, edge_fields=None):
     """
     Get k nodes to defend based on Initial Degree (ID) Removal :cite:`holme2002attack`.
 
@@ -198,10 +215,10 @@ def get_node_id(graph, k=3):
     :return: a list of nodes to defend
     """
 
-    return get_node_id_attack(graph, k)
+    return get_node_id_attack(graph, k, edge_fields=edge_fields)
 
 
-def get_node_rd(graph, k=3):
+def get_node_rd(graph, k=3, edge_fields=None):
     """
     Get k nodes to defend based on Recalculated Degree (RD) Removal :cite:`holme2002attack`.
 
@@ -211,7 +228,7 @@ def get_node_rd(graph, k=3):
     :return: a list of nodes to defend
     """
 
-    return get_node_rd_attack(graph, k)
+    return get_node_rd_attack(graph, k, edge_fields=edge_fields)
 
 
 def get_node_rnd(graph, k=3, rng=None):
@@ -234,20 +251,8 @@ def _nonedges(graph, excluded):
             and (not excluded or frozenset((u, v)) not in excluded)]
 
 
-def _principal_centrality(graph):
-    """Project the uniform start of power iteration onto the leading eigenspace."""
-    pairs = [leading_eigenpair(graph.subgraph(nodes)) for nodes in nx.connected_components(graph)]
-    largest = max(value for value, _, _, _ in pairs)
-    scores = dict.fromkeys(graph, 0.)
-    for value, left, right, nodes in pairs:
-        if np.isclose(value, largest, rtol=1e-10, atol=1e-12):
-            scores.update(zip(nodes, right * left.sum()))
-    norm = np.linalg.norm(list(scores.values()))
-    return {node: score / norm for node, score in scores.items()}
-
-
 def get_central_edges(graph, k, method='eig', backend='cpu',
-                      min_gpu_nodes=None, excluded=None):
+                      min_gpu_nodes=None, excluded=None, edge_fields=None):
     """
     Internal function to compute edge PageRank, eigenvector centrality and degree centrality.
 
@@ -258,22 +263,12 @@ def get_central_edges(graph, k, method='eig', backend='cpu',
     """
 
     if method == 'pr':
-        centrality = nx.pagerank(
-            graph, **networkx_backend_kwargs(
-                graph, backend, min_gpu_nodes, operation='pagerank'
-            )
-        )
+        centrality = _pagerank(graph, backend, min_gpu_nodes, edge_fields)
     elif method == 'eig':
-        dispatch = networkx_backend_kwargs(graph, backend, min_gpu_nodes, operation='eigenvector')
-        try:
-            centrality = nx.eigenvector_centrality(graph, max_iter=500, **dispatch)
-        except nx.PowerIterationFailedConvergence:
-            # A small spectral gap can make power iteration slow even on a path.
-            if dispatch.get('backend') == 'cugraph' or graph.is_directed():
-                raise
-            centrality = _principal_centrality(graph)
+        centrality = _eigenvector_centrality(graph, backend, min_gpu_nodes, edge_fields)
     elif method == 'deg':
-        centrality = dict(graph.degree)
+        key = (edge_fields or {}).get('strength')
+        centrality = degree_factors(graph, key)
     else:
         raise ValueError("central edge method '{}' is not implemented".format(method))
 
@@ -282,14 +277,12 @@ def get_central_edges(graph, k, method='eig', backend='cpu',
         raise ValueError('k exceeds the number of available nonedges')
     score = {edge: centrality[edge[0]] * centrality[edge[1]]
              for edge in candidates}
-    order = {edge: index for index, edge in enumerate(candidates)}
-    return sorted(
-        candidates,
-        key=lambda edge: (-round(float(score[edge]), 7), order[edge])
-    )[:k]
+    if method == 'deg':
+        return sorted(candidates, key=score.get, reverse=True)[:k]
+    return sorted(candidates, key=lambda edge: -round(float(score[edge]), 7))[:k]
 
 
-def add_edge_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, excluded=None):
+def add_edge_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, excluded=None, edge_fields=None):
     """
     Get k edges to defend based on top edge PageRank entries :cite:`tong2012gelling`.
 
@@ -300,14 +293,14 @@ def add_edge_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, exclud
 
     info = defaultdict(list)
     info['added'] = get_central_edges(
-        graph, k, method='pr', backend=backend, excluded=excluded,
+        graph, k, method='pr', backend=backend, excluded=excluded, edge_fields=edge_fields,
         min_gpu_nodes=min_gpu_nodes
     )
 
     return info
 
 
-def add_edge_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, excluded=None):
+def add_edge_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, excluded=None, edge_fields=None):
     """
     Get k edges to defend based on top edge eigenvector centrality entries :cite:`tong2012gelling`.
 
@@ -318,14 +311,14 @@ def add_edge_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, exclu
 
     info = defaultdict(list)
     info['added'] = get_central_edges(
-        graph, k, method='eig', backend=backend, excluded=excluded,
+        graph, k, method='eig', backend=backend, excluded=excluded, edge_fields=edge_fields,
         min_gpu_nodes=min_gpu_nodes
     )
 
     return info
 
 
-def add_edge_netgel(graph, k=3, excluded=None):
+def add_edge_netgel(graph, k=3, excluded=None, edge_fields=None, edge_attributes=None):
     """Select k nonedges using Tong et al.'s K-EDGEADDITION (NetGel).
 
     :param graph: connected simple graph or strongly connected simple digraph
@@ -335,15 +328,15 @@ def add_edge_netgel(graph, k=3, excluded=None):
     """
 
     info = defaultdict(list)
-    # Only current nonedges can occupy positions in the NetGel ranking.
-    unavailable = {frozenset((u, v)) for u, v in (excluded or ())
-                   if u in graph and v in graph and u != v and not graph.has_edge(u, v)}
-    links = get_edge_netgel(graph, k + len(unavailable))
-    info['added'] = [edge for edge in links if frozenset(edge) not in unavailable][:k]
+    graph, fields = validated_graph(graph, edge_fields)
+    resolve = attribute_source(edge_attributes, fields, graph.is_directed())
+    info['added'] = get_edge_netgel(graph, k, fields, resolve, excluded=excluded)
+    if resolve is not None:
+        info['attributes'] = [resolve(*edge) for edge in info['added']]
     return info
 
 
-def add_edge_degree(graph, k=3, excluded=None):
+def add_edge_degree(graph, k=3, excluded=None, edge_fields=None):
     """
     Add k edges to defend based on top edge degree centrality entries :cite:`tong2012gelling`.
 
@@ -353,7 +346,7 @@ def add_edge_degree(graph, k=3, excluded=None):
     """
 
     info = defaultdict(list)
-    info['added'] = get_central_edges(graph, k, method='deg', excluded=excluded)
+    info['added'] = get_central_edges(graph, k, method='deg', excluded=excluded, edge_fields=edge_fields)
 
     return info
 
@@ -381,7 +374,16 @@ def add_edge_rnd(graph, k=3, rng=None, excluded=None):
     return info
 
 
-def add_edge_pref(graph, k=3, excluded=None):
+def _add_link(graph, edge, info, resolve):
+    # Subsequent preferential choices need the updated endpoint strengths.
+    graph.add_edge(*edge)
+    if resolve is not None:
+        data = resolve(*edge)
+        graph.edges[edge].update(data)
+        info['attributes'].append(data)
+
+
+def add_edge_pref(graph, k=3, excluded=None, edge_fields=None, edge_attributes=None):
     """
     Adds edges between the lowest-degree feasible pairs :cite:`beygelzimer2005improving`.
 
@@ -390,7 +392,10 @@ def add_edge_pref(graph, k=3, excluded=None):
     :return: a dictionary of the edges to be 'added'
     """
 
+    graph, fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
+    strength = fields.get('strength')
+    resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     info = defaultdict(list)
     order = {n: idx for idx, n in enumerate(graph_.nodes)}
 
@@ -399,11 +404,11 @@ def add_edge_pref(graph, k=3, excluded=None):
         if len(available) == 0:
             raise ValueError('k exceeds the number of available nonedges')
 
-        degree = dict(graph_.degree)
+        degree = dict(graph_.degree(weight=strength))
         edge = min(available, key=lambda e: (degree[e[0]] + degree[e[1]],
                                              max(degree[e[0]], degree[e[1]]),
                                              order[e[0]], order[e[1]]))
-        graph_.add_edge(*edge)
+        _add_link(graph_, edge, info, resolve)
         info['added'].append(edge)
 
     return info
@@ -485,7 +490,7 @@ def rewire_edge_rnd_neighbor(graph, k=3, rng=None, excluded=None):
 
     return info
 
-def rewire_edge_pref(graph, k=3, rng=None, excluded=None):
+def rewire_edge_pref(graph, k=3, rng=None, excluded=None, edge_fields=None, edge_attributes=None):
     """
     Detaches a neighbor of a highest-degree node and reconnects that neighbor elsewhere.
 
@@ -496,7 +501,10 @@ def rewire_edge_pref(graph, k=3, rng=None, excluded=None):
     """
 
     rng = np.random if rng is None else rng
+    graph, fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
+    strength = fields.get('strength')
+    resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     info = defaultdict(list)
 
     for _ in range(k):
@@ -504,7 +512,7 @@ def rewire_edge_pref(graph, k=3, rng=None, excluded=None):
         if len(nodes) == 0:
             raise ValueError('not enough edges are available for rewiring')
 
-        u = max(nodes, key=dict(graph_.degree).get)
+        u = max(nodes, key=dict(graph_.degree(weight=strength)).get)
         nbrs = list(graph_.neighbors(u))
         nbr = nbrs[int(rng.choice(len(nbrs)))]
         removed = (u, nbr)
@@ -519,7 +527,7 @@ def rewire_edge_pref(graph, k=3, rng=None, excluded=None):
             raise ValueError('not enough nonedges are available for rewiring')
 
         added = candidates[int(rng.choice(len(candidates)))]
-        graph_.add_edge(*added)
+        _add_link(graph_, added, info, resolve)
 
         info['removed'].append(removed)
         info['added'].append(added)
@@ -527,7 +535,7 @@ def rewire_edge_pref(graph, k=3, rng=None, excluded=None):
     return info
 
 
-def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None):
+def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None, edge_fields=None, edge_attributes=None):
     """
     Disconnects the higher-degree endpoint and reconnects the other endpoint randomly.
 
@@ -538,7 +546,10 @@ def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None):
     """
 
     rng = np.random if rng is None else rng
+    graph, fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
+    strength = fields.get('strength')
+    resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     info = defaultdict(list)
     edges = list(graph_.edges)
 
@@ -549,10 +560,10 @@ def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None):
     selected = [edges[i] for i in np.atleast_1d(idx)]
 
     for u, v in selected:
-        if graph_.degree(u) == graph_.degree(v):
+        if graph_.degree(u, weight=strength) == graph_.degree(v, weight=strength):
             anchor = (u, v)[int(rng.choice(2))]
         else:
-            anchor = v if graph_.degree(u) > graph_.degree(v) else u
+            anchor = v if graph_.degree(u, weight=strength) > graph_.degree(v, weight=strength) else u
         removed = (u, v)
         graph_.remove_edge(*removed)
 
@@ -565,7 +576,7 @@ def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None):
             raise ValueError('not enough nonedges are available for rewiring')
 
         added = candidates[int(rng.choice(len(candidates)))]
-        graph_.add_edge(*added)
+        _add_link(graph_, added, info, resolve)
 
         info['removed'].append(removed)
         info['added'].append(added)
@@ -693,6 +704,7 @@ class Defense(Simulation):
                 self.graph_, self.prm['attack'], self.prm['k_a'],
                 approx=self.prm['attack_approx'], seed=self.get_random_seed(),
                 backend=self.prm['backend'],
+                edge_fields=self.edge_fields,
                 min_gpu_nodes=self.prm['min_gpu_nodes']
             )
 
@@ -710,6 +722,7 @@ class Defense(Simulation):
             self.protected = run_defense_method(
                 self.graph_, self.prm['defense'], self.prm['k_d'],
                 seed=self.get_random_seed(), backend=self.prm['backend'],
+                edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                 min_gpu_nodes=self.prm['min_gpu_nodes'], excluded=failed_edges
             )
 
@@ -719,6 +732,7 @@ class Defense(Simulation):
         if node_protection and get_attack_category(self.prm['attack']) == 'node':
             self.graph_.remove_nodes_from(set(self.attacked) - set(self.protected))
 
+        self.failed_edges = failed_edges
         self.track_simulation(step=0)
 
     def track_simulation(self, step):
@@ -731,6 +745,7 @@ class Defense(Simulation):
         measure = run_measure(
             self.graph_, self.prm['robust_measure'],
             backend=self.prm['backend'],
+            edge_fields=self.edge_fields,
             min_gpu_nodes=self.prm['min_gpu_nodes']
         )
 
@@ -742,6 +757,7 @@ class Defense(Simulation):
         self.sim_info[step] = {
             'status': _component_status(self.graph, self.graph_),
             'failed': len(self.graph) - lcc,
+            'failed_edges': self.failed_edges,
             'measure': measure,
             'protected': self.protected,
             'edges_added': self.protected['added'][0:step] if isinstance(self.protected, dict) else [],
@@ -759,8 +775,7 @@ class Defense(Simulation):
 
             self.track_simulation(step + 1)
 
-        results = [self.sim_info[step]['measure'] if self.sim_info[step]['measure'] is not None else 0
-                   for step in range(self.prm['steps'] + 1)]
+        results = [self.sim_info[step]['measure'] for step in range(self.prm['steps'] + 1)]
         return results
 
 

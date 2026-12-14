@@ -10,18 +10,19 @@ def plot_results(graph, steps, results, title):
     fig = plt.figure(figsize=(6.4, 4.8))
 
     for method, result in results.items():
-        result = [r / len(graph) for r in result]
+        result = [r / len(graph) if r is not None and graph else None for r in result]
         plt.plot(range(steps + 1), result, label=method)
 
     plt.ylim(0, 1)
-    plt.ylabel('LCC')
+    plt.ylabel('Largest component fraction')
     plt.xlabel('Steps')
-    plt.title(title)
+    plt.title(title.replace('_', ' '), fontsize=11, wrap=True)
     plt.legend()
 
     save_dir = os.getcwd() + '/plots/'
     os.makedirs(save_dir, exist_ok=True)
 
+    fig.tight_layout()
     plt.savefig(save_dir + title.replace(':', '--') + '.pdf')
     plt.show()
     plt.close(fig)

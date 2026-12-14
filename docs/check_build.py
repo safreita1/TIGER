@@ -140,7 +140,7 @@ def check_api(root, pages):
     assert column(policies, 3) == set(defenses.get_defense_methods())
     assert column(pages['api-plans.html'].select_one('#structural-keys'), 1) == set(structure.structural_scores)
     models = column(pages['combinations.html'].select_one('#timeline-models'), 1)
-    assert models == set(Influence.models) | {'SIS', 'SIR', 'motter_lai', 'crucitti', 'local_load_sharing'}
+    assert models == set(Influence.models) | {'SIS', 'SIR', 'motter_lai', 'crucitti', 'local_load_sharing', 'coupled'}
     inputs = pages['network-inputs.html'].get_text(' ', strip=True)
     for group in json.loads(graphs.get_graph_options()).values():
         assert all(re.search(r'(?<!\w)' + re.escape(key) + r'(?!\w)', inputs) for key in group)

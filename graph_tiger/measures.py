@@ -1,10 +1,10 @@
-import math
 import numpy as np
 import networkx as nx
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
-from scipy.special import logsumexp
 
+from graph_tiger._edge_fields import validated_graph
 from graph_tiger.utils import (
+    _natural_connectivity,
     get_adjacency_spectrum,
     get_largest_component_size,
     get_laplacian_spectrum,
@@ -26,7 +26,7 @@ _GPU_CAPABLE_MEASURES = {
 
 def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
                 min_gpu_nodes=None, timeout=None, seed=None,
-                distance_block_size=1024, raw=False):
+                distance_block_size=1024, raw=False, edge_fields=None):
     """
     Evaluates graph robustness according to a specified measure
 
@@ -39,6 +39,7 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     :param timeout: optional number of seconds to wait for the measure.
     :param seed: random seed for approximate betweenness measures
     :param distance_block_size: GPU source block size for shortest-path measures
+    :param edge_fields: edge attribute names by role (distance, strength, conductance)
     :param raw: preserve full precision and propagate timeout and graph errors
     :return: a float representing the robustness of the graph, or None if it times out or a NetworkX error occurs
     """
@@ -58,20 +59,27 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     if backend == 'gpu' and measure not in _GPU_CAPABLE_MEASURES:
         raise ValueError("measure '{}' has no GPU implementation".format(measure))
 
+    graph, fields = validated_graph(graph, edge_fields)
+    if (('distance' in fields and measure in ['average_vertex_betweenness', 'average_edge_betweenness'])
+            or ('strength' in fields and measure == 'average_clustering_coefficient')):
+        if backend == 'gpu':
+            raise ValueError('weighted centrality and clustering require the CPU')
+        backend = 'cpu'
+
     executor = None
 
     try:
         if timeout is None:
             return measures[measure](
                 graph, k=k, backend=backend, min_gpu_nodes=min_gpu_nodes,
-                seed=seed, distance_block_size=distance_block_size, raw=raw
+                seed=seed, distance_block_size=distance_block_size, raw=raw, edge_fields=fields
             )
 
         executor = ThreadPoolExecutor(max_workers=1)
         result = executor.submit(
             measures[measure], graph, k=k, backend=backend,
             min_gpu_nodes=min_gpu_nodes, seed=seed,
-            distance_block_size=distance_block_size, raw=raw
+            distance_block_size=distance_block_size, raw=raw, edge_fields=fields
         )
         return result.result(timeout=timeout)
 
@@ -192,7 +200,7 @@ def avg_distance(graph, **kwargs):
         return None
 
     statistics = get_shortest_path_statistics(
-        graph, backend=kwargs.get('backend', 'cpu'),
+        graph, edge_fields=kwargs.get('edge_fields'), backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
         block_size=kwargs.get('distance_block_size', 1024),
         operation='average_distance'
@@ -220,7 +228,7 @@ def avg_inverse_distance(graph, **kwargs):
         return 0
 
     statistics = get_shortest_path_statistics(
-        graph, backend=kwargs.get('backend', 'cpu'),
+        graph, edge_fields=kwargs.get('edge_fields'), backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
         block_size=kwargs.get('distance_block_size', 1024),
         operation='average_inverse_distance'
@@ -243,7 +251,7 @@ def diameter(graph, **kwargs):
         return None
 
     statistics = get_shortest_path_statistics(
-        graph, backend=kwargs.get('backend', 'cpu'),
+        graph, edge_fields=kwargs.get('edge_fields'), backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
         block_size=kwargs.get('distance_block_size', 1024),
         operation='diameter'
@@ -274,16 +282,32 @@ def avg_vertex_betweenness(graph, k=np.inf, **kwargs):
         graph, kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
         operation='average_vertex_betweenness', exact=samples is None
     )
-    if graph.is_multigraph():
+    if graph.is_multigraph() and 'distance' not in (kwargs.get('edge_fields') or {}):
         # Parallel links do not change unweighted vertex paths.
         graph = nx.DiGraph(graph) if graph.is_directed() else nx.Graph(graph)
     node_centralities = nx.betweenness_centrality(
         graph, k=samples, normalized=False, endpoints=False,
-        seed=kwargs.get('seed'), **dispatch
+        seed=kwargs.get('seed'), weight=(kwargs.get('edge_fields') or {}).get('distance'), **dispatch
     )
     avg_betw = sum(list(node_centralities.values())) / len(node_centralities)
 
     return _value(avg_betw, kwargs)
+
+
+def _edge_betweenness(graph, k=None, seed=None, normalized=True, **options):
+    """Scale sampled sources to the whole population exactly once."""
+    if k is None or options.get('backend') == 'cugraph':
+        scores = nx.edge_betweenness_centrality(graph, k=k, seed=seed, normalized=normalized, **options)
+    else:
+        # Older NetworkX releases omit the sampling factor. Subset scores
+        # have the same normalization across versions.
+        sources = nx.utils.create_py_random_state(seed).sample(list(graph), k)
+        scores = nx.edge_betweenness_centrality_subset(
+            graph, sources, list(graph), normalized=normalized, **options
+        )
+    if k is None:
+        return scores
+    return {edge: value * (len(graph) / k) for edge, value in scores.items()}
 
 
 def avg_edge_betweenness(graph, k=np.inf, **kwargs):
@@ -303,16 +327,10 @@ def avg_edge_betweenness(graph, k=np.inf, **kwargs):
         graph, kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
         operation='average_edge_betweenness'
     )
-    edge_centralities = nx.edge_betweenness_centrality(
+    edge_centralities = _edge_betweenness(
         graph, k=samples, normalized=False, seed=kwargs.get('seed'),
-        **dispatch
+        weight=(kwargs.get('edge_fields') or {}).get('distance'), **dispatch
     )
-    if dispatch.get('backend') == 'cugraph' and samples is not None:
-        scale = len(graph) / samples
-        edge_centralities = {
-            edge: value * scale for edge, value in edge_centralities.items()
-        }
-
     if not edge_centralities:
         return 0
 
@@ -337,7 +355,10 @@ def average_clustering_coefficient(graph, **kwargs):
         graph, kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
         operation='average_clustering_coefficient'
     )
-    return _value(nx.average_clustering(graph, **dispatch), kwargs)
+    key = (kwargs.get('edge_fields') or {}).get('strength')
+    if key and not graph.size(weight=key):
+        return 0
+    return _value(nx.average_clustering(graph, weight=key, **dispatch), kwargs)
 
 
 def largest_connected_component(graph, **kwargs):
@@ -373,7 +394,7 @@ def spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kw
         return 0
 
     lam = get_adjacency_spectrum(
-        graph, k=1, which='LA', eigvals_only=True, backend=backend,
+        graph, edge_fields=kwargs.get('edge_fields'), k=1, which='LA', eigvals_only=True, backend=backend,
         min_gpu_nodes=min_gpu_nodes, use_gpu=use_gpu,
         operation='spectral_radius'
     )
@@ -400,7 +421,7 @@ def spectral_gap(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwarg
         return 0
 
     lam = get_adjacency_spectrum(
-        graph, k=2, which='LA', eigvals_only=True, backend=backend,
+        graph, edge_fields=kwargs.get('edge_fields'), k=2, which='LA', eigvals_only=True, backend=backend,
         min_gpu_nodes=min_gpu_nodes, use_gpu=use_gpu,
         operation='spectral_gap'
     )
@@ -426,14 +447,14 @@ def natural_connectivity(
         return 0
 
     lam = get_adjacency_spectrum(
-        graph, k=k, which='LA', eigvals_only=True, backend=backend,
+        graph, edge_fields=kwargs.get('edge_fields'), k=k, which='LA', eigvals_only=True, backend=backend,
         min_gpu_nodes=min_gpu_nodes, use_gpu=use_gpu,
         operation='natural_connectivity'
     )
 
     if len(lam) > _retained(k, len(lam)):
         lam = np.sort(lam)[-int(k):]
-    return _value(logsumexp(lam.real) - math.log(len(graph)), kwargs)
+    return _value(_natural_connectivity(lam.real, len(graph), not nx.number_of_selfloops(graph)), kwargs)
 
 
 def odd_subgraph_centrality(i, lam, u):
@@ -466,11 +487,15 @@ def spectral_scaling(
     """
     # Odd closed walks vanish on bipartite graphs. Round-off in the
     # eigenvector expansion can otherwise produce a spurious finite log.
+    key = (kwargs.get('edge_fields') or {}).get('strength')
+    if key and any(data[key] == 0 for _, _, data in graph.edges(data=True)):
+        graph = graph.copy()
+        graph.remove_edges_from([(u, v) for u, v, data in graph.edges(data=True) if not data[key]])
     if not graph or not nx.is_connected(graph) or nx.is_bipartite(graph):
         return None
 
     lam, u = get_adjacency_spectrum(
-        graph, k=k, which='LM', eigvals_only=False, backend=backend,
+        graph, edge_fields=kwargs.get('edge_fields'), k=k, which='LM', eigvals_only=False, backend=backend,
         min_gpu_nodes=min_gpu_nodes, use_gpu=use_gpu,
         operation=kwargs.get('operation', 'spectral_scaling')
     )
@@ -484,6 +509,19 @@ def spectral_scaling(
     # This also works when the unscaled odd-walk counts overflow.
     scaled = np.exp(lam - lam[0]) - np.exp(-lam - lam[0])
     odd = (u ** 2) @ scaled
+    if key and len(lam) == len(graph) and lam[0] < 0.1:
+        # Small weights make the linear terms cancel on the diagonal.
+        # Sum odd walks directly until every node has a stable count.
+        matrix = nx.to_numpy_array(graph, dtype=float, weight=key)
+        square = matrix @ matrix
+        odd = matrix.diagonal().copy()
+        term = matrix
+        for degree in range(3, len(graph) * 2 + 16, 2):
+            term = (term @ square) / (degree * (degree - 1))
+            odd += term.diagonal()
+            if not term.any() or (np.all(odd > 0) and np.all(term.diagonal() <= 1e-15 * odd)):
+                break
+        scaled = np.sinh(lam)
     leading = np.abs(u[:, 0])
     if scaled[0] <= 0 or np.any(leading <= 0) or np.any(odd <= 0):
         return None
@@ -527,7 +565,7 @@ def algebraic_connectivity(graph, **kwargs):
         return 0
 
     lam = get_laplacian_spectrum(
-        graph, k=2, backend=kwargs.get('backend', 'cpu'),
+        graph, edge_fields=kwargs.get('edge_fields'), k=2, backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
         use_gpu=kwargs.get('use_gpu'),
         operation='algebraic_connectivity'
@@ -554,10 +592,9 @@ def num_spanning_trees(graph, k=np.inf, **kwargs):
         return 0
 
     lam = get_laplacian_spectrum(
-        graph, k=k, backend=kwargs.get('backend', 'cpu'),
-        min_gpu_nodes=kwargs.get('min_gpu_nodes'),
-        use_gpu=kwargs.get('use_gpu'),
-        operation='number_spanning_trees'
+        graph, edge_fields=kwargs.get('edge_fields'), k=max(8, k), tol=1e-12,
+        backend=kwargs.get('backend', 'cpu'), min_gpu_nodes=kwargs.get('min_gpu_nodes'),
+        use_gpu=kwargs.get('use_gpu'), operation='number_spanning_trees'
     )
     num_trees = np.prod(lam[1:_retained(k, len(lam))]) / len(graph)
 
@@ -579,8 +616,10 @@ def effective_resistance(graph, k=np.inf, **kwargs):
     if not nx.is_connected(graph):
         return np.inf
 
+    # A narrow Krylov space can skip a repeated low mode. Solve for a
+    # few extra modes at small ranks and sum only the requested prefix.
     lam = get_laplacian_spectrum(
-        graph, k=k, backend=kwargs.get('backend', 'cpu'),
+        graph, edge_fields=kwargs.get('edge_fields'), k=max(8, k), tol=1e-12, backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
         use_gpu=kwargs.get('use_gpu'),
         operation='effective_resistance'

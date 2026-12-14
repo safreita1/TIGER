@@ -91,7 +91,7 @@ iterators. The returned plan and trace retain their own input containers.
   :doc:`api-influence`. Report ``active_count`` for the tracked state.
   When probabilities come from an edge field, supply that field on every
   added link. For example, use ``{'added': [(0, 3)], 'attributes': [{'p': 0.4}]}``
-  with ``probability='p'``. A competing message priority must list each message
+  with ``edge_fields={'probability': 'p'}``. A competing message priority must list each message
   exactly once.
 
 Timed epidemic and influence steps run on the CPU. Node and edge protection
@@ -110,7 +110,7 @@ Structural and reference scores
 -------------------------------
 
 Request any key below in ``evaluate`` or as an ``optimize`` objective.
-The structural registry uses simple unit graphs. Pass arguments under the
+The structural registry uses simple graphs. Pass arguments under the
 metric name in ``measure_options``. See :ref:`structural-scores` for the
 difference between surviving and original populations.
 
@@ -144,8 +144,13 @@ difference between surviving and original populations.
      - Supply ``group``. Omit it only for minimum conductance, which
        enumerates cuts and defaults to ``limit=16``.
    * - ``subgraph_size``, ``fault_tolerant_routes``
-     - Supply ``kind`` and ``k`` for subgraph order. Supply ``hops`` and
-       ``failures`` for the route test, which defaults to ``limit=16``.
+     - Supply ``kind`` and ``k`` for subgraph order. With ``kind='vertex'``,
+       TIGER returns the size of the largest region that stays connected
+       after any loss of fewer than ``k`` vertices. It must contain at least
+       ``k + 1`` vertices. If none qualifies, the score is zero. Repeated
+       minimum cuts for ``k >= 3`` can be costly on large graphs.
+       Supply ``hops`` and ``failures`` for the route test, which defaults
+       to ``limit=16``.
 
 Standalone helpers
 ~~~~~~~~~~~~~~~~~~
@@ -153,7 +158,8 @@ Standalone helpers
 The following functions can also be called directly. For a missing target,
 vertex and edge scores return ``None``. Use ``degree``, ``eigenvector``,
 ``katz``, ``pagerank``, ``harmonic``, ``betweenness`` or ``core`` for a
-vertex. For an edge use ``degree`` (degree sum minus two), ``product``,
+vertex. For an edge use ``degree`` (the other incident links at both endpoints,
+counted or summed by strength), ``product``,
 ``sum``, ``min``, ``max`` or ``betweenness``. For subgraphs choose ``core``,
 ``shell``, ``truss``, ``vertex`` or ``edge``.
 
@@ -175,12 +181,14 @@ Removing a node changes the denominator for some scores. Use :ref:`the four-node
   ``reference_pair_fraction`` counts original pairs still connected out of
   all original pairs. ``reachable_pair_retention`` uses only pairs connected
   initially as its denominator.
-* ``reference_efficiency_ratio`` uses reciprocal unit distances between
+* ``reference_efficiency_ratio`` uses reciprocal shortest distances between
   original sites, allowing routes through new relays. It is undefined
   when the original efficiency sum is zero.
 * ``radius`` is the minimum eccentricity on a connected graph.
-  ``articulation_points`` and ``bridges`` return counts. The five :ref:`exact cut indices <index-options>` require a nonempty graph of at most 16 sites when
-  called through the evaluator.
+  ``articulation_points`` and ``bridges`` return counts. The five
+  :ref:`exact cut indices <index-options>` accept up to 16 sites in
+  ``evaluate``. If no site survives, each returns ``None`` with status
+  ``undefined``. Calling ``cut_indices`` directly requires a nonempty graph.
 
 .. _alternative-score-api:
 
@@ -217,6 +225,8 @@ Failure samples
 ---------------
 
 Model uncertainty about which sites or links fail by drawing scenarios first. Reuse the list across policies so the outages are comparable.
+
+.. autofunction:: graph_tiger.failures.nearby_groups
 
 .. autofunction:: graph_tiger.failures.sample_failures
 
@@ -280,8 +290,8 @@ Check ``after`` and ``stop_reason`` before replaying an infeasible result.
   ``capacity`` holds triples of endpoints and a positive increment to
   an existing link capacity. ``repaired`` restores a previously failed
   edge and its attributes if both endpoints survive.
-  ``repaired_nodes`` restores sites and surviving incident links before
-  process initialization. Independently failed links require their own
+  ``repaired_nodes`` restores failed sites and their surviving incident links.
+  A running built-in process can restore its original sites. Independently failed links require their own
   repair. The ``degrade`` event takes triples of endpoints and the
   retained capacity fraction in [0, 1].
 * ``monitors`` records first infection or activation at a monitored site.
@@ -301,14 +311,12 @@ Check ``after`` and ``stop_reason`` before replaying an infeasible result.
   detected cycle. Repetition of deterministic cascade states is reported
   at the observation time. Further scheduled events still run.
 
-With ``weight='minutes'`` every active and added edge must have a positive
-travel time. Weighted CPU distances support diameter, radius, average
-distance, pair service and delivery. ``weight_kind='strength'`` selects
-adjacency radius, gap or natural connectivity. Use ``'conductance'`` for
-algebraic connectivity, total or pair resistance and ordinary or log tree
-weight. Explicit weights require direct evaluation. Named policies and
-timed processes require an unweighted projection. Use the same field,
-interpretation, cases and callbacks for replay.
+Use ``edge_fields={'distance': 'minutes'}`` for travel times. Add roles in
+the same mapping to study several quantities together. For example,
+``conductance`` supplies the Laplacian and ``strength`` supplies the
+adjacency matrix. See :ref:`weighted-plans` for all roles, validation
+and replay rules. Pass ``edge_attributes`` for generated additions.
+For a cost budget supply a cost field and ``budget_unit='cost'``.
 
 Pass triples in ``measure_options={'delivered': {'trips': trips}}``.
 The same options apply to ``delivery_fraction``, ``lost_demand`` and
@@ -335,16 +343,30 @@ return counts. The exact cut metrics are ``edge_expansion``, ``toughness``,
 ``scattering_number``, ``vertex_integrity`` and ``vertex_tenacity``.
 For additions, ``numerics={'screen': {'method': 'probes', 'probes': 30,
 'keep': 5}}`` uses common signs to rank candidates. Direct verification
-or a verified low-rank update scores the shortlist.
+or a verified low-rank update scores the shortlist. A good edge may
+have been left out. To compare all eligible additions for effective
+resistance, omit the screen and use ``numerics={'update': 'low_rank'}``.
+This checks the winning score directly at each greedy step.
+
+A short spectrum can also miss much of the total resistance. On a
+connected graph with unit or positive conductances, use
+``resistance_bounds(graph, k=16, rtol=0.01)`` from ``graph_tiger.indices``
+for an interval whose width is at most 1% of its lower endpoint.
+The starting rank includes zero and must fit the graph. Omit ``rtol``
+to keep the rank fixed. Requesting a tolerance can require a full
+dense solve. For natural connectivity, use ``natural_bounds(graph, k)``.
+When two candidates' intervals overlap, increase the rank or compare
+their full scores before ruling either one out.
 
 Maximize ``resistance_decrease`` to compare the total resistance before
 and after a small set of link changes. The baseline score is zero. A
 positive result is a reduction in the Kirchhoff index. The signed update
 uses a sparse grounded factorization and one dense column per changed
-link. This CPU metric supports up to 128 changed unit links on a fixed set
+link. This CPU metric supports up to 128 signed edge changes on a fixed set
 of sites. It is undefined if either graph is disconnected or the set of
 sites changes. See :ref:`example 12 <plan-12>` for a comparison on selected replacements.
 
 .. autofunction:: graph_tiger.indices.cut_indices
 .. autofunction:: graph_tiger.indices.natural_bounds
+.. autofunction:: graph_tiger.indices.resistance_bounds
 .. autofunction:: graph_tiger.indices.resistance_estimates

@@ -96,7 +96,8 @@ setup(
     ],
     extras_require={
         "test": ["pytest>=7", "pytest-cov>=4"],
-        "visualization": ["dask>=2022", "datashader>=0.13", "fa2", "pillow>=8", "scikit-image>=0.19"],
+        "visualization": ["dask>=2022", "datashader>=0.13", "fa2", "pillow>=8", "scikit-image>=0.19",
+                          "imageio-ffmpeg>=0.4; platform_system == 'Windows'"],
         "gpu-cu12": [
             "cupy-cuda12x>=14; python_version >= '3.10' and (platform_system == 'Linux' or platform_system == 'Windows')",
             "networkx>=3.4; python_version >= '3.11' and platform_system == 'Linux'",

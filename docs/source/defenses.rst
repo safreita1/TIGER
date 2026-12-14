@@ -22,6 +22,12 @@ Edge policies
    <p>A rewire also removes a link. Random-edge rewiring samples an edge uniformly. Random-neighbor rewiring first chooses a nonisolated node uniformly, then one of its neighbors uniformly. Preferential rewiring detaches a neighbor of a highest-degree node. Preferential-random rewiring detaches the higher-degree endpoint of a sampled edge and breaks ties randomly.</p>
    <p>In a <code>Defense</code> simulation, edge changes act on the surviving graph. Routine additions exclude failed links. Use an <a href="plans.html#repair-an-observed-failure">explicit repair</a> to restore a failed link. These policies ignore construction cost and geography. See <a href="references.html#ref-beygelzimer2005improving">Beygelzimer et al.</a> and <a href="references.html#ref-tong2012gelling">Tong et al.</a> for the underlying methods.</p>
 
+A defense that adds or rewires links needs values for each mapped field.
+For example, pair ``edge_fields={'distance': 'minutes'}`` with
+``edge_attributes={'minutes': 3}`` to give every new link a three-minute trip.
+Use a function of the endpoints when those times differ. See the
+:ref:`weighted plan example <weighted-plans>`.
+
 .. _defenses-netgel:
 
 NetGel spectral edge addition
@@ -29,7 +35,7 @@ NetGel spectral edge addition
 
 .. raw:: html
 
-   <p>Where NetMelt tries to slow diffusion by removing edges, NetGel adds links to encourage it. This helps when the goal is to spread useful information. Check the actual process before treating a higher spectral radius as a better defense.</p><p><code>add_edge_netgel</code> implements K-EDGEADDITION from Tong et al. It ranks absent directed edges by <em>u</em><sub>i</sub><em>v</em><sub>j</sub>, using the nonnegative left and right Perron eigenvectors of the unweighted adjacency matrix. For an undirected TIGER graph the score includes both symmetric adjacency entries. The paper's pruning rule searches only the top <em>k</em> + maximum-degree eigenvector entries; the regression suite checks its selections against exhaustive nonedge ranking on deterministic reference graphs.</p><pre><code>import networkx as nx
+   <p>Where NetMelt tries to slow diffusion by removing edges, NetGel adds links to encourage it. This helps when the goal is to spread useful information. Check the actual process before treating a higher spectral radius as a better defense.</p><p><code>add_edge_netgel</code> implements K-EDGEADDITION from Tong et al. It ranks absent directed edges by <em>u</em><sub>i</sub><em>v</em><sub>j</sub>, using the nonnegative left and right Perron eigenvectors of the unweighted adjacency matrix. For an undirected TIGER graph the score includes both symmetric adjacency entries. TIGER adapts the paper's pruning rule for graphs without self-loops. For a fixed endpoint, its neighbors and the endpoint itself are ineligible. TIGER therefore keeps the top <em>k</em> + maximum degree + 1 entries per side, capped at the number of nodes. For directed graphs, the source list uses the maximum in-degree and the target list uses the maximum out-degree.</p><pre><code>import networkx as nx
    from graph_tiger.defenses import run_defense_method
 
    G = nx.barabasi_albert_graph(40, 2, seed=17)

@@ -293,7 +293,14 @@ assets, an edit changes the graph and a measure scores that graph. These
 are separate operations. For example, degree selection can run on the CPU
 while a spectral measurement of the edited graph uses CuPy.
 
-.. list-table:: Standalone measures and plan objectives on unit graphs
+Mapped strength and conductance use the same dense and sparse spectral
+kernels on CPU and GPU. Weighted shortest paths, betweenness, clustering,
+PageRank and eigenvector rankings use the CPU. Select ``auto`` or ``cpu`` for
+those operations. Standalone epidemic and synchronous influence simulations
+align edge values with contacts on either device. Prepared graphs share
+topology across sweeps and keep routing fields separate. See :ref:`weighted-plans`.
+
+.. list-table:: Standalone measures and plan objectives
    :name: measure-devices
    :class: support-table
    :header-rows: 1

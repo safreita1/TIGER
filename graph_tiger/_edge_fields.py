@@ -1,0 +1,111 @@
+"""Resolve edge roles consistently across TIGER's graph algorithms."""
+
+import sys
+from collections.abc import Mapping
+from numbers import Integral, Real
+
+import numpy as np
+
+
+_ROLES = {'distance', 'strength', 'conductance', 'capacity', 'probability', 'efficiency', 'cost'}
+
+
+def native_number(value):
+    """Avoid fixed-width arithmetic when combining edge data and intervention inputs."""
+
+    return value.item() if isinstance(value, np.generic) else value
+
+
+def validate_data(data, fields):
+    """Check one existing or proposed link before using any of its values."""
+
+    if not isinstance(data, Mapping):
+        raise ValueError('each link requires an attribute mapping')
+    result = data
+    for role, key in fields.items():
+        value = native_number(data.get(key))
+        if (isinstance(value, bool) or not isinstance(value, Real) or not 0 <= value <= sys.float_info.max
+                or (value == 0 and role not in {'capacity', 'probability', 'strength'})
+                or (role == 'probability' and value > 1)
+                or (role == 'cost' and not isinstance(value, Integral))):
+            raise ValueError("missing or invalid {} in edge attribute {!r}".format(role, key))
+        # Widen fixed-width scalars before NetworkX or Python accumulates
+        # path lengths, strengths, demands or costs in the input dtype.
+        if isinstance(data[key], np.generic):
+            if result is data:
+                result = dict(data)
+            result[key] = value
+    return result
+
+
+def validated_graph(graph, edge_fields):
+    """Validate the role mapping, copying the graph only if scalar types need widening."""
+
+    if edge_fields is None:
+        return graph, {}
+    if not isinstance(edge_fields, Mapping) or set(edge_fields) - _ROLES:
+        raise ValueError('edge_fields must map supported edge roles to attribute names')
+    fields = dict(edge_fields)
+    if any(not isinstance(key, str) or not key.strip() for key in fields.values()):
+        raise ValueError('edge attribute names must be nonempty strings')
+    result = graph
+    if fields:
+        for u, v, data in graph.edges(data=True):
+            checked = validate_data(data, fields)
+            if checked is not data:
+                if result is graph:
+                    result = graph.copy()
+                result[u][v].update(checked)
+    return result, fields
+
+
+def attribute_source(edge_attributes, fields, directed=False):
+    """Resolve each proposed undirected link once and copy its values for replay."""
+
+    if edge_attributes is None and not fields:
+        return None
+    cache = {}
+
+    def resolve(u, v):
+        edge = (u, v) if directed else frozenset((u, v))
+        if edge not in cache:
+            data = edge_attributes(u, v) if callable(edge_attributes) else edge_attributes
+            if not isinstance(data, Mapping):
+                raise ValueError('supply edge_attributes for new links')
+            cache[edge] = dict(validate_data(data, fields))
+        return cache[edge].copy()
+
+    return resolve
+
+
+def edge_changes(graph, move, key):
+    """Yield signed adjacency or Laplacian coefficients in edit order."""
+
+    for u, v in move.get('removed', []):
+        yield u, v, -float(graph[u][v][key]) if key else -1.
+    for i, (u, v) in enumerate(move.get('added', [])):
+        yield u, v, move['attributes'][i][key] if key else 1.
+
+
+def normalized_strength(graph, key):
+    """Rescale strengths for unit-independent ratios, rankings and power iteration."""
+
+    if key:
+        scale = max((data[key] for _, _, data in graph.edges(data=True)), default=0.)
+        if scale and scale != 1:
+            graph = graph.copy()
+            for _, _, data in graph.edges(data=True):
+                data[key] = float(data[key]) / scale
+    return graph
+
+
+def degree_factors(graph, key):
+    """Scale endpoint degrees before multiplying them for a ranking."""
+
+    degree = dict(graph.degree(weight=key))
+    scale = max(degree.values(), default=0)
+    if not key or not scale or all(isinstance(d, Integral) for d in degree.values()):
+        return degree
+    if scale == np.inf:
+        return dict(normalized_strength(graph, key).degree(weight=key))
+    return {v: d / scale for v, d in degree.items()}

@@ -8,24 +8,33 @@ from numbers import Real
 import networkx as nx
 import numpy as np
 
+from graph_tiger._edge_fields import native_number, validated_graph
+
 
 def _positive(value):
     return isinstance(value, Real) and math.isfinite(value) and value > 0
 
 
-def _validate_lengths(graph, weight):
-    if weight is not None and any(not _positive(data.get(weight)) for _, _, data in graph.edges(data=True)):
-        raise ValueError('each edge requires a positive length')
+def _trips(trips):
+    result = []
+    for u, v, amount in trips:
+        if u == v or isinstance(amount, bool) or not _positive(amount):
+            raise ValueError('trips require distinct endpoints and positive demand')
+        result.append((u, v, native_number(amount)))
+    return result
 
 
-def delivery(graph, trips, routes=None, weight=None, capacity='capacity'):
+def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), blocked_edges=(), node_capacity=None):
     """Route each demand once and share each overloaded link proportionally.
 
     :param graph: operating undirected graph, with optional edge capacities
     :param trips: triples (source, destination, positive demand)
     :param routes: ordered primary and backup paths per trip, or None for shortest paths
-    :param weight: positive length attribute, or None for hop count
-    :param capacity: nonnegative capacity attribute, missing means unlimited
+    :param blocked_nodes: sites closed to this class of trips, including endpoints
+    :param blocked_edges: links closed to this class of trips in either direction
+    :param node_capacity: optional site attribute limiting demand, including at endpoints
+    :param edge_fields: distance and capacity names. Without a capacity mapping,
+        use the conventional capacity attribute where present, unlimited elsewhere.
     :return: requested, reachable, delivered, lost, delivery_fraction and chosen paths
 
     Paths use the first available alternative. Each routed demand receives
@@ -35,18 +44,28 @@ def delivery(graph, trips, routes=None, weight=None, capacity='capacity'):
 
     if graph.is_directed() or graph.is_multigraph():
         raise ValueError('delivery requires a simple undirected graph')
-    trips = list(trips)
+    trips = _trips(trips)
+    if blocked_nodes or blocked_edges:
+        graph = graph.copy()
+        graph.remove_nodes_from(blocked_nodes)
+        graph.remove_edges_from(blocked_edges)
     if routes is not None and len(routes) != len(trips):
         raise ValueError('supply one list of routes per trip')
-    _validate_lengths(graph, weight)
+    graph, fields = validated_graph(graph, edge_fields)
+    weight = fields.get('distance')
+    capacity = fields.get('capacity', 'capacity')
     for _, _, data in graph.edges(data=True):
         if capacity in data and not (_positive(data[capacity]) or data[capacity] == 0):
             raise ValueError('capacities must be finite and nonnegative')
 
-    load, paths = defaultdict(float), []
+    if node_capacity is not None:
+        for _, data in graph.nodes(data=True):
+            value = data.get(node_capacity)
+            if isinstance(value, bool) or not (_positive(value) or value == 0):
+                raise ValueError('each site needs a finite nonnegative capacity')
+
+    load, site_load, paths = defaultdict(float), defaultdict(float), []
     for i, (u, v, amount) in enumerate(trips):
-        if not _positive(amount) or u == v:
-            raise ValueError('trips require distinct endpoints and positive demand')
         path = []
         if routes is None:
             if u in graph and v in graph:
@@ -61,6 +80,9 @@ def delivery(graph, trips, routes=None, weight=None, capacity='capacity'):
                 if not path and all(graph.has_edge(a, b) for a, b in zip(route, route[1:])):
                     path = list(route)
         paths.append(path)
+        if node_capacity is not None:
+            for site in path:
+                site_load[site] += amount
         for a, b in zip(path, path[1:]):
             load[frozenset((a, b))] += amount
 
@@ -71,30 +93,33 @@ def delivery(graph, trips, routes=None, weight=None, capacity='capacity'):
             reachable += amount
             ratios = [graph[a][b].get(capacity, math.inf) / load[frozenset((a, b))]
                       for a, b in zip(path, path[1:])]
+            if node_capacity is not None:
+                ratios.extend(graph.nodes[v][node_capacity] / site_load[v] for v in path)
             served += amount * min(1, min(ratios))
     return dict(requested=requested, reachable_demand=reachable, delivered=served,
                 lost_demand=requested - served, delivery_fraction=served / requested if requested else None,
                 paths=paths)
 
 
-def alternative_paths(graph, source, target, count=3, weight=None):
+def alternative_paths(graph, source, target, count=3, edge_fields=None):
     """Return up to count shortest simple routes, in increasing length order."""
 
     if not isinstance(count, int) or count < 0:
         raise ValueError('count must be a nonnegative integer')
-    _validate_lengths(graph, weight)
+    graph, fields = validated_graph(graph, edge_fields)
+    weight = fields.get('distance')
     try:
         return list(islice(nx.shortest_simple_paths(graph, source, target, weight=weight), count))
     except nx.NetworkXNoPath:
         return []
 
 
-def pair_service(reference, graph, weight=None, stretch=1.5, block_size=256):
+def pair_service(reference, graph, edge_fields=None, stretch=1.5, block_size=256):
     """Measure service on originally connected pairs, allowing new intermediate sites.
 
     :param reference: original simple undirected graph
     :param graph: operating graph after decisions and disruptions
-    :param weight: edge length field, or None for unit lengths
+    :param edge_fields: optional distance attribute for both graphs
     :param stretch: maximum surviving distance divided by the original distance
     :param block_size: number of sources in one shortest-path batch
     :return: pair retention, detour fraction and retained efficiency
@@ -111,7 +136,8 @@ def pair_service(reference, graph, weight=None, stretch=1.5, block_size=256):
     for source in (reference, graph):
         if source.is_directed() or source.is_multigraph():
             raise ValueError('pair service requires simple undirected graphs')
-        _validate_lengths(source, weight)
+        _, fields = validated_graph(source, edge_fields)
+    weight = fields.get('distance')
 
     def matrix(source):
         working = source.copy()

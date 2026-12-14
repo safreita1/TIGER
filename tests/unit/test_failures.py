@@ -1,4 +1,5 @@
 import networkx as nx
+import numpy as np
 
 from graph_tiger.evaluation import evaluate
 from graph_tiger.failures import sample_failures
@@ -43,7 +44,26 @@ def test_probability_vectors_match_the_sampling_units():
             sample_failures(graph, probability=rates, groups=groups, seed=7)
 
 
+def test_outage_weights_are_relative():
+    graph = nx.path_graph(4)
+    for scale in [1e-320, 1e308]:
+        assert sample_failures(graph, count=2, weights=[scale] * 4, trials=32, seed=5) == sample_failures(
+            graph, count=2, trials=32, seed=5)
+        assert sample_failures(graph, regimes=[(scale, 0), (scale, 1)], trials=32, seed=5) == sample_failures(
+            graph, regimes=[(1, 0), (1, 1)], trials=32, seed=5)
+
+
+def test_midpoint_outages():
+    graph = nx.path_graph(2)
+    for a, b, center in [(np.uint8(160), np.uint8(180), 170), (1e308, 1e308, 1e308)]:
+        cases = sample_failures(graph, 'edge', positions={0: [a], 1: [b]},
+                                centers=[[center]], radius=0, seed=1)
+        assert cases == [{'remove_edges': [(0, 1)]}]
+
+
 def main():
+    test_midpoint_outages()
+    test_outage_weights_are_relative()
     test_probability_vectors_match_the_sampling_units()
     test_failure_samples()
     test_common_causes()

@@ -7,6 +7,8 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import eigs, eigsh, LinearOperator, splu
 
+from graph_tiger._edge_fields import attribute_source, validated_graph
+
 
 def _validate_graph(graph):
     """Validate the assumptions required by the NetMelt/NetGel analysis."""
@@ -25,15 +27,15 @@ def _validate_graph(graph):
         raise ValueError('NetMelt and NetGel require a {} graph'.format(kind))
 
 
-def _adjacency_matrix(graph, nodes):
-    """Return an unweighted adjacency matrix in the supplied node order."""
+def _adjacency_matrix(graph, nodes, weight=None):
+    """Return an adjacency matrix in the supplied node order."""
 
     if hasattr(nx, 'to_scipy_sparse_array'):
         return nx.to_scipy_sparse_array(
-            graph, nodelist=nodes, weight=None, dtype=float, format='csr'
+            graph, nodelist=nodes, weight=weight, dtype=float, format='csr'
         )
     return nx.to_scipy_sparse_matrix(
-        graph, nodelist=nodes, weight=None, dtype=float, format='csr'
+        graph, nodelist=nodes, weight=weight, dtype=float, format='csr'
     )
 
 
@@ -54,12 +56,11 @@ def _perron_vector(vector):
     return np.maximum(vector, 0.0)
 
 
-def leading_eigenpair(graph):
+def leading_eigenpair(graph, edge_fields=None):
     """Return the Perron eigenvalue, left/right eigenvectors, and node order.
 
-    The vectors are normalized so that ``left @ right == 1``.  As in the
-    paper, edge weights are ignored: each graph edge contributes one adjacency
-    entry (two symmetric entries for an undirected graph).
+    The vectors are normalized so that ``left @ right == 1``.
+    Each edge contributes its strength, or one by default.
 
     :param graph: connected simple graph or strongly connected simple digraph
     :return: ``(eigenvalue, left, right, nodes)``
@@ -67,7 +68,12 @@ def leading_eigenpair(graph):
 
     _validate_graph(graph)
     nodes = list(graph.nodes)
-    matrix = _adjacency_matrix(graph, nodes)
+    graph, fields = validated_graph(graph, edge_fields)
+    key = fields.get('strength')
+    if key and any(data[key] == 0 for _, _, data in graph.edges(data=True)):
+        support = nx.subgraph_view(graph, filter_edge=lambda u, v: graph[u][v][key] > 0)
+        _validate_graph(support)
+    matrix = _adjacency_matrix(graph, nodes, key)
     n = len(nodes)
 
     if n <= 3:
@@ -112,7 +118,7 @@ def leading_eigenpair(graph):
     return value, left, right, nodes
 
 
-def get_edge_spectral_scores(graph, candidates=None):
+def get_edge_spectral_scores(graph, candidates=None, edge_fields=None, edge_attributes=None):
     """Return first-order leading-eigenvalue changes for candidate edges.
 
     For a directed edge ``(i, j)``, the score is
@@ -124,9 +130,12 @@ def get_edge_spectral_scores(graph, candidates=None):
     :return: dictionary mapping each candidate tuple to its spectral score
     """
 
-    _, left, right, nodes = leading_eigenpair(graph)
+    _, left, right, nodes = leading_eigenpair(graph, edge_fields)
     candidates = list(graph.edges if candidates is None else candidates)
     index = {node: position for position, node in enumerate(nodes)}
+    fields = edge_fields or {}
+    key = fields.get('strength')
+    resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     scores = {}
     for edge in candidates:
         if len(edge) < 2:
@@ -137,25 +146,14 @@ def get_edge_spectral_scores(graph, candidates=None):
         score = left[index[source]] * right[index[target]]
         if not graph.is_directed():
             score += left[index[target]] * right[index[source]]
+        if key:
+            data = graph[source][target] if graph.has_edge(source, target) else resolve(source, target)
+            score *= data[key]
         scores[(source, target)] = float(score)
     return scores
 
 
-def _rank_candidates(graph, candidates, k, left, right, nodes):
-    """Rank candidates by the paper's first-order score with stable ties."""
-
-    index = {node: position for position, node in enumerate(nodes)}
-    scored = []
-    for order, (source, target) in enumerate(candidates):
-        score = left[index[source]] * right[index[target]]
-        if not graph.is_directed():
-            score += left[index[target]] * right[index[source]]
-        scored.append(((source, target), float(score), order))
-    scored.sort(key=lambda item: (-item[1], item[2]))
-    return [edge for edge, _, _ in scored[:k]]
-
-
-def get_edge_netmelt(graph, k=3):
+def get_edge_netmelt(graph, k=3, edge_fields=None):
     """Select existing edges using K-EDGEDELETION (NetMelt).
 
     :param graph: connected simple graph or strongly connected simple digraph
@@ -171,22 +169,21 @@ def get_edge_netmelt(graph, k=3):
     if k == 0:
         return []
 
-    _, left, right, nodes = leading_eigenpair(graph)
-    return _rank_candidates(
-        graph, list(graph.edges), k, left, right, nodes
-    )
+    scores = get_edge_spectral_scores(graph, edge_fields=edge_fields)
+    return sorted(scores, key=scores.get, reverse=True)[:k]
 
 
-def get_edge_netgel(graph, k=3):
+def get_edge_netgel(graph, k=3, edge_fields=None, edge_attributes=None, excluded=None):
     """Select nonedges using K-EDGEADDITION (NetGel).
 
-    The candidate search follows Algorithm 2 of Tong et al.: only the highest
-    ``k + max_degree`` left/right eigenvector entries need to be crossed.  For
-    undirected TIGER graphs, the analogous symmetric score accounts for both
-    adjacency entries changed by adding one edge.
+    Adapt Algorithm 2 of Tong et al. to loop-free graphs. For a fixed
+    endpoint, the other endpoint can exclude its neighbors and itself.
+    Allow space for neighbors and excluded pairs on each side. Undirected
+    scores include both adjacency entries changed by adding an edge.
 
     :param graph: connected simple graph or strongly connected simple digraph
     :param k: number of nonedges to select for addition
+    :param excluded: failed undirected links that cannot be added
     :return: list of edge tuples in descending first-order spectral impact
     """
 
@@ -195,13 +192,17 @@ def get_edge_netgel(graph, k=3):
     _validate_graph(graph)
     n = len(graph)
     possible = n * (n - 1) if graph.is_directed() else n * (n - 1) // 2
-    available = possible - graph.number_of_edges()
+    if excluded and graph.is_directed():
+        raise ValueError('excluded links require an undirected graph')
+    unavailable = {frozenset((u, v)) for u, v in (excluded or ())
+                   if u in graph and v in graph and u != v and not graph.has_edge(u, v)}
+    available = possible - graph.number_of_edges() - len(unavailable)
     if k > available:
         raise ValueError('k exceeds the number of available nonedges')
     if k == 0:
         return []
 
-    _, left, right, nodes = leading_eigenpair(graph)
+    _, left, right, nodes = leading_eigenpair(graph, edge_fields)
     order = {node: position for position, node in enumerate(nodes)}
     left_ranked = sorted(
         nodes, key=lambda node: (-left[order[node]], order[node])
@@ -215,8 +216,17 @@ def get_edge_netgel(graph, k=3):
         max_out = max(dict(graph.out_degree()).values())
     else:
         max_in = max_out = max(dict(graph.degree()).values())
-    sources = set(left_ranked[:min(len(nodes), k + max_in)])
-    targets = set(right_ranked[:min(len(nodes), k + max_out)])
+    # Exclusions can occupy positions in either endpoint ranking.
+    keep = k + len(unavailable)
+    sources = set(left_ranked[:keep + max_in + 1])
+    targets = set(right_ranked[:keep + max_out + 1])
+
+    fields = edge_fields or {}
+    key = fields.get('strength')
+    resolve = attribute_source(edge_attributes, fields, graph.is_directed())
+    if key:
+        # Candidate-specific strengths invalidate the unit-increment pruning bound.
+        sources = targets = set(nodes)
 
     # Generate only the pruned cross-product.  Iterating all NetworkX nonedges
     # here would restore the quadratic cost that Algorithm 2 avoids.
@@ -234,9 +244,13 @@ def get_edge_netgel(graph, k=3):
             for j in target_ids:
                 if i == j or (not directed and i > j) or graph.has_edge(u, nodes[j]):
                     continue
+                if unavailable and frozenset((u, nodes[j])) in unavailable:
+                    continue
                 impact = left[i] * right[j]
                 if not directed:
                     impact += left[j] * right[i]
+                if key:
+                    impact *= resolve(u, nodes[j])[key]
                 yield -impact, i, j
 
     selected = nsmallest(k, ranked())
@@ -268,10 +282,14 @@ def _apply_defense_step(graph, changes, step):
     """Replay paired changes in order, including edges introduced by earlier steps."""
 
     removed = changes.get('removed', [])
-    _apply_edge_edit(graph, removed[step:step + 1], [changes['added'][step]])
+    u, v = changes['added'][step]
+    _apply_edge_edit(graph, removed[step:step + 1], [(u, v)])
+    if 'attributes' in changes:
+        graph[u][v].update(changes['attributes'][step])
 
 
-def spectral_candidates(graph, modes=5, per_end=10, minimum_degree=2, retirement_cap=8):
+def spectral_candidates(graph, modes=5, per_end=10, minimum_degree=2, retirement_cap=8,
+                        edge_fields=None, edge_attributes=None):
     """Propose missing links and path replacements using low Laplacian modes.
 
     Pair opposite extremes of each nonconstant mode on eligible vertices.
@@ -279,7 +297,7 @@ def spectral_candidates(graph, modes=5, per_end=10, minimum_degree=2, retirement
     swap keeps the graph connected. Estimates are first-order changes, with
     positive values indicating an increase in the indicated metric.
 
-    :param graph: connected simple undirected unit graph, using its node order for ties
+    :param graph: connected simple undirected graph, using its node order for ties
     :param modes: number of nonconstant modes
     :param per_end: extreme sites at each end of each mode
     :param minimum_degree: smallest eligible endpoint degree
@@ -290,13 +308,18 @@ def spectral_candidates(graph, modes=5, per_end=10, minimum_degree=2, retirement
     from graph_tiger.utils import get_laplacian
 
     if (graph.is_directed() or graph.is_multigraph() or not graph or not nx.is_connected(graph)
-            or nx.number_of_selfloops(graph) or any(d.get('weight', 1) != 1 for _, _, d in graph.edges(data=True))):
-        raise ValueError('spectral candidates require a connected simple unit graph')
+            or nx.number_of_selfloops(graph)):
+        raise ValueError('spectral candidates require a connected simple graph')
     n = len(graph)
     if (not all(isinstance(v, int) and v > 0 for v in [modes, per_end, retirement_cap])
             or modes >= n or minimum_degree < 0):
         raise ValueError('invalid spectral candidate bounds')
-    matrix = get_laplacian(graph)
+    graph, fields = validated_graph(graph, edge_fields)
+    key = fields.get('conductance')
+    resolve = attribute_source(edge_attributes, fields, graph.is_directed())
+    matrix = get_laplacian(graph, fields)
+    scale = float(matrix.diagonal().max()) if key else 1.
+    matrix.data /= scale
     if n < 20 or modes + 1 == n:
         values, vectors = np.linalg.eigh(matrix.toarray())
     else:
@@ -307,6 +330,7 @@ def spectral_candidates(graph, modes=5, per_end=10, minimum_degree=2, retirement
     values, vectors = values[1:modes + 1], vectors[:, 1:modes + 1]
     if not np.all(np.linalg.norm(matrix @ vectors - vectors * values, axis=0) <= 1e-6):
         raise ArithmeticError('low Laplacian modes failed residual check')
+    values *= scale
     nodes = list(graph)
     index = {v: i for i, v in enumerate(nodes)}
     eligible = [i for i, v in enumerate(nodes) if graph.degree(v) >= minimum_degree]
@@ -321,21 +345,31 @@ def spectral_candidates(graph, modes=5, per_end=10, minimum_degree=2, retirement
     for u, v in sorted(links):
         edge = (nodes[u], nodes[v])
         additions.append(edge)
-        route = nx.shortest_path(graph, *edge)
+        data = resolve(*edge) if fields or edge_attributes is not None else {}
+        gain = data[key] if key else 1
+        route = nx.shortest_path(graph, *edge, weight=fields.get('distance'))
         length = len(route) - 1
         for k in np.linspace(0, length - 1, min(length, retirement_cap), dtype=int):
             a, b = route[k:k + 2]
-            change = (vectors[u] - vectors[v]) ** 2 - (vectors[index[a]] - vectors[index[b]]) ** 2
+            loss = graph[a][b][key] if key else 1
+            change = gain * (vectors[u] - vectors[v]) ** 2 - loss * (vectors[index[a]] - vectors[index[b]]) ** 2
             moves.append(dict(removed=[(a, b)], added=[edge]))
+            if data:
+                moves[-1]['attributes'] = [data.copy()]
             estimates.append(dict(algebraic_connectivity=float(change[0]),
-                                  effective_resistance=float(-n * np.sum(change / values ** 2))))
+                                  effective_resistance=float(-n * np.sum(change / values / values))))
     return dict(additions=additions, replacements=moves, estimates=estimates)
 
 
-def _fiedler(matrix, start=0):
+def _fiedler(matrix, start=0, require_simple=True):
     """Solve for the two lowest nonconstant modes and check separation."""
 
     n = matrix.shape[0]
+    # Solve in units of the largest weighted degree, including the shift
+    # and residual checks. Return the score in the original units.
+    unit = float(matrix.diagonal().max()) or 1.
+    matrix = matrix / unit
+    start /= unit
     if n < 100:
         values, vectors = np.linalg.eigh(matrix.toarray())
     else:
@@ -357,7 +391,7 @@ def _fiedler(matrix, start=0):
                 q /= np.linalg.norm(q)
                 if (abs(vals[1] - 1) < 1e-11 and vals[1] - vals[0] > 1e-9
                         and np.linalg.norm(matrix @ q - value * q) < 1e-8):
-                    return float(value), q
+                    return float(value * unit), q
                 start = value
         factor = splu((matrix + 0.001 * sparse.eye(n)).tocsc(), permc_spec='MMD_AT_PLUS_A')
         inverse = LinearOperator(matrix.shape, dtype=float, matvec=factor.solve)
@@ -367,8 +401,11 @@ def _fiedler(matrix, start=0):
     if not np.linalg.norm(matrix @ q - values[1] * q) <= 1e-8:
         raise ArithmeticError('unreliable Fiedler vector')
     if values[2] - values[1] <= 1e-11:
-        raise ValueError('repeated Fiedler eigenvalue, use direct greedy search')
-    return float(values[1]), q
+        if require_simple:
+            raise ValueError('repeated Fiedler eigenvalue, use direct greedy search')
+        # The score is still valid, but there is no unique next ranking.
+        return float(values[1] * unit), None
+    return float(values[1] * unit), q
 
 
 def _swap_filter(matrix, index, value):

@@ -138,6 +138,50 @@ def test_cpu_partial_spectra_match_expected_values():
     assert laplacian[0] >= -1e-8
 
 
+def test_sparse_gpu_eigenpairs():
+    if not gpu_available():
+        pytest.skip('CUDA device unavailable')
+
+    # Above the 256-node dense fallback, accurate eigenvalues alone do
+    # not guarantee an orthonormal basis for a repeated eigenspace.
+    for graph in [nx.path_graph(257), nx.complete_graph(258)]:
+        adjacency = nx.to_numpy_array(graph)
+        laplacian = np.diag(adjacency.sum(axis=1)) - adjacency
+        for solve, matrix in [(get_adjacency_spectrum, adjacency), (get_laplacian_spectrum, laplacian)]:
+            exact = np.linalg.eigvalsh(matrix)
+            expected = exact[:4] if solve is get_laplacian_spectrum else exact[-4:]
+            scalars = solve(graph, k=4, backend='gpu', eigvals_only=True)
+            values, vectors = solve(graph, k=4, backend='gpu', eigvals_only=False)
+            np.testing.assert_allclose(np.sort(scalars), expected, atol=1e-7)
+            np.testing.assert_allclose(np.sort(values), expected, atol=1e-7)
+            np.testing.assert_allclose(vectors.T @ vectors, np.eye(4), atol=1e-6)
+            np.testing.assert_allclose(matrix @ vectors, vectors * values, atol=1e-6)
+
+
+def test_repeated_gpu_basis_recovery():
+    if not gpu_available():
+        pytest.skip('CUDA device unavailable')
+
+    from unittest.mock import patch
+    import cupy as cp
+
+    # A valid eigenvector returned twice still passes a residual test.
+    n = 258
+    vector = cp.zeros(n)
+    vector[:2] = cp.asarray([1., -1.]) / np.sqrt(2)
+    vectors = cp.column_stack([cp.ones(n) / np.sqrt(n), vector, vector])
+    with patch('cupyx.scipy.sparse.linalg.eigsh', return_value=(cp.asarray([0., n, n]), vectors)):
+        values, basis = get_laplacian_spectrum(nx.complete_graph(n), k=3, backend='gpu', eigvals_only=False)
+    np.testing.assert_allclose(values, [0., n, n], atol=1e-7)
+    np.testing.assert_allclose(basis.T @ basis, np.eye(3), atol=1e-7)
+
+    # Larger matrices must not trigger an unbounded dense allocation.
+    invalid = cp.zeros(3), cp.ones((1025, 3))
+    with patch('cupyx.scipy.sparse.linalg.eigsh', return_value=invalid):
+        with pytest.raises(ArithmeticError, match='invalid sparse GPU spectrum'):
+            get_laplacian_spectrum(nx.path_graph(1025), k=3, backend='gpu', eigvals_only=False)
+
+
 def test_gpu_shortest_path_statistics_match_closed_forms():
     if not gpu_available():
         pytest.skip('CUDA device unavailable')
@@ -262,3 +306,8 @@ def test_cpu_gpu_measure_parity(measure, k):
     assert cpu is not None and gpu is not None
     assert np.isfinite(cpu) and np.isfinite(gpu)
     assert gpu == pytest.approx(cpu, rel=1e-3, abs=1e-7)
+
+    if measure == 'effective_resistance':
+        cycle = nx.cycle_graph(100)
+        expected = 200 / (2 - 2 * np.cos(2 * np.pi / 100))
+        assert run_measure(cycle, measure, k=3, backend='gpu', raw=True) == pytest.approx(expected, rel=1e-8)

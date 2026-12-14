@@ -28,7 +28,7 @@ def test_intervention_pairs():
     fixtures = graphs()
     starts = [dict(start='SIS', infected=[0], b=.4, d=.2), dict(start='SIR', infected=[0], b=.4, d=.2),
               dict(start='independent_cascade', seeds=[0], probability=.5),
-              dict(start='linear_threshold', seeds=[0], weight=None, threshold=1),
+              dict(start='linear_threshold', seeds=[0], threshold=1),
               dict(start='voter', initial_state={v: v % 2 for v in range(12)}),
               dict(start='competitive_cascade', message_seeds={1: [0], 2: [3]}, tracked_state=1, probability=.5),
               dict(start='motter_lai', r=.3), dict(start='crucitti', r=.3),

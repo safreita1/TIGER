@@ -62,7 +62,7 @@ class Diffusion(Simulation):
     :param model: a string to set the model type (i.e., SIS or SIR)
     :param runs: an integer number of times to run the simulation
     :param steps: an integer number of steps to run a single simulation
-    :param b: float representing birth rate of virus (probability of transmitting disease to each neighbor)
+    :param b: probability per contact (default 0.00208), omitted with a mapped probability
     :param d: float representing death rate of virus (probability of each infected node healing)
     :param c: fraction of initially infected nodes
     :param backend: cpu, gpu, or auto for synchronous state transitions
@@ -71,12 +71,14 @@ class Diffusion(Simulation):
 
     _batch_history = 'none'
 
-    def __init__(self, graph, model='SIS', runs=10, steps=5000, b=0.00208, d=0.01, c=1, **kwargs):
+    def __init__(self, graph, model='SIS', runs=10, steps=5000, b=..., d=0.01, c=1, **kwargs):
         super().__init__(graph, runs, steps, **kwargs)
 
+        if b is not ... and 'probability' in self.edge_fields:
+            raise ValueError('choose b or an edge probability')
         self.prm.update({
             'model': model,
-            'b': b,
+            'b': 0.00208 if b is ... else b,
             'd': d,
             'c': c,
 
@@ -104,7 +106,7 @@ class Diffusion(Simulation):
 
     def get_effective_strength(self):
         """
-        Gets the effective string of the virus. This is a factor of the spectral radius (first eigenvalue) of graph,
+        Gets the effective strength of the virus. This is a factor of the spectral radius (first eigenvalue) of graph,
         the virus birth rate 'b' and the virus death rate 'd'
 
         :return: a float for virus effective strength
@@ -113,10 +115,12 @@ class Diffusion(Simulation):
         if self.prm['d'] == 0:
             return np.inf
 
-        return round(spectral_radius(
-            self.graph, backend=self.prm['backend'],
-            min_gpu_nodes=self.prm['min_gpu_nodes']
-        ) * self.prm['b'] / self.prm['d'], 2)
+        probability = self.edge_fields.get('probability')
+        rate = 1 if probability else self.prm['b']
+        radius = spectral_radius(self.graph, backend=self.prm['backend'], raw=True,
+                                 edge_fields={'strength': probability} if probability else {},
+                                 min_gpu_nodes=self.prm['min_gpu_nodes'])
+        return round(radius * rate / self.prm['d'], 2)
 
     def reset_simulation(self):
         """
@@ -143,6 +147,7 @@ class Diffusion(Simulation):
                 self.vaccinated = set(run_attack_method(
                     self.graph, self.prm['method'], self.prm['k'],
                     seed=self.get_random_seed(), backend=self.prm['backend'],
+                    edge_fields=self.edge_fields,
                     min_gpu_nodes=self.prm['min_gpu_nodes']
                 ))
                 self.infected = self.infected.difference(self.vaccinated)
@@ -151,6 +156,7 @@ class Diffusion(Simulation):
                 edge_info = run_attack_method(
                     self.graph, self.prm['method'], self.prm['k'],
                     seed=self.get_random_seed(), backend=self.prm['backend'],
+                    edge_fields=self.edge_fields,
                     min_gpu_nodes=self.prm['min_gpu_nodes']
                 )
                 self.graph.remove_edges_from(edge_info)
@@ -164,6 +170,7 @@ class Diffusion(Simulation):
                 edge_info = run_defense_method(
                     self.graph, self.prm['method'], self.prm['k'],
                     seed=self.get_random_seed(), backend=self.prm['backend'],
+                    edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                     min_gpu_nodes=self.prm['min_gpu_nodes']
                 )
 
@@ -234,6 +241,12 @@ class Diffusion(Simulation):
             prepared.contacts = contacts
         return contacts
 
+    def _transmission(self, nodes, sources, targets):
+        key = self.edge_fields.get('probability')
+        if key is None:
+            return self.prm['b']
+        return np.array([self.graph[nodes[i]][nodes[j]][key] for i, j in zip(sources, targets)])
+
     def _run_repetitions(self, count, jobs):
         """Share fixed contacts for unmodified CPU diffusion without per-step histories."""
 
@@ -243,6 +256,11 @@ class Diffusion(Simulation):
             return super()._run_repetitions(count, jobs)
 
         # A caller may have changed the first graph since reset. Later runs use graph_og.
+        key = self.edge_fields.get('probability')
+        if key and self.graph is not self.graph_og and any(
+                not self.graph_og.has_edge(u, v) or data[key] != self.graph_og[u][v][key]
+                for u, v, data in self.graph.edges(data=True)):
+            return super()._run_repetitions(count, jobs)
         if self.graph is not self.graph_og and (
                 tuple(self.graph) != tuple(self.graph_og) or
                 any(tuple(self.graph[n]) != tuple(self.graph_og[n]) for n in self.graph)):
@@ -257,7 +275,7 @@ class Diffusion(Simulation):
         batches = [(i * count // jobs, seeds[i * count // jobs:(i + 1) * count // jobs])
                    for i in range(jobs)]
         run = partial(_diffusion_batch, sources, targets, initial, prm['model'],
-                      prm['steps'], prm['b'], prm['d'], prm['c'])
+                      prm['steps'], self._transmission(nodes, sources, targets), prm['d'], prm['c'])
         results = [curve for curves in simulation_batches(run, batches) for curve in curves]
         self._reset_rng.set_state(rng.get_state())
         return results
@@ -279,7 +297,8 @@ class Diffusion(Simulation):
         offset = self._reserve_draws(self.prm['steps'] * (len(sources) + len(node_order)))
         states = _diffusion_steps(
             xp, sources, targets, infected, vaccinated, self._run_seed, self.prm['model'],
-            self.prm['steps'], self.prm['b'], self.prm['d'], offset
+            self.prm['steps'], xp.asarray(self._transmission(node_order, sources_host, targets_host)),
+            self.prm['d'], offset
         )
         for step, (infected, vaccinated) in enumerate(states):
             if selected == 'gpu':

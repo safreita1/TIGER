@@ -9,9 +9,8 @@
 
 ![TIGER Library](images/tiger-logo.jpg)
 
-**TIGER** is a Python toolbox to conduct graph vulnerability and robustness research. TIGER contains numerous 
-state-of-the-art methods to help users conduct graph vulnerability and robustness analysis on graph structured data.
-Specifically, TIGER helps users: 
+**TIGER** is a Python toolkit for studying robustness and vulnerability on
+weighted and unweighted NetworkX graphs. Use it to
 
 1. **Quantify** network *vulnerability* and *robustness*, 
 2. **Simulate** network attacks, cascading failures, epidemics, and information or opinion diffusion
@@ -59,7 +58,8 @@ create a fresh environment and run `python -m pip install -e .` followed by
 `python examples/02_choose.py` from the repository root.
 To run the CPU checks, install `python -m pip install -e ".[test]"` and run
 `python -m pytest tests --ignore=tests/integration/test_visualizations.py`. The full plotting
-suite also needs the visualization extra and, outside Windows, FFmpeg.
+suite needs the visualization extra, which includes an FFmpeg executable
+on Windows. Install FFmpeg separately on Linux and macOS.
 See the [test and experiment guide](tests/README.md) to run individual suites,
 compare search costs or [reproduce MIOBI](tests/reproduction/miobi/README.md).
 The [structural score guide](docs/source/plans.rst) explains current and reference
@@ -71,6 +71,11 @@ published table comparisons, independent formula checks and new experiments.
 --------------------------------------------------------------------------------
 
 ### Guides
+
+Use the [generator guide](https://graph-tiger.readthedocs.io/en/latest/network-inputs.html#generators)
+to choose a random graph family. The [timeline examples](https://graph-tiger.readthedocs.io/en/latest/combinations.html#support-loss)
+show how to model shared outages, delayed support loss and repairs. Replay a
+plan with `trace='graph'` and use `plot_timeline` to check its changing topology.
 
 The **[documentation](https://graph-tiger.readthedocs.io/)** includes guides for [loading graphs](https://graph-tiger.readthedocs.io/en/latest/network-inputs.html), [robustness measures](https://graph-tiger.readthedocs.io/en/latest/measures.html), [attack types](https://graph-tiger.readthedocs.io/en/latest/attacks.html), [defense measures](https://graph-tiger.readthedocs.io/en/latest/defenses.html), [epidemic simulations](https://graph-tiger.readthedocs.io/en/latest/epidemics.html), [information diffusion](https://graph-tiger.readthedocs.io/en/latest/influence.html), [cascading failures](https://graph-tiger.readthedocs.io/en/latest/cascades.html), [visualization](https://graph-tiger.readthedocs.io/en/latest/visualization.html), and optional [GPU acceleration](https://graph-tiger.readthedocs.io/en/latest/gpu.html).
 
@@ -92,11 +97,36 @@ If you find *TIGER* useful in your research, please consider citing the followin
 --------------------------------------------------------------------------------
 
 
+### Use edge weights
+
+A passenger can reach C from A in one hop, but the two-hop route is faster.
+Map the edge attribute that represents travel time to the `distance` role.
+
+```python
+import networkx as nx
+from graph_tiger.measures import run_measure
+
+graph = nx.Graph()
+graph.add_edge("A", "B", minutes=2)
+graph.add_edge("B", "C", minutes=3)
+graph.add_edge("A", "C", minutes=8)
+assert run_measure(graph, "diameter") == 1
+assert run_measure(graph, "diameter", edge_fields={"distance": "minutes"}) == 5
+```
+
+If your input uses NetworkX’s `weight` attribute for minutes, pass
+`edge_fields={"distance": "weight"}`. The [travel time and capacity example](examples/10_portfolio.py)
+uses two fields together. The [epidemic example](examples/06_process.py) uses a different
+transmission probability on each contact and sets it for a new link.
+
 ### Choose and evaluate a plan
 
 TIGER 0.9.0 introduces `optimize` and `evaluate` for experiments on simple,
-undirected graphs. The example below uses unit weights. Selected measures
-also support explicit distances, strengths or conductances.
+undirected graphs. The example below uses unit links. When edges carry
+several quantities, pass a single mapping such as
+`edge_fields={"distance": "minutes", "strength": "traffic", "capacity": "seats"}`
+to measures, attacks, defenses, simulations and plans. Use one entry for
+a single field. See the [role table and worked example](https://graph-tiger.readthedocs.io/en/latest/combinations.html#weighted-plans).
 
 ```python
 import networkx as nx
@@ -205,7 +235,7 @@ Use `model='motter_lai'` for permanent overload failures or `model='crucitti'` f
         'robust_measure': 'largest_connected_component',
     
         'plot_transition': True,  # False turns off key simulation image "snapshots"
-        'gif_animation': False,  # True creaets a video of the simulation (MP4 file)
+        'gif_animation': False,  # True creates a video of the simulation (MP4 file)
         'gif_snaps': False,  # True saves each frame of the simulation as an image
     
         'edge_style': 'bundled',

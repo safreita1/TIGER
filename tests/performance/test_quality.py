@@ -22,6 +22,20 @@ def test_full_spectrum_quality_and_screening():
     assert np.isfinite(row['relative_l1']) and row['seconds'] > 0 and row['python_peak_bytes'] > 0
 
 
+def test_approximate_rankings_on_fixed_pools():
+    # Compare the gains from each of 32 edits with full recomputation.
+    # These tolerances describe the fixed fixtures, not general error bounds.
+    for name, graph, edges in pools():
+        for metric, limit in [('natural_connectivity', .10), ('effective_resistance', .50)]:
+            row = compare(name, graph, edges, metric, 'truncated', 16, 42)
+            assert row['relative_l1'] < limit
+            assert row['verified_regret'] < 1e-8
+        for seed in [7, 19, 42]:
+            row = compare(name, graph, edges, 'effective_resistance', 'probes', 128, seed)
+            assert row['relative_l1'] < .20 and row['spearman'] > .85
+            assert row['verified_regret'] < 1e-8
+
+
 def test_probe_shortlists_against_every_candidate():
     metric = 'effective_resistance'
     for name, graph, edges in pools():

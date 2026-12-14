@@ -39,6 +39,23 @@ def update_api(app, name, template, context, doctree):
         if isinstance(obj, cached_property):
             entry.select_one('.source-code pre code').string = dedent(inspect.getsource(obj.func))
             continue
+        # Keep shared edge options beside the method-specific parameters.
+        parameters = set(inspect.signature(obj).parameters)
+        if inspect.isclass(obj):
+            parameters.add('edge_fields')
+            if obj.__name__ not in ['Influence', 'Simulation']:
+                parameters.add('edge_attributes')
+        descriptions = {
+            'simple': 'Collapse parallel links and record their count in multiplicity. Default False.',
+            'trips': 'Optional (source, target, demand) triples for exact CPU Motter–Lai or Crucitti routing.',
+            'edge_fields': 'Map roles such as distance or strength to edge attribute names.',
+            'edge_attributes': 'Supply a dictionary or a function of two endpoints for new links.'
+        }
+        listed = {cell.get_text(strip=True) for cell in entry.select('tbody tr td:first-child')}
+        for key, description in descriptions.items():
+            if key in parameters and key not in listed:
+                row = '<tr><td><code>{}</code></td><td>{}</td></tr>'.format(key, description)
+                entry.select_one('tbody').append(BeautifulSoup(row, 'html.parser').tr)
         signature = entry.select_one('summary code')
         signature.string = obj.__name__ + str(inspect.signature(obj))
         code = entry.select_one('.source-code pre code')

@@ -57,7 +57,7 @@ def test_sampling_convergence_and_work_limit():
     graph = nx.path_graph(10000)
     with patch('graph_tiger.structure.nx.shortest_simple_paths') as search:
         # Use a fresh direct route per call without constructing all pairs.
-        search.side_effect = lambda g, u, v: iter([[u, v]])
+        search.side_effect = lambda g, u, v, weight=None: iter([[u, v]])
         assert not any(alternative_betweenness(graph, k=1, q=5, seed=13).values())
         assert search.call_count == 5
         assert len({frozenset(call.args[1:]) for call in search.call_args_list}) == 5

@@ -115,6 +115,18 @@ infection is therefore
 
    P(\text{infection in one step}) = 1 - (1-b)^m
 
+When some contacts are more likely to transmit, store a probability on
+each edge and pass ``edge_fields={'probability': 'risk'}`` instead of ``b``.
+If the infected neighbors have probabilities :math:`p_1,\ldots,p_m`,
+the same independence assumption gives
+
+.. math::
+
+   P(\text{infection in one step}) = 1 - \prod_{j=1}^{m}(1-p_j)
+
+For two contacts with probabilities 0.2 and 0.5, the chance of infection
+is 0.6. :ref:`Tutorial 6 <plan-06>` adds another contact during a simulation.
+
 Each previously infected node recovers independently with probability
 :math:`d`. All changes take effect together. A newly infected node can
 first transmit in the next step. Recovery returns the node to susceptibility
@@ -162,8 +174,9 @@ relative to recovery. It requires a positive recovery probability.
 A value near one marks a threshold in a linearized mean-field model.
 Even above that threshold a finite SIS simulation can die out.
 ``get_effective_strength()`` uses the simulation graph, which still
-contains vaccinated nodes. Check that its weights match the contacts
-you intend to model. See `Wang et al. <references.html#ref-wang2003epidemic>`_.
+contains vaccinated nodes. With edge probabilities the matrix :math:`P`
+stores each contact’s transmission probability. The effective strength is
+:math:`\lambda_{\max}(P)/d`. See `Wang et al. <references.html#ref-wang2003epidemic>`_.
 
 .. _epidemics-outputs:
 

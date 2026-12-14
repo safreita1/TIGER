@@ -8,6 +8,7 @@ import numpy as np
 
 from graph_tiger.cascading import Cascading
 from graph_tiger.diffusion import Diffusion
+from graph_tiger.influence import Influence
 
 
 def local_sharing():
@@ -65,8 +66,34 @@ def epidemic():
     return results
 
 
+def club_split():
+    """Compare a competitive cascade with the observed Zachary club split."""
+    source = nx.karate_club_graph()
+    leaders = [0, 33]
+    observed = nx.get_node_attributes(source, 'club')
+    # Only the two leaders supply labels. Exclude both when scoring the split.
+    graph = nx.Graph()
+    graph.add_nodes_from(source)
+    graph.add_edges_from(source.edges)
+    members = set(graph) - set(leaders)
+    distances = {v: nx.single_source_shortest_path_length(graph, v) for v in leaders}
+    results = {}
+    for first, second in [leaders, leaders[::-1]]:
+        sim = Influence(graph, model='competitive_cascade', message_seeds={v: [v] for v in leaders},
+                        probability=1, tracked_state=first, tie_break='priority', priority=[first, second],
+                        runs=1, steps=nx.diameter(graph), seed=17, _prepare_plots=False)
+        sim.run_single_sim()
+        for v in members:
+            expected = first if distances[first][v] <= distances[second][v] else second
+            assert sim.state[v] == expected
+        results[observed[first]] = sum(observed[sim.state[v]] == observed[v] for v in members)
+    return dict(members=len(members), correct_by_priority=results,
+                majority=max(Counter(observed[v] for v in members).values()),
+                tied=sum(distances[0][v] == distances[33][v] for v in members))
+
+
 def main():
-    print(json.dumps(dict(local=local_sharing(), sis=epidemic()), indent=2))
+    print(json.dumps(dict(local=local_sharing(), sis=epidemic(), club=club_split()), indent=2))
 
 
 if __name__ == '__main__':

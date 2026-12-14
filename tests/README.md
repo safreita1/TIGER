@@ -13,6 +13,14 @@ then `python tests/regression/check_coverage.py coverage.json`. Add `--cuda`
 to the second command on the full hardware runner. A passing coverage check
 measures execution. The independent comparisons below test the results.
 
+The scientific and full-suite jobs collect `tests/accuracy` automatically.
+`test_sampling_laws.py` checks joint outage and influence distributions
+using fixed seeds and binomial tolerances. `test_protection.py` enumerates
+surviving paths and replays interventions. `test_processes.py` checks
+load transfers at each step. `test_spectral_estimates.py` compares spectral
+bounds and probe formulas with dense references. A correct estimator can
+still rank candidates poorly at low budgets.
+
 For numerical changes, run
 `python -m pytest tests/accuracy/test_foundations.py tests/accuracy/test_spectral_fallbacks.py tests/reproduction/edgerewire`.
 These checks compare 15 measures on every nonempty graph in the NetworkX
@@ -103,6 +111,10 @@ Use fresh file names for new measurements. Run with assertions enabled. Never ov
 
 | Check | Independent basis and failure condition |
 |---|---|
+| `test_selection.py` | Run the three ranking and region counterexamples plus a slowly converging path on every supported Python version. |
+| `test_atlas.py` | Enumerate induced subgraphs, compare full spectral rankings and check all core measures on connected nonbipartite graphs through six vertices. |
+| `test_processes.py` | Check legacy load transfers against a matrix calculation, count distributions against finite-state probabilities and interventions against exact arrival times. |
+| `test_quality.py` | Check 16-mode estimates and 128-probe screens on three fixed pools. The relative error is summed absolute gain error divided by summed absolute reference gain. The thresholds apply only to those fixtures. |
 | `test_objectives.py` | Small direct references for each registered objective in both directions over six edit families. |
 | `test_interactions_matrix.py` | Every policy pair on two small graphs in both execution orders. Checks legal topology, surviving endpoints and expected domain errors. |
 | `test_pairwise.py` | Covers the pairs in the declared factor grid. Also tests costed traffic and attempted versus successful removals. |
@@ -110,7 +122,7 @@ Use fresh file names for new measurements. Run with assertions enabled. Never ov
 | `test_datasets.py` | Stored input hashes, triangle counts and spectral anchors. Checks top-five plans and inverse edits on the bundled largest connected components. |
 | `test_independent_usage.py` | Full adjacency and Laplacian spectra, enumeration, capacitated tree cuts, scheduled interventions and a known mixture law. Run the script directly for the larger installed-package study. |
 | `expert_review.py` | Run `python -m tests.experiments.scenarios.expert_review` for 264 objective and replay checks, 1,296 serial and parallel policy comparisons on string and mixed labels, and 11,664 policy and timing combinations. The checks distinguish infeasible graph states from unexpected errors. |
-| `process_cohort.py` | 1,200 paired local overload cases and two groups of 1,000 SIS runs. Differences in termination or prevalence require checking the workload, scalar types, tolerance, graph and seeds. |
+| `process_cohort.py` | Compare the competitive cascade with the observed Zachary club split using only the two leaders as seeds. Score the other 32 members against the NetworkX club labels with both priority orders. Use the majority count as a baseline. The regression checks the propagation rule independently of empirical fit. Also run 1,200 paired local overload cases and two groups of 1,000 SIS runs. Differences in termination or prevalence require checking the workload, scalar types, tolerance, graph and seeds. |
 | `search_cost.py` | Five graph seeds, 80 candidates per graph. Two warmups and seven timed calls followed by a separate traced-allocation call. Direct and signed winners must agree with rebuilt dense spectra. Compare median times only on like hardware. Traced bytes omit some native and device allocations. |
 | `probe_study.py` | Solve each of 200 candidate right-hand sides and check its residual. Compare shortlist winners against all exact gains. Regret is the fraction of the best gain missed by the five finalists. Each output is one graph and one stream. |
 

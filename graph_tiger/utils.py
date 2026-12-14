@@ -7,7 +7,11 @@ import numpy as np
 import networkx as nx
 from scipy import sparse
 from scipy.linalg import eigh
+from scipy.special import logsumexp
 from scipy.sparse.linalg import eigsh
+
+
+from graph_tiger._edge_fields import validated_graph
 
 
 _BACKENDS = {'auto', 'cpu', 'gpu'}
@@ -373,18 +377,24 @@ def _legacy_backend(backend, use_gpu):
     return 'gpu' if use_gpu else 'cpu'
 
 
-def get_sparse_graph(graph):
+def get_sparse_graph(graph, edge_fields=None):
     """Return the adjacency matrix in SciPy CSR format."""
+
+    graph, fields = validated_graph(graph, edge_fields)
+    return _sparse_matrix(graph, fields.get('strength'))
+
+
+def _sparse_matrix(graph, weight):
 
     if len(graph) == 0:
         return sparse.csr_matrix((0, 0), dtype=float)
     if hasattr(nx, 'to_scipy_sparse_array'):
         return nx.to_scipy_sparse_array(
-            graph, format='csr', dtype=float, nodelist=list(graph.nodes)
+            graph, format='csr', dtype=float, weight=weight, nodelist=list(graph.nodes)
         )
 
     return nx.to_scipy_sparse_matrix(
-        graph, format='csr', dtype=float, nodelist=list(graph.nodes)
+        graph, format='csr', dtype=float, weight=weight, nodelist=list(graph.nodes)
     )
 
 
@@ -424,14 +434,20 @@ def get_largest_component_size(
 
 def get_shortest_path_statistics(
         graph, backend='auto', min_gpu_nodes=None, block_size=1024,
-        operation='average_distance'):
-    """Reduce unweighted all-pairs distances without returning path dictionaries.
+        operation='average_distance', edge_fields=None):
+    """Reduce all-pairs distances without returning path dictionaries.
 
     The returned sums count ordered source-target pairs and exclude self-pairs.
     GPU execution processes sources in bounded dense blocks while retaining the
     sparse graph and every reduction on the device.
     """
 
+    graph, fields = validated_graph(graph, edge_fields)
+    distance = fields.get('distance')
+    if distance:
+        if backend == 'gpu':
+            raise ValueError('weighted shortest paths require the CPU')
+        backend = 'cpu'
     if not isinstance(block_size, (int, np.integer)) or block_size <= 0:
         raise ValueError('block_size must be a positive integer')
 
@@ -454,7 +470,9 @@ def get_shortest_path_statistics(
         inverse_sum = 0.0
         diameter = 0
         reachable_pairs = 0
-        for source, distances in nx.all_pairs_shortest_path_length(graph):
+        paths = (nx.all_pairs_dijkstra_path_length(graph, weight=distance) if distance
+                 else nx.all_pairs_shortest_path_length(graph))
+        for source, distances in paths:
             for target, distance in distances.items():
                 if source == target:
                     continue
@@ -536,18 +554,34 @@ def _gpu_sparse_spectrum(matrix, k, which, eigvals_only, tol=0):
     from cupyx.scipy.sparse import csr_matrix
     from cupyx.scipy.sparse.linalg import eigsh as cupy_eigsh
 
-    matrix_gpu = csr_matrix(matrix)
-    result = cupy_eigsh(
-        matrix_gpu,
-        k=k,
-        which=which,
-        tol=tol,
-        return_eigenvectors=not eigvals_only
-    )
+    # Repeated modes can cause Lanczos to break down, sometimes even
+    # returning finite values outside the spectral bounds.
+    n = matrix.shape[0]
+    if n > 256:
+        result = cupy_eigsh(
+            csr_matrix(matrix), k=k, which=which, tol=tol,
+            v0=cp.asarray(np.random.default_rng(29).normal(size=n)),
+            ncv=min(n - 1, max(4 * k + 1, 40)),
+            return_eigenvectors=not eigvals_only
+        )
+        values = result if eigvals_only else result[0]
+        bound = abs(matrix).sum(axis=1).max()
+        if cp.all(cp.abs(values) <= bound * (1 + 1e-10)):
+            if eigvals_only:
+                return cp.asnumpy(values)
+            # Repeated eigenvalues can return duplicate or unnormalized modes
+            # even when every eigenvalue and individual residual looks correct.
+            vectors = result[1]
+            if cp.allclose(vectors.T @ vectors, cp.eye(k), atol=1e-6, rtol=0):
+                return tuple(cp.asnumpy(item) for item in result)
+        if n > 1024:
+            raise ArithmeticError('invalid sparse GPU spectrum')
 
-    if isinstance(result, tuple):
-        return tuple(cp.asnumpy(item) for item in result)
-    return cp.asnumpy(result)
+    full = _gpu_dense_spectrum(matrix.toarray(), eigvals_only)
+    values = full if eigvals_only else full[0]
+    order = np.argsort(abs(values) if which in ['LM', 'SM'] else values)
+    chosen = order[:k] if which in ['SA', 'SM'] else order[-k:]
+    return values[chosen] if eigvals_only else (values[chosen], full[1][:, chosen])
 
 
 def _restore_laplacian_zero_modes(graph, eigpairs, k, eigvals_only):
@@ -596,9 +630,20 @@ def _zero_spectrum(n, k, eigvals_only):
     return values if eigvals_only else (values, np.eye(n, k))
 
 
+def _natural_connectivity(values, n, zero_trace=True):
+    """Keep the quadratic term of a small, loop-free adjacency spectrum."""
+
+    if zero_trace and len(values) == n and np.max(np.abs(values)) < .001:
+        x = np.asarray(values)
+        # The linear terms sum to zero. Expand exp(x) - 1 - x.
+        residual = x ** 2 * (1 / 2 + x * (1 / 6 + x * (1 / 24 + x / 120)))
+        return np.log1p(residual.mean())
+    return logsumexp(values) - np.log(n)
+
+
 def get_adjacency_spectrum(
         graph, k=np.inf, eigvals_only=False, which='LA', backend='cpu',
-        min_gpu_nodes=None, use_gpu=None, operation=None):
+        min_gpu_nodes=None, use_gpu=None, operation=None, edge_fields=None):
     """Get the top k eigenpairs of the adjacency matrix.
 
     :param graph: undirected NetworkX graph
@@ -627,8 +672,9 @@ def get_adjacency_spectrum(
     )['selected']
 
     if dense:
+        graph, fields = validated_graph(graph, edge_fields)
         matrix = nx.to_numpy_array(
-            graph, nodelist=list(graph.nodes), dtype=float
+            graph, nodelist=list(graph.nodes), dtype=float, weight=fields.get('strength')
         )
         if selected == 'gpu':
             return _gpu_dense_spectrum(matrix, eigvals_only)
@@ -640,7 +686,7 @@ def get_adjacency_spectrum(
             return np.array([])
         return np.array([]), np.empty((n, 0))
 
-    matrix = get_sparse_graph(graph)
+    matrix = get_sparse_graph(graph, edge_fields)
     if not matrix.count_nonzero():
         return _zero_spectrum(n, k, eigvals_only)
     if selected == 'gpu':
@@ -654,7 +700,7 @@ def get_adjacency_spectrum(
 
 def get_laplacian_spectrum(
         graph, k=np.inf, which='SM', tol=1E-8, eigvals_only=True,
-        backend='cpu', min_gpu_nodes=None, use_gpu=None, operation=None):
+        backend='cpu', min_gpu_nodes=None, use_gpu=None, operation=None, edge_fields=None):
     """Get the bottom k eigenpairs of the Laplacian matrix.
 
     :param graph: undirected NetworkX graph
@@ -684,18 +730,23 @@ def get_laplacian_spectrum(
     )['selected']
 
     if dense:
-        matrix = nx.laplacian_matrix(
-            graph, nodelist=list(graph.nodes)
-        ).toarray().astype(float)
+        matrix = get_laplacian(graph, edge_fields).toarray()
         if selected == 'gpu':
             eigpairs = _gpu_dense_spectrum(matrix, eigvals_only)
         else:
             eigpairs = eigh(matrix, eigvals_only=eigvals_only)
     else:
-        matrix = get_laplacian(graph)
+        matrix = get_laplacian(graph, edge_fields)
         k = min(int(k), n - 1)
         if not matrix.count_nonzero():
             return _zero_spectrum(n, k, eigvals_only)
+        # Solve in relative units. Otherwise an absolute zero-mode or solver
+        # tolerance can change the answer when conductances are rescaled.
+        scale = 1.
+        if (edge_fields or {}).get('conductance'):
+            scale = float(matrix.diagonal().max())
+            matrix.data /= scale
+            tol = min(tol, 1e-12)
         if selected == 'gpu':
             # CuPy does not support SciPy's ``SM`` selector.  A graph
             # Laplacian is positive semidefinite, so ``SA`` is equivalent.
@@ -712,6 +763,8 @@ def get_laplacian_spectrum(
             eigpairs = _restore_laplacian_zero_modes(
                 graph, eigpairs, k, eigvals_only
             )
+        if scale != 1:
+            eigpairs = eigpairs * scale if eigvals_only else (eigpairs[0] * scale, eigpairs[1])
 
     if eigvals_only:
         return np.sort(eigpairs)
@@ -721,10 +774,12 @@ def get_laplacian_spectrum(
     return values[order], vectors[:, order]
 
 
-def get_laplacian(graph):
+def get_laplacian(graph, edge_fields=None):
     """Return the graph Laplacian in SciPy CSR format."""
 
-    adjacency = get_sparse_graph(graph)
+    graph, fields = validated_graph(graph, edge_fields)
+    key = fields.get('conductance')
+    adjacency = _sparse_matrix(graph, key)
     degree = np.asarray(adjacency.sum(axis=1)).flatten()
     diagonal = sparse.diags(
         degree, offsets=0, shape=(len(graph), len(graph)), format='csr'
