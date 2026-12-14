@@ -165,6 +165,58 @@ python -m tests.experiments.scenarios.road_service "$root/Resources" "$out/roads
 
 `verified_campaign` fixes graph identity, counts complete swaps and verifies independent checkpoints. `replay_campaign` rebuilds the inputs with a separate loader, applies every recorded edit, checks the degree sequence and connectivity and solves again with a different shift and starting vector. It imports no TIGER code. A full trace has 201 rows including the baseline. The optional `--start` and `--end` flags partition independent solves while replaying prefixes. Regenerate the site figure from the reviewed table with `python -m tests.reproduction.edgerewire.campaign_report`. The `--folder` option replaces the aggregate table from raw traces and is for deliberate reference updates only.
 
-## CI
+## Continuous integration
 
-The [scientific workflow](../.github/workflows/scientific.yml) runs the offline and documentation jobs in GitHub-hosted environments. Nightly jobs record cohorts and timings. The research job runs only from master on a provisioned runner with the `research` label, by explicit dispatch or on Sundays when `TIGER_RESEARCH_ENABLED` is `true`. The CUDA job requires manual dispatch from master and the `gpu` label. Neither self-hosted job runs on a pull request. A missing optional runner yields no hardware or paper evidence.
+A pull request runs the [core matrix](../.github/workflows/ci.yml) and the
+[scientific and documentation checks](../.github/workflows/scientific.yml).
+The suites overlap. Count distinct cases within a job before comparing runs.
+
+The profile tests load twelve labeled networks with different attribute names.
+They compare all registered measures with and without the mapping after a
+GraphML round trip, run ten timelines per graph and reject malformed fields.
+One profile also runs the full set of planning, policy and worker comparisons.
+Run the following commands from the checkout root.
+
+```sh
+python -m pytest tests/experiments/scenarios/test_profiles.py
+python -m tests.experiments.scenarios.profiles
+```
+
+The second command repeats the extended checks for all twelve profiles. The
+nightly job runs it alongside the existing `expert_review` study. Across the
+profiles it checks 3,888 weighted attack–defense pairs and compares complete
+curves for 180 configurations on ordinary and prepared inputs with one and
+two workers. The profiles simulate uses of the library. They do not measure
+human understanding or set a performance target.
+
+### Browser and guide checks
+
+Playwright is only needed for browser checks. In a Python 3.11 environment
+with the test setup above, build the guide and run the same commands as PR CI.
+
+```sh
+python -m pip install -r docs/requirements.txt playwright==1.66.0
+python -m playwright install --only-shell chromium
+python -m sphinx -E -a -W --keep-going -b html docs/source docs/_build/html
+python docs/check_build.py docs/_build/html
+python -m tests.documentation.browser docs/_build/html
+python docs/check_examples.py docs/_build/html
+```
+
+The browser checks search ranking, deep links, filters, page width, copied
+text and tutorial downloads. It uses a temporary local server and intercepts
+clipboard writes. Add `--full` to the browser command for twelve widths
+instead of four. Add `--full` to the example command for the longer KY-2
+studies and visualization examples after installing `.[visualization]`
+and FFmpeg. Nightly and manually dispatched documentation runs do both.
+
+### Trusted runners
+
+The CUDA job runs on `master` with a trusted Linux `gpu` runner. Select
+`gpu` on a manual dispatch for a pre-release check, or set the repository
+variable `TIGER_GPU_ENABLED` to `true` for nightly runs. It checks the full
+suite and device parity, then runs the examples with `--full --gpu`.
+The separate `research` job requires private inputs and its own runner.
+Run it manually on `master` or enable the Sunday schedule with
+`TIGER_RESEARCH_ENABLED=true`. Neither self-hosted job runs PR code.
+A skipped job supplies no hardware or external reproduction evidence.

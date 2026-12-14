@@ -23,6 +23,9 @@ below before comparing results with 0.8.0.
   and group long influence legends by tracked state. Show exact agreement
   in benchmark charts and preserve the scale of nonfractional measures.
 - Check sparse GPU eigenvector orthogonality before using partial spectra.
+- Check guide navigation and downloads in Chromium and replay weighted
+  profiles in CI. Extend nightly checks to the full profile study and
+  optional guide examples, with CUDA runs on enabled trusted runners.
 
 ### Edge attributes
 

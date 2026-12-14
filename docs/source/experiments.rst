@@ -69,12 +69,28 @@ The accuracy suite uses small constructed graphs and stored dataset values.
 The scenario tests check feasible edits and intervention ordering. Performance
 tests check the number of exact evaluations for each search strategy.
 
+To check how the pieces work together, run the profile tests. Each network
+uses its own names for the seven edge roles. The tests reload it from GraphML,
+compare scores with reference calculations and follow an outage through ten
+process models. One profile also checks every attack–defense pair.
+
+.. code-block:: console
+
+   python -m pytest tests/experiments/scenarios/test_profiles.py
+
 Running a study
 ---------------
 
 Use ``tests/experiments/`` for studies and ``tests/reproduction/`` for paper
 comparisons. Pytest collects only test files. Run larger studies explicitly.
-For example, the following command compares three search methods on five
+To repeat the extended policy, planning and worker checks on all twelve
+profiles, use the same command as the nightly study.
+
+.. code-block:: console
+
+   python -m tests.experiments.scenarios.profiles
+
+To compare the time taken by three search methods, run the next command on five
 seeded graphs. Choose a new file name for each run.
 
 .. code-block:: console
