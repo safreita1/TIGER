@@ -1,4 +1,3 @@
-import os
 from collections import Counter, defaultdict
 from numbers import Real
 
@@ -78,12 +77,7 @@ class Influence(Simulation):
         self.node_index = {node: index for index, node in enumerate(self.node_order)}
         self.validate_parameters()
 
-        if self.prm['plot_transition'] or self.prm['gif_animation']:
-            self.node_pos, self.edge_pos = self.get_graph_coordinates()
-
-        self.save_dir = os.path.join(os.getcwd(), 'plots', self.get_plot_title(steps))
-        if kwargs.get('_prepare_plots', True):
-            os.makedirs(self.save_dir, exist_ok=True)
+        self._prepare_plots()
         self.reset_simulation()
 
     def validate_parameters(self):

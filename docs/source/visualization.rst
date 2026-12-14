@@ -39,12 +39,14 @@ Choose how to draw the graph, then set the options on the simulation constructor
 
    <span id="visualization-export"></span>
 
-Result plots and export
------------------------
+.. _result-plots-and-export:
+
+Save plots and export results
+------------------------------
 
 .. raw:: html
 
-   <p>TIGER saves built-in plots under <code>plots/</code> in the current working directory. The worked examples use Matplotlib for explicit axes, legends, and run-to-run bands. With Matplotlib, call <code>fig.savefig("result.svg", bbox_inches="tight")</code> before displaying the figure for scalable output, or use a <code>.png</code> filename with <code>dpi=180</code>. A simulation trajectory includes <code>steps + 1</code> states; label whether state zero is intact or already attacked, and state the normalization rather than relying on plotting defaults.</p>
+   <p>TIGER saves built-in plots under <code>plots/</code> in the current working directory. The Matplotlib study examples in the attack, defense, epidemic and cascade guides write PNG files in the current directory. Start in an empty folder to avoid replacing an earlier figure. You can also use <code>plt.show()</code> in a graphical session. With Matplotlib, call <code>fig.savefig("result.svg", bbox_inches="tight")</code> before displaying the figure for scalable output, or use a <code>.png</code> filename with <code>dpi=180</code>. A simulation trajectory includes <code>steps + 1</code> states; label whether state zero is intact or already attacked, and state the normalization rather than relying on plotting defaults.</p>
 
 .. _visualization-visualization-compare:
 
@@ -84,7 +86,8 @@ Node positions and layout iterations
        sim.save_dir = str(Path(&quot;plots&quot;) / f&quot;layout-{style or 'automatic'}-{iterations}&quot;)
        Path(sim.save_dir).mkdir(parents=True, exist_ok=True)
        sim.run_simulation()
-       plt.close(&quot;all&quot;)</code></pre><p>Each setting saves into its own directory under <code>plots/</code>, retaining all three comparisons. Rerunning a setting replaces its own outputs. The downloadable gallery runner fixes ForceAtlas2 initialization explicitly and saves the coordinates used here.</p></details>
+       plt.close(&quot;all&quot;)
+       print("Saved plots in", sim.save_dir)</code></pre><p>Each setting saves into its own directory under <code>plots/</code>, retaining all three comparisons. Rerunning a setting replaces its own outputs. The downloadable gallery runner fixes ForceAtlas2 initialization explicitly and saves the coordinates used here.</p></details>
 
 .. _visualization-visualization-edge-comparison:
 
@@ -113,7 +116,8 @@ Straight versus bundled edges
        sim.save_dir = str(Path(&quot;plots&quot;) / f&quot;edges-{edge_style or 'straight'}&quot;)
        Path(sim.save_dir).mkdir(parents=True, exist_ok=True)
        sim.run_simulation()
-       plt.close(&quot;all&quot;)</code></pre><p>This compact example supplies spring positions; the figures use saved ForceAtlas2 positions. In either case, positions stay fixed and the two settings save into separate directories. Bundled edges currently require consecutive integer node labels aligned with graph iteration order. Use straight edges when the graph has arbitrary or reordered labels.</p></details>
+       plt.close(&quot;all&quot;)
+       print("Saved plots in", sim.save_dir)</code></pre><p>This compact example supplies spring positions; the figures use saved ForceAtlas2 positions. In either case, positions stay fixed and the two settings save into separate directories. Bundled edges currently require consecutive integer node labels aligned with graph iteration order. Use straight edges when the graph has arbitrary or reordered labels.</p></details>
 
 .. _visualization-visualization-transition-comparison:
 
@@ -186,7 +190,7 @@ Reproduce these comparisons
 
 .. raw:: html
 
-   <p>Install <code>graph-tiger[visualization]==0.9.0</code>, then run <a href="guide-results/run-visualization-gallery.py">run-visualization-gallery.py</a>. Each SIR snapshot is rerun to its own horizon from the same seed, and the runner checks rendered color counts against the scalar trajectory. The <a href="guide-results/vis-gallery.json">gallery settings</a> record dependency versions, graph and simulation settings, exact layout coordinates, selected frame times, and file hashes. The <a href="guide-results/vis-states.csv">state-count CSV</a> lets you compare snapshot colors with simulated counts.</p><script>(function(){const routes={"road-snapshots":"attacks.html#road-snapshots","network-results":"attacks.html#network-results","defense-snapshots":"defenses.html#defense-snapshots","defense-network-results":"defenses.html#defense-network-results","epidemic-snapshots":"epidemics.html#epidemic-snapshots","epidemic-state-results":"epidemics.html#epidemic-state-results","cascade-snapshots":"cascades.html#cascade-snapshots","cascade-state-results":"cascades.html#cascade-state-results","section-1":"visualization.html#plotting-options"};function redirect(){const target=routes[decodeURIComponent(location.hash.slice(1))];if(target)location.replace(target);}addEventListener("hashchange",redirect);redirect();})();</script>
+   <p>Use the <a href="installation.html#environment-and-optional-dependencies">visualization extra</a> for your installation. Save <a href="guide-results/run-visualization-gallery.py">run-visualization-gallery.py</a> in an empty folder, open a terminal there and run <code>python run-visualization-gallery.py</code>. Look under <code>site/guide-results/</code> for the files. Each SIR snapshot is rerun to its own horizon from the same seed, and the runner checks rendered color counts against the scalar trajectory. The <a href="guide-results/vis-gallery.json">gallery settings</a> record dependency versions, graph and simulation settings, exact layout coordinates, selected frame times, and file hashes. The <a href="guide-results/vis-states.csv">state-count CSV</a> lets you compare snapshot colors with simulated counts.</p><script>(function(){const routes={"road-snapshots":"attacks.html#road-snapshots","network-results":"attacks.html#network-results","defense-snapshots":"defenses.html#defense-snapshots","defense-network-results":"defenses.html#defense-network-results","epidemic-snapshots":"epidemics.html#epidemic-snapshots","epidemic-state-results":"epidemics.html#epidemic-state-results","cascade-snapshots":"cascades.html#cascade-snapshots","cascade-state-results":"cascades.html#cascade-state-results","section-1":"visualization.html#plotting-options"};function redirect(){const target=routes[decodeURIComponent(location.hash.slice(1))];if(target)location.replace(target);}addEventListener("hashchange",redirect);redirect();})();</script>
 
 Read a changing network
 -----------------------
@@ -221,7 +225,12 @@ for a lighter event log when you only need counts.
              {'actions': [{'repaired_nodes': [2]}]}]
    report = evaluate(graph, plan, scenarios={'timeline': events}, trace='graph')
    plot_timeline(report, 'recovery.pdf', steps=[0, 1, 2])
+   print('Saved the three snapshots in recovery.pdf')
 
-Each panel shows the graph **after** its event. Event indices start at zero.
+Each panel shows the graph **after** its event. Event indices start at
+zero. In ``recovery.pdf`` the first panel shows the new shortcut, the
+second shows station 2 out of service, and the third shows it repaired.
+All three events can happen at the same simulation time. Only an
+``advance`` event moves the clock.
 Use ``case`` and ``trial`` to select a realization. Gray sites were absent
 in that panel and present in another event.

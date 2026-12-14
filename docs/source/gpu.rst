@@ -96,17 +96,18 @@ Once the device checks pass, choose whether the experiment requires a GPU or can
 
    graph = graph_loader("BA", n=5000, m=3, seed=17)
 
-   cpu_value = run_measure(
-       graph, "spectral_radius", backend="cpu"
-   )
-   gpu_value = run_measure(
-       graph, "spectral_radius", backend="gpu"
-   )
-   automatic_value = run_measure(
-       graph,
-       "average_distance",
-       backend="auto"
-   )
+   cpu = run_measure(graph, "spectral_radius", backend="cpu", raw=True)
+   auto = run_measure(graph, "spectral_radius", backend="auto", raw=True)
+   print("Spectral radius with CPU and automatic selection", cpu, auto)
+
+   # Run the next two lines only after the CUDA check succeeds.
+   gpu = run_measure(graph, "spectral_radius", backend="gpu", raw=True)
+   print("Spectral radius with GPU", gpu)
+
+All three calls measure the same graph. Here ``raw=True`` keeps the
+unrounded values so you can see small differences from numerical precision.
+Similar answers cannot tell you which device ran the automatic call.
+The next section shows how to check that choice.
 
 On functions that support it, the earlier ``use_gpu`` Boolean remains accepted for compatibility. New code
 should use ``backend`` because it distinguishes required GPU execution from
@@ -184,10 +185,10 @@ For example:
 
    graph = graph_loader("BA", n=5000, m=3, seed=17)
    # Use TIGER's measured average-distance crossover.
-   run_measure(graph, "average_distance", backend="auto")
+   default = run_measure(graph, "average_distance", backend="auto")
 
    # Override the crossover for this call only.
-   run_measure(
+   custom = run_measure(
        graph,
        "average_distance",
        backend="auto",
@@ -195,7 +196,8 @@ For example:
    )
 
    # Require GPU execution regardless of the automatic crossover.
-   run_measure(graph, "average_distance", backend="gpu")
+   required = run_measure(graph, "average_distance", backend="gpu")
+   print("Mean distance under default, custom and required GPU settings", default, custom, required)
 
 Partial spectral requests on the GPU use a dense solve through 256 nodes
 to handle repeated eigenvalues. For larger graphs TIGER checks sparse

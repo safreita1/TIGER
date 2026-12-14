@@ -83,7 +83,9 @@ iterators. The returned plan and trace retain their own input containers.
   independent link outage can also cut a pending route before the next
   ``advance``. Without an eligible neighbor the pending load becomes lost.
 * ``SIS`` and ``SIR`` accept ``infected`` or starting fraction ``c``,
-  transmission probability ``b`` and recovery probability ``d``.
+  transmission probability ``b`` and recovery probability ``d``. For
+  contact-specific risks, omit ``b`` from the start event and pass
+  ``edge_fields={'probability': 'risk'}`` to the evaluator or optimizer.
   Outcomes include ``prevalence`` on current nodes, ``infected_count``,
   ``peak_infected`` and ``recovered_count``. Use ``d=0`` for SI.
 * ``independent_cascade``, ``linear_threshold``, ``voter`` and

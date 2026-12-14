@@ -39,6 +39,14 @@ The figures below describe the original run.
 
 The reference run used Python 3.12.14 on Windows. Use a dedicated Python environment and obtain the original `MIOBI Codes.zip` archive separately. The runner reads the Oregon matrices directly from the archive without executing the MATLAB scripts.
 
+Run the following commands in PowerShell from the folder containing
+`setup.py`. Keep the archive in `~/Downloads/MIOBI Codes.zip` or pass
+`--archive PATH` to each run and to the checks. The worker counts below
+describe the reference workstation. Start with `--workers 1` on a smaller
+machine and check memory use before increasing it. Run one phase at a
+time. The checks use the saved results, and the report reads those same
+files.
+
 ```powershell
 python -m pip install -r tests/reproduction/miobi/requirements.txt
 $env:OPENBLAS_NUM_THREADS = '1'
@@ -52,9 +60,9 @@ python -m tests.reproduction.miobi.report
 python -m pytest -q tests/reproduction/miobi/test_miobi.py
 ```
 
-The default archive location is `~/Downloads/MIOBI Codes.zip`. Supply `--archive PATH` on the three run commands and the checks command to override it. Missing SNAP files download from Stanford to `tmp/miobi/snap`. Once the data files exist, run the report command alone to regenerate the figures, report and comparison. Check the report text after changing protocols or solvers.
+Missing SNAP files download from Stanford to `tmp/miobi/snap`. Once the data files exist, run the report command alone to regenerate the figures, report and comparison. Check the report text after changing protocols or solvers.
 
-Use fewer workers on smaller machines. Dense nonedge blocks and Laplacian inverses can each require several GB per worker. The supplied run used a workstation with 256 logical CPUs. Each worker limits supported BLAS and OpenMP libraries to one thread. The initial robustness calculation uses the same limit and restores the caller's settings afterwards.
+Dense nonedge blocks and Laplacian inverses can each require several GB per worker. The supplied run used a workstation with 256 logical CPUs. Each worker limits supported BLAS and OpenMP libraries to one thread. The initial robustness calculation uses the same limit and restores the caller's settings afterwards.
 
 Run phases sequentially when sharing a cache. A fresh `--cache` directory forces fresh measurements. Finished jobs are cached separately under `tmp/miobi/cache`, keyed by dataset hashes, settings, numeric environment and experiment code. Rerunning a phase resumes it. The timing phase also includes the worker count and `threadpoolctl` version in the cache key so it skips old timings from before worker limits were enforced.
 

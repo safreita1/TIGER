@@ -38,11 +38,14 @@ Initial and recalculated policies
    random = Attack(G, runs=50, steps=8, attack=<span class="st">"rnd_node"</span>,
                    robust_measure=<span class="st">"largest_connected_component"</span>, seed=17)
    targeted_curve = targeted.run_simulation()
-   random_curve = random.run_simulation()</pre>
+   random_curve = random.run_simulation()
+   print("Largest group after eight targeted removals", targeted_curve[-1])
+   print("Mean largest group after eight random removals", random_curve[-1])</pre>
 
-Each curve starts with the intact network. Read the largest component
-after eight attempts and compare it with the mean over 50 random runs.
-If you add an advance edge defense, ``Attack`` changes the graph before
+Each curve starts with the intact network. The largest connected
+component (LCC) is the largest group whose members can all reach one
+another. Read its size after eight attempts and compare it with the mean over 50 random runs.
+If you add edges as a defense beforehand, ``Attack`` changes the graph before
 ranking. A protected node blocks a removal but still consumes an attempt.
 The :ref:`blocked decision example <plan-04>` shows how to inspect it.
 
@@ -54,6 +57,14 @@ The :ref:`blocked decision example <plan-04>` shows how to inspect it.
 
 Follow damage on a water network
 --------------------------------
+
+The karate example counted nodes. For the water network, divide that
+count by the **original** number of sites. A value of 0.8 means that 80%
+of the original sites still belong to one connected group. It says
+nothing about the amount of water that group can deliver.
+
+The maps and curves below record TIGER 0.6.0 runs. Use the linked
+:ref:`study settings <core-rerun>` to compare results across versions.
 
 .. raw:: html
 
@@ -80,7 +91,7 @@ Follow damage on a water network
        plt.axis("equal")
        plt.axis("off")
        plt.savefig(f"ky2-{k}-removed.png", dpi=180)
-   plt.show()</code></pre></details><figure class="study-figure" id="network-results"><a href="guide-results/network-0.svg" target="_blank"><img src="guide-results/network-0.svg" alt="Intact KY-2 network in dataset coordinates" loading="lazy"></a><a href="guide-results/network-10.svg" target="_blank"><img src="guide-results/network-10.svg" alt="KY-2 after ten recalculated-degree removals" loading="lazy"></a><a href="guide-results/network-30.svg" target="_blank"><img src="guide-results/network-30.svg" alt="KY-2 after thirty recalculated-degree removals" loading="lazy"></a><figcaption>The same network coordinates are used in all three states. Teal denotes the largest surviving component, amber other components, and red crosses removed nodes. Faint edges retain the original network as context. These snapshots use RD, not the RB attack used in the repair study. <a href="guide-results/visualization.csv">Run data (CSV)</a> · <a href="guide-results/visualization.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Core study script</a> · <a href="reproducibility.html#core-rerun">Run instructions</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">The largest component contains 809, 797, 772 junctions after 0, 10, 30 removals, respectively. Read those counts together with the maps, not just the amount of colored ink. A removed junction can separate nearby branches even when most of the drawing still looks intact. These maps use recalculated degree, whereas the repair experiment uses recalculated betweenness; they illustrate different attack scenarios.</p><p><a href="visualization.html#plotting-options">Shared plotting and export options</a>.</p>
+   print("Saved KY-2 maps for 0, 10 and 30 removals as ky2-*.png")</code></pre></details><figure class="study-figure" id="network-results"><a href="guide-results/network-0.svg" target="_blank"><img src="guide-results/network-0.svg" alt="Intact KY-2 network in dataset coordinates" loading="lazy"></a><a href="guide-results/network-10.svg" target="_blank"><img src="guide-results/network-10.svg" alt="KY-2 after ten recalculated-degree removals" loading="lazy"></a><a href="guide-results/network-30.svg" target="_blank"><img src="guide-results/network-30.svg" alt="KY-2 after thirty recalculated-degree removals" loading="lazy"></a><figcaption>The same network coordinates are used in all three states. Teal denotes the largest surviving component, amber other components, and red crosses removed nodes. Faint edges retain the original network as context. These snapshots use RD, not the RB attack used in the repair study. <a href="guide-results/visualization.csv">Run data (CSV)</a> · <a href="guide-results/visualization.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Core study script</a> · <a href="reproducibility.html#core-rerun">Run instructions</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">The largest component contains 809, 797, 772 junctions after 0, 10, 30 removals, respectively. Read those counts together with the maps, not just the amount of colored ink. A removed junction can separate nearby branches even when most of the drawing still looks intact. These maps use recalculated degree, whereas the repair experiment uses recalculated betweenness; they illustrate different attack scenarios.</p><p><a href="visualization.html#plotting-options">Shared plotting and export options</a>.</p>
 
 .. _attacks-ky2:
 
@@ -151,6 +162,7 @@ NetMelt spectral edge deletion
    G = nx.barabasi_albert_graph(40, 2, seed=17)
    removed = run_attack_method(G, "netmelt_edge", k=20)
    H = G.copy()
-   H.remove_edges_from(removed)</code></pre><p>The score is a first-order perturbation estimate for the change in λ, not an exact joint optimization over all edge subsets. It is computed once on the intact graph; selection is not recalculated after each deletion. The implementation requires a connected simple graph, or a strongly connected simple directed graph, and deliberately ignores edge-weight attributes to match the paper's unweighted experiment. Use a different policy if direction, weights, feasibility, or another service outcome is the actual decision criterion.</p><p><a href="reproducibility.html#netmelt-paper-reproduction">Paper-result verification and dataset provenance →</a></p>
+   H.remove_edges_from(removed)
+   print("Links before and after NetMelt", G.size(), H.size())</code></pre><p>The score is a first-order perturbation estimate for the change in λ, not an exact joint optimization over all edge subsets. It is computed once on the intact graph; selection is not recalculated after each deletion. The implementation requires a connected simple graph, or a strongly connected simple directed graph, and deliberately ignores edge-weight attributes to match the paper's unweighted experiment. Use a different policy if direction, weights, feasibility, or another service outcome is the actual decision criterion.</p><p><a href="reproducibility.html#netmelt-paper-reproduction">Paper-result verification and dataset provenance →</a></p>
 
 Once you have a baseline, :doc:`compare defenses <defenses>` under the same attack or :ref:`schedule the intervention <event-guide>` during a simulation.

@@ -10,6 +10,7 @@ nx.set_edge_attributes(graph, 2, 'minutes')
 
 
 def observe(current):
+    # Compare with the original path. Only this list goes to the repair policy.
     return [link for link in graph.edges if not current.has_edge(*link)]
 
 
@@ -18,6 +19,7 @@ def repair(report):
 
 
 def smallest(history):
+    # The final graph alone cannot tell us how far connectivity fell during repair.
     return min(event['edges'] for event in history)
 
 
@@ -27,4 +29,4 @@ scenarios = [{'timeline': [case, {'observe': observe}, {'policy': repair, 'budge
 result = evaluate(graph, edge_fields={'distance': 'minutes'}, metrics=['diameter', 'retained_efficiency', 'minimum_links'],
                   scenarios=scenarios, aggregate='min', reducers={'minimum_links': smallest}, seed=3)
 assert result['scores'] == {'diameter': 8, 'retained_efficiency': 1, 'minimum_links': 3}
-print(result['scores'])
+print('Final diameter in minutes, retained efficiency and fewest live links', result['scores'])

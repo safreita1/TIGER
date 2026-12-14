@@ -38,7 +38,9 @@ Generate a synthetic network
    ER = graph_loader(&quot;ER&quot;, n=100, p=0.05, seed=17)
    WS = graph_loader(&quot;WS&quot;, n=100, m=4, p=0.1, seed=17)
    BA = graph_loader(&quot;BA&quot;, n=100, m=3, seed=17)
-   CSF = graph_loader(&quot;CSF&quot;, n=100, m=3, p=0.3, seed=17)</code></pre><p>Use integer sizes and probabilities in [0, 1]. BA and CSF require 1 ≤ m &lt; n. WS uses a ring with 2 floor(m/2) neighbors. Counts of zero or one leave all vertices isolated. Setting m equal to n gives a complete graph for n ≥ 2. No generator downloads data.</p>
+   CSF = graph_loader(&quot;CSF&quot;, n=100, m=3, p=0.3, seed=17)
+   for name, graph in [("ER", ER), ("WS", WS), ("BA", BA), ("CSF", CSF)]:
+       print(name, "nodes", len(graph), "edges", graph.size())</code></pre><p>Use integer sizes and probabilities in [0, 1]. BA and CSF require 1 ≤ m &lt; n. WS uses a ring with 2 floor(m/2) neighbors. Counts of zero or one leave all vertices isolated. Setting m equal to n gives a complete graph for n ≥ 2. No generator downloads data.</p>
 
 To isolate the effect of communities, hold the number of sites and
 expected number of links roughly constant. In this example, each site has
@@ -116,6 +118,7 @@ links without disconnecting the network.
    plan = optimize(graph, 'rewire_edge', 1, length, 'minimize',
                    mode='degree_preserving', budget_unit='swaps', connectivity='require')
    result = evaluate(graph, plan, metrics=length, trace='graph')
+   print('Total length before and after', length(graph), result['scores']['length'])
    assert result['scores']['length'] < length(graph)
 
 The toy graphs ``c4_2_bridge`` and ``c4_3_bridge`` preserve parallel links.
@@ -142,7 +145,9 @@ Load a named dataset
 
    G = graph_loader(&quot;ky2&quot;)
    power = graph_loader(&quot;electrical&quot;)
-   internet = graph_loader(&quot;as_733&quot;)</code></pre><div class="table-scroll"><table><thead><tr><th>Loader key</th><th>Network</th><th>Preprocessing / notes</th></tr></thead><tbody><tr><td>karate</td><td>Zachary’s 34-node karate-club social network</td><td>Available through NetworkX; no download. Preserves its supplied edge weights.</td></tr><tr><td>ky2</td><td>Kentucky water-distribution network</td><td>Junction-to-junction pipe links, node positions, integer relabeling, largest connected component. Not a road network or a hydraulic simulator.</td></tr><tr><td>electrical</td><td>Western-US power-grid topology</td><td>Reads power.gml and retains its largest component; 4,941 nodes in the documented study.</td></tr><tr><td>as_733</td><td>Internet autonomous systems, AS-733 snapshot as19971108</td><td>Largest component; integer relabeling.</td></tr><tr><td>oregon_1</td><td>Internet autonomous systems, Oregon-1</td><td>Largest component; a different dataset from AS-733.</td></tr><tr><td>p2p_gnuetella08</td><td>Gnutella peer-to-peer network</td><td>Converts to undirected; largest component. Use this exact loader spelling.</td></tr><tr><td>wiki_vote</td><td>Wikipedia voting network</td><td>Converts to undirected; largest component. Vote direction is discarded.</td></tr><tr><td>email_eu_all</td><td>EU email network</td><td>Converts to undirected; largest component.</td></tr><tr><td>enron_email</td><td>Enron email network</td><td>Undirected edge list; largest component.</td></tr><tr><td>dblp</td><td>DBLP coauthorship network</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_grqc</td><td>General relativity / quantum cosmology collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_hep_th</td><td>High-energy theory collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_astro_ph</td><td>Astrophysics collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>cit_hep_th</td><td>High-energy theory citations</td><td>Converts to undirected; largest component. Citation direction is discarded.</td></tr></tbody></table></div><p>Most empirical loaders retain only the largest connected component. That changes the population under study; their returned graphs are not necessarily the complete raw datasets. KY-2 contains 809 nodes in the documented experiments. <a href="guide-results/manifest.json">Recorded dataset fingerprints and preprocessing</a> identify the exact study inputs.</p>
+   internet = graph_loader(&quot;as_733&quot;)
+   for name, graph in [("ky2", G), ("electrical", power), ("as_733", internet)]:
+       print(name, "nodes", len(graph), "edges", graph.size())</code></pre><div class="table-scroll"><table><thead><tr><th>Loader key</th><th>Network</th><th>Preprocessing / notes</th></tr></thead><tbody><tr><td>karate</td><td>Zachary’s 34-node karate-club social network</td><td>Available through NetworkX; no download. Preserves its supplied edge weights.</td></tr><tr><td>ky2</td><td>Kentucky water-distribution network</td><td>Junction-to-junction pipe links, node positions, integer relabeling, largest connected component. Not a road network or a hydraulic simulator.</td></tr><tr><td>electrical</td><td>Western-US power-grid topology</td><td>Reads power.gml and retains its largest component; 4,941 nodes in the documented study.</td></tr><tr><td>as_733</td><td>Internet autonomous systems, AS-733 snapshot as19971108</td><td>Largest component; integer relabeling.</td></tr><tr><td>oregon_1</td><td>Internet autonomous systems, Oregon-1</td><td>Largest component; a different dataset from AS-733.</td></tr><tr><td>p2p_gnuetella08</td><td>Gnutella peer-to-peer network</td><td>Converts to undirected; largest component. Use this exact loader spelling.</td></tr><tr><td>wiki_vote</td><td>Wikipedia voting network</td><td>Converts to undirected; largest component. Vote direction is discarded.</td></tr><tr><td>email_eu_all</td><td>EU email network</td><td>Converts to undirected; largest component.</td></tr><tr><td>enron_email</td><td>Enron email network</td><td>Undirected edge list; largest component.</td></tr><tr><td>dblp</td><td>DBLP coauthorship network</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_grqc</td><td>General relativity / quantum cosmology collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_hep_th</td><td>High-energy theory collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_astro_ph</td><td>Astrophysics collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>cit_hep_th</td><td>High-energy theory citations</td><td>Converts to undirected; largest component. Citation direction is discarded.</td></tr></tbody></table></div><p>Most empirical loaders retain only the largest connected component. That changes the population under study; their returned graphs are not necessarily the complete raw datasets. KY-2 contains 809 nodes in the documented experiments. <a href="guide-results/manifest.json">Recorded dataset fingerprints and preprocessing</a> identify the exact study inputs.</p>
 
 Some source files include links from a node to itself. For example, the
 AS-733 loader preserves those links. To use that graph with ``evaluate`` or
@@ -205,10 +210,39 @@ Load a small toy graph
 
 .. _network-file:
 
-Load your own network
----------------------
+.. _load-your-own-network:
 
-Choose a reader that preserves the information you will need. A list of links is enough for reachability. Travel times, node locations or isolated sites need extra fields or a richer file format.
+Load a graph from a file
+------------------------
+
+For file input, choose a reader that preserves the information you will need. A list of links is enough for reachability. Travel times, node locations or isolated sites need extra fields or a richer file format.
+
+Try the file readers on a small example
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+If you already have data, skip to the reader for your format and replace
+its filename. Otherwise, run this once in an empty directory. It writes
+the same three stops and two links in five formats. Run the readers from
+that directory so Python can find the files.
+
+.. code-block:: python
+   :name: example-input-files
+
+   from pathlib import Path
+   import networkx as nx
+
+   line = nx.path_graph(["001", "002", "003"])
+   nx.write_edgelist(line, "network.edgelist", data=False)
+   Path("edges.csv").write_text("source,target\n001,002\n002,003\n")
+   nx.set_edge_attributes(line, {("001", "002"): 2.0, ("002", "003"): 1.0}, "weight")
+   nx.write_weighted_edgelist(line, "weighted.edgelist")
+   nx.write_graphml(line, "network.graphml")
+   nx.write_gml(line, "network.gml")
+   print("Sample files in", Path.cwd())
+
+The first two files contain only connections. The last three also store
+the travel time in minutes. Keeping the labels as strings preserves the
+leading zeros in station codes.
 
 .. _network-inputs-edge-list:
 
@@ -232,7 +266,8 @@ Read a two-column edge list
    print(&quot;Largest component:&quot;, run_measure(G, &quot;largest_connected_component&quot;))
 
    sim = Attack(G, attack=&quot;rnd_node&quot;, steps=min(5, len(G)), runs=1, seed=17)
-   trajectory = sim.run_single_sim()</code></pre><p>The simulation example assumes a nonempty simple graph without self-loops. Inspect your input before selecting a process; do not silently drop components or change edge meaning to make a method run. Labels remain strings here, so the original identifiers are retained.</p>
+   trajectory = sim.run_single_sim()
+   print("Largest group from the initial state onward", trajectory)</code></pre><p>The simulation example assumes a nonempty simple graph without self-loops. Inspect your input before selecting a process; do not silently drop components or change edge meaning to make a method run. Labels remain strings here, so the original identifiers are retained.</p>
 
 .. _network-inputs-other-formats:
 
@@ -250,11 +285,14 @@ Read CSV, weighted edges, GraphML, or GML
 
    edges = pd.read_csv(&quot;edges.csv&quot;, dtype={&quot;source&quot;: str, &quot;target&quot;: str})
    G = nx.from_pandas_edgelist(edges, source=&quot;source&quot;, target=&quot;target&quot;,
-                              create_using=nx.Graph())</code></pre><p>The following are alternative readers, not consecutive preprocessing steps. A weighted edge list contains three columns: source, target, and numeric weight. GraphML and GML can retain node and edge attributes, and may return directed or multigraph objects depending on the file.</p><pre><code>import networkx as nx
+                              create_using=nx.Graph())
+   print("Links read from CSV", list(G.edges()))</code></pre><p>With the sample CSV, the first station should still be <code>001</code>. If you have a separate site register, add those labels with <code>G.add_nodes_from</code> before counting stations. See <a href="measures.html#disconnected-graphs-and-singletons">how an isolated stop changes the answer</a>.</p><p>The following are alternative readers, not consecutive preprocessing steps. A weighted edge list contains three columns: source, target, and numeric weight. GraphML and GML can retain node and edge attributes, and may return directed or multigraph objects depending on the file.</p><pre><code>import networkx as nx
 
    weighted = nx.read_weighted_edgelist(&quot;weighted.edgelist&quot;, nodetype=str)
    graphml = nx.read_graphml(&quot;network.graphml&quot;)
-   gml = nx.read_gml(&quot;network.gml&quot;)</code></pre><p>If you already have a NetworkX graph—from another generator, a database, or your own code—use that object directly. Preserve a node-order list such as <code>node_order = list(G.nodes())</code> when interpreting saved state arrays. For spatial figures, store physical coordinates as node attributes, for example <code>G.nodes["A"]["pos"] = (x, y)</code>, and state their units.</p>
+   gml = nx.read_gml(&quot;network.gml&quot;)
+   for graph in [weighted, graphml, gml]:
+       print(list(graph.edges(data=True)))</code></pre><p>If you already have a NetworkX graph—from another generator, a database, or your own code—use that object directly. Preserve a node-order list such as <code>node_order = list(G.nodes())</code> when interpreting saved state arrays. For spatial figures, store physical coordinates as node attributes, for example <code>G.nodes["A"]["pos"] = (x, y)</code>, and state their units.</p>
 
 .. _network-inputs-representation:
 

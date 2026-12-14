@@ -107,6 +107,8 @@ so their selected values and graph identity can be checked during replay.
   simulations and alternative-path pairs. Joblib is installed with TIGER.
   Serial execution remains the default. Workers preserve seed and result
   order, and nested TIGER calls run serially.
+- Timeline evaluations keep working when a reused worker's original
+  directory has been removed. They no longer resolve unused plot paths.
 - CPU workers limit native numerical libraries to one thread, including
   the scalability, road, Oregon and MIOBI studies. Standalone measures
   retain the caller's thread settings.

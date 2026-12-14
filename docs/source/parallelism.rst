@@ -1,6 +1,10 @@
 CPU workers and GPU acceleration
 ================================
 
+TIGER supports parallel processing on the CPU and selected operations
+on the GPU. For CPU parallelization, ``n_jobs`` controls the number of
+workers. This multiprocessing option lets independent tasks overlap.
+
 Choose the unit of work first. Use **CPU workers** when independent trials,
 cases or candidates dominate the runtime. Use a **GPU backend** when most
 time goes into a supported operation on one graph. For a small graph, start
@@ -99,7 +103,11 @@ Reuse a graph across simulation runs
 When you change infection probabilities on a fixed network, the contacts
 stay the same. Call ``prepare_graph`` once and pass its result to each
 constructor. This example compares two transmission probabilities with
-the same initial random streams.
+the same initial random streams. In this SIR model a recovered person
+stays immune. Both groups start with 2% infected (``c``) and a 3%
+per-round recovery probability (``d``). Only the transmission probability
+per contact (``b``) changes. Compare the mean number recovered by round
+20. An outbreak can still be active then.
 
 .. code-block:: python
 
@@ -172,8 +180,10 @@ suite. A full sweep can take several minutes.
 
 .. _worker-settings:
 
-Where to set the worker count
------------------------------
+.. _where-to-set-the-worker-count:
+
+Parallel simulations and experiments with n_jobs
+--------------------------------------------------
 
 Choose the outermost call with enough independent work. For example, four outage scenarios can run on four workers even if each simulation has to advance one step at a time.
 
@@ -255,6 +265,11 @@ The limit applies to workers. The calling process keeps its original
 settings, including when only one task is available and no pool starts.
 For example, an optimization can compute its baseline in the caller and
 then score candidates in separate workers.
+
+If you run several parallel examples in a notebook, keep the working
+directory available for the session. Joblib can start workers in that
+directory and reuse them across calls. Use absolute paths for files
+that your own functions read or write in workers.
 
 When timing a sweep, remember that ``run_measure(timeout=...)`` limits
 how long TIGER waits. A timed-out solver can still be running when the

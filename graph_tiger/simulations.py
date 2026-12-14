@@ -202,6 +202,16 @@ class Simulation:
         self.random = random.Random(self.prm['seed'])
         self.rng = np.random.RandomState(self.prm['seed'])
 
+    def _prepare_plots(self):
+        if self.prm['plot_transition'] or self.prm['gif_animation']:
+            self.node_pos, self.edge_pos = self.get_graph_coordinates()
+
+        # Reused timeline workers may outlive their original working directory.
+        self.save_dir = os.path.join('plots', self.get_plot_title(self.prm['steps']))
+        if self.prm.get('_prepare_plots', True):
+            self.save_dir = os.path.abspath(self.save_dir)
+            os.makedirs(self.save_dir, exist_ok=True)
+
     @staticmethod
     def prepare_graph(graph):
         """Snapshot a NetworkX graph for repeated simulations on one topology.

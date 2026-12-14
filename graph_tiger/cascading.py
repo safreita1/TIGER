@@ -1,4 +1,3 @@
-import os
 import networkx as nx
 import numpy as np
 from collections import defaultdict
@@ -150,12 +149,7 @@ class Cascading(Simulation):
         if self.prm['model'] == 'crucitti':
             self.prm['robust_measure'] = 'network_efficiency'
 
-        if self.prm['plot_transition'] or self.prm['gif_animation']:
-            self.node_pos, self.edge_pos = self.get_graph_coordinates()
-
-        self.save_dir = os.path.join(os.getcwd(), 'plots', self.get_plot_title(steps))
-        if kwargs.get('_prepare_plots', True):
-            os.makedirs(self.save_dir, exist_ok=True)
+        self._prepare_plots()
 
         if self.prm['model'] == 'local_load_sharing':
             self.capacity_og = (dict(self.graph_og.degree(weight=self.edge_fields.get('strength'))) if self.prm['initial_load'] is None

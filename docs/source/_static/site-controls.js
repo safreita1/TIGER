@@ -18,25 +18,33 @@ function initializeDocumentationControls(){
  if(input){
   const render=()=>{
    results.replaceChildren();const query=input.value.toLowerCase().trim();if(query.length<2)return;
-   const words=query.split(/\s+/);
+   // Match API names and everyday spellings such as "low rank" and "low_rank".
+   const normalize=s=>s.toLowerCase().replace(/[_\s-]+/g,' ');
+   const phrase=normalize(query),words=phrase.split(' ');
    const score=r=>{
-    const title=r.title.toLowerCase(), name=title.split('(')[0].split('.').pop();
-    if(name===query || title===query)return 3;
-    if(title.includes(query))return 2;
-    return words.every(w=>title.includes(w))?1:0;
+    const title=normalize(r.title.split(' — ')[0]),name=title.split('.').pop();
+    if(name===phrase || title===phrase)return 7;
+    if(title.startsWith(phrase+':') || (!r.url.includes('#')&&title.startsWith(phrase)))return 6;
+    if(title.startsWith(phrase))return 5;
+    if(title.includes(phrase))return 4;
+    if(words.every(w=>name.includes(w)))return 3;
+    const text=normalize(r.text);
+    if(!words.every(w=>title.includes(w)||text.includes(w)))return -1;
+    if(text.slice(0,300).includes(phrase))return 2;
+    return text.includes(phrase)?1:0;
    };
-   const matches=window.DOC_SEARCH.filter(r=>words.every(w=>(r.title+' '+r.text).toLowerCase().includes(w)));
-   const found=matches.sort((a,b)=>score(b)-score(a)).slice(0,40);
+   const matches=window.DOC_SEARCH.map(r=>({r,rank:score(r)})).filter(hit=>hit.rank>=0);
+   const found=matches.sort((a,b)=>b.rank-a.rank).slice(0,40);
    const info=document.createElement('p');
    info.textContent=found.length?'Showing '+found.length+' of '+matches.length+' results.':'No matching entries.';
    results.append(info);
-   for(const r of found){
+   for(const {r,rank} of found){
     const article=document.createElement('article'),a=document.createElement('a'),p=document.createElement('p');
     a.href=r.url;a.textContent=r.title;
-    const inTitle=score(r)>0;
+    const inTitle=rank>=3;
     const preview=r.summary&&(inTitle||words.every(w=>r.summary.toLowerCase().includes(w)))?r.summary:r.text;
     const text=preview.replace(/\s+/g,' ').replace(/\s+([.,)])/g,'$1').trim();
-    const hit=inTitle?0:text.toLowerCase().indexOf(words[0]);
+    const hit=inTitle?0:normalize(text).indexOf(words[0]);
     const start=hit>65?text.lastIndexOf(' ',hit-65)+1:0;
     const end=text.length>start+200?text.indexOf(' ',start+180):-1;
     p.textContent=(start?'…':'')+(end<0?text.slice(start):text.slice(start,end)+'…');

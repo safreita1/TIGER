@@ -77,8 +77,8 @@
 @media (max-width: 1050px) {
   .document .grid { grid-template-columns: 1fr; }
 }
+.document .api-body p { overflow-wrap: anywhere; }
 @media (max-width: 700px) {
-  .document .api-body p { overflow-wrap: anywhere; }
   .document p > code { white-space: normal; overflow-wrap: anywhere; }
   .document .genindextable td {
     display: block;

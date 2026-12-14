@@ -1,11 +1,13 @@
 """Keep existing collapsible API pages and guide search aligned with the build."""
 
 from functools import cached_property
+import hashlib
 from importlib import import_module
 import inspect
 import json
 from pathlib import Path
 from textwrap import dedent
+from zipfile import ZipFile
 
 from bs4 import BeautifulSoup
 from docutils import nodes
@@ -111,9 +113,29 @@ def write_search(app, exception):
     target.write_text('window.DOC_SEARCH=' + json.dumps(entries) + ';\n', encoding='utf8')
 
 
+def write_downloads(app, exception):
+    """Bundle the tutorials and fingerprint the actual files served by this build."""
+
+    if exception or app.builder.name != 'html':
+        return
+    folder = Path(app.outdir)
+    archive = folder / 'tiger-tutorials.zip'
+    with ZipFile(archive, 'w') as bundle:
+        for script in sorted((Path(app.srcdir).parents[1] / 'examples').glob('*.py')):
+            bundle.write(script, script.name)
+
+    files = [archive, *folder.glob('*-results/*.csv'), *folder.glob('*-results/*.py')]
+    lines = []
+    for path in sorted(files):
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        lines.append(digest + '  ' + path.relative_to(folder).as_posix())
+    (folder / 'checksums.txt').write_text('\n'.join(lines) + '\n', encoding='utf8')
+
+
 def setup(app):
     app.add_html_math_renderer('mathml', inline_renderers=(render_math, None),
                                block_renderers=(render_math, None))
     app.connect('html-page-context', update_api)
     app.connect('build-finished', write_search)
+    app.connect('build-finished', write_downloads)
     return {'parallel_read_safe': True, 'parallel_write_safe': True}

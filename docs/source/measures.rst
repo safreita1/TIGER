@@ -24,16 +24,63 @@ Robustness measures
        if stage == "intact":
            graph.remove_edge(1, 2)
 
-The first score drops from four nodes to two. The second drops from
-about 0.72 to 0.33. Each reachable pair contributes the reciprocal of
-its shortest distance, and unreachable pairs contribute zero.
+The largest group shrinks from four nodes to two. To check the second
+score, count the six unordered pairs. Before the closure, three pairs
+are one hop apart, two are two hops apart and one is three hops apart.
+Average the reciprocals of those distances.
+
+.. math::
+
+   \frac{3 + 2/2 + 1/3}{6} \approx 0.72
+
+After the closure, only two one-hop pairs remain. Each unreachable
+pair contributes zero, so the average is now 2/6, or about 0.33.
+``raw=True`` keeps the unrounded value for comparison.
 
 By default, distance counts hops. For travel times, pass
 ``edge_fields={'distance': 'minutes'}`` to ``run_measure``. The same graph
 can use ``strength`` for adjacency spectra and ``conductance`` for Laplacian
 spectra. See :ref:`weights, outages and replay <weighted-plans>` for a
 worked comparison.
-Use ``raw=True`` to compare values before display rounding.
+
+Disconnected graphs and singletons
+-----------------------------------
+
+A singleton is a site with no links. A stop without service still matters to passengers.
+An edge list alone cannot record that stop. Add it explicitly with
+``add_node``, or add all sites from the station register with ``add_nodes_from``.
+Then decide which sites belong in the question.
+
+Use ``evaluate`` to compare several measures and inspect their status
+together. By default each measure uses its own disconnected-graph rule.
+To ask about travel within the largest remaining group, set
+``disconnected='largest_component'``. This changes the population being
+measured, leaving the original network intact.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.evaluation import evaluate
+
+   network = nx.path_graph(["A", "B", "C"])
+   network.add_node("D")
+   metrics = ["diameter", "reachable_pair_fraction", "reference_pair_fraction"]
+   for scope in ["by_measure", "largest_component"]:
+       report = evaluate(network, metrics=metrics, disconnected=scope)
+       print(scope, report["scores"], report["cases"][0]["status"])
+       assert report["scores"]["reference_pair_fraction"] == 0.5
+   assert len(network) == 4
+
+On the full graph only A–B, B–C and A–C are reachable. That is three
+of six pairs. The diameter is undefined, shown as ``None``. Inside the
+largest component the longest trip takes two hops and all three pairs
+are reachable. The observed fraction rises to 1. The reference fraction
+stays at 0.5 because its denominator still includes the three pairs
+involving D. No service was restored by changing the observation.
+
+Use ``disconnected='raise'`` to stop if the graph being scored is empty
+or disconnected. This setting controls observation. To restrict which
+edits an optimizer may make, choose the :ref:`connectivity rule <evaluation-entry>`.
 
 .. _measures-measure-reference:
 
@@ -116,6 +163,11 @@ nodes. Spectral scaling asks whether the nodes that participate most
 in odd-length closed walks are also the ones the leading adjacency
 eigenvector ranks highly.
 
+Think of the adjacency matrix as a table of connections. Multiplying
+it by a vector replaces each node's score with a sum over its neighbors.
+An eigenvector is a pattern of scores that this operation simply scales.
+The scale factor is its eigenvalue.
+
 For each eigenvalue :math:`\lambda_j` of the adjacency matrix, let
 :math:`u_j(i)` be the corresponding eigenvector's value at node :math:`i`.
 The leading pair has index 1. Odd subgraph centrality weights shorter
@@ -155,7 +207,9 @@ Effective graph resistance
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Two parallel routes can carry more current than one. Model each edge as
-a unit resistor, or interpret a positive edge weight as conductance.
+a unit resistor, or map a positive conductance field. Higher conductance
+means easier flow. If your data contain resistance, take the reciprocal
+of each positive resistance before mapping it to ``conductance``.
 Adding a connection reduces total resistance on a connected graph.
 
 The graph Laplacian is the degree matrix minus the adjacency matrix.
@@ -183,7 +237,6 @@ Approximation and runtime
 .. raw:: html
 
    <p>Sampling starting nodes saves path searches. Retaining fewer eigenvalues saves spectral work. Both can change a result, so compare with a full calculation on a smaller graph first. Use the original measure name with <code>k</code>. Names ending in <code>_approx</code> are invalid.</p><div class="table-scroll measure-approximation-table" role="region" aria-label="How k controls each measure approximation" tabindex="0"><table><thead><tr><th scope="col">Measure</th><th scope="col">Role of <code>k</code></th><th scope="col">How to interpret the result</th></tr></thead><tbody><tr><th scope="row">Node and edge betweenness</th><td>Number of sampled source nodes</td><td>Each run estimates betweenness from a sample, so results can vary between samples.</td></tr><tr><th scope="row">Natural connectivity</th><td>Number of retained adjacency eigenvalues</td><td>The truncated exponential sum omits contributions from the remaining eigenvalues.</td></tr><tr><th scope="row">Effective resistance</th><td>Retained Laplacian eigenvalues, including the zero mode</td><td>Omitting positive reciprocal terms underestimates the full sum.</td></tr><tr><th scope="row">Spanning-tree count</th><td>Retained Laplacian eigenvalues, including the zero mode</td><td>A partial spectral product is not the matrix-tree identity and is not generally a reliable estimate.</td></tr></tbody></table></div><p>For vertex betweenness, sample at least two source nodes. For edge betweenness, one is sufficient. A count at least as large as the graph uses all nodes. Set a seed for comparisons. In betweenness attacks the same sampling parameter is called <code>approx</code>.</p><p>For spanning trees and resistance, retain at least two modes on a connected graph with multiple nodes. TIGER 0.9.0 honors a requested rank even when a small graph uses a dense eigensolver.</p><p>The example below evaluates five representative measures and compares each approximation with its exact calculation.</p><div class="study-introduction" data-study="approximation-figure"><p>We generate five clustered scale-free graphs with 300 nodes, m=3, triangle probability 0.3, and seeds 0–4. On each graph, a full calculation provides a separate reference for each measure. The comparison varies k over 10, 30, 60, 100, 200, and 300 without changing that graph.</p><p>The code times each estimate and computes its absolute difference from the full value on the same graph before averaging across graphs. For betweenness, k controls sampled sources; for spectral measures, it controls retained eigenvalues. Each figure pair shows error first and runtime second (side by side on wide screens). Their vertical scales differ between measures, so compare k values within a measure.</p></div><details class="study-code" data-for-figure="approximation-figure"><summary>Run the error and timing comparison — code</summary><pre><code>from time import perf_counter
-   import random
    import numpy as np
    import networkx as nx
    import matplotlib.pyplot as plt
@@ -201,10 +254,8 @@ Approximation and runtime
            exact = run_measure(G, name)
            trial_errors, trial_times = [], []
            for k in ks:
-               random.seed(seed)
-               np.random.seed(seed)
                start = perf_counter()
-               estimate = run_measure(G, name, k=k)
+               estimate = run_measure(G, name, k=k, seed=seed)
                trial_times.append(perf_counter() - start)
                trial_errors.append(abs(estimate - exact))
            errors[name].append(trial_errors)

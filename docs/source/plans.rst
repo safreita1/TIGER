@@ -1,5 +1,7 @@
-Choosing and evaluating plans
-=============================
+.. _choosing-and-evaluating-plans:
+
+Tutorials for choosing and evaluating plans
+============================================
 
 A **plan** describes changes to a graph, such as new links or protected
 nodes. If you already know which changes to make, ``evaluate`` scores them.
@@ -7,13 +9,25 @@ If you have a budget but need to choose the changes, ``optimize`` searches
 for a plan. You can then pass that plan to ``evaluate`` to see how it
 performs under a different failure or on another measure.
 
-These examples require TIGER 0.9.0 or later. Install the package using
-:doc:`installation` and download the scripts below. From a source checkout,
-run ``python -m pip install -e .`` and then ``python examples/02_choose.py``.
-All 13 scripts run offline on a CPU. The examples use simple undirected
-graphs and leave the input unchanged. Unit weights are the default.
+These examples require TIGER 0.9.0 or later. Follow :doc:`installation`
+to use the same environment for installation and execution. All 13
+scripts run offline on a CPU. They use simple undirected graphs, leave
+the input unchanged and assume unit weights unless a field is mapped.
 
-Start with the rail example, then follow the :ref:`numbered tutorials <plan-01>`.
+* **From a checkout**, run ``python examples/01_evaluate.py`` from the
+  directory containing ``setup.py``.
+* **With an installed package**, `download all 13 tutorials (ZIP) <tiger-tutorials.zip>`_,
+  extract the files, open a terminal in the extracted folder and run
+  ``python 01_evaluate.py``. Each tutorial also has its own download.
+  If your browser displays a script as text, use **Save link as** and
+  keep the ``.py`` extension.
+
+Start with the rail example. Then use :ref:`tutorials 1–3 <plan-01>` to
+compare scores and budgets, :ref:`4–6 <plan-04>` to vary timing and
+:ref:`7–9 <plan-07>` to check a decision. For capacity limits, repairs,
+large searches or detection, jump to :ref:`10–13 <plan-10>`.
+Run each file independently. A line beginning with ``assert`` checks
+the expected answer and stays silent when it passes.
 The :doc:`api-plans` lists the inputs and return fields.
 
 Choosing two rail links
@@ -46,10 +60,18 @@ all pairs of proposed links, and the mean gives each closure equal weight.
    print(f"Mean connected pairs rose from {plan['before']:.2f} to {plan['after']:.2f}")
    assert plan['after'] == 15
 
+With no new links, closing B leaves a lone station and a group of five,
+so 10 pairs can communicate. Closing D leaves two groups of three,
+giving 3 + 3 = 6 pairs. Closing F gives another 10. The baseline mean
+is therefore (10 + 6 + 10) / 3. Six open stations can serve at most
+6 × 5 / 2 = 15 pairs.
+
 TIGER checks all six ways to choose two links. **A–E and E–G** raise the
 average from **8.67 to 15 connected pairs**. A–E bypasses either B or D,
 and E–G bypasses F. In every case, all six open stations can reach one
-another.
+another. A joint plan stores both links in one action. The first print
+reads its ``added`` list, and the second compares the same closures
+before and after construction.
 
 The three search methods
 ------------------------
@@ -94,10 +116,14 @@ or network access. Keep meaningful distances or conductances and specify
 
 .. _plan-01:
 
-1. Measure the same population
-------------------------------
+.. _measure-the-same-population:
 
-When a station closes, should it still count in the denominator? Remove site 1 from the four-site path. Of three surviving pairs, only one is reachable. Of six original pairs, one remains reachable. Here the sole reachable pair is one hop apart, so mean inverse distance over survivors is 1/3. Retention uses the original population and is 1/6. Try removing an endpoint instead.
+1. Count reachable pairs after a closure
+----------------------------------------
+
+When a station closes, should it still count in the denominator? Remove site 1 from the four-site path. Of three surviving pairs, only one is reachable. Of six original pairs, one remains reachable. Here the sole reachable pair is one hop apart, so mean inverse distance over survivors is 1/3. Retention uses the original population and is 1/6. If you close endpoint 0 instead, all three surviving pairs can communicate.
+One trip takes two hops, so mean inverse distance becomes (1 + 1 + ½) / 3
+and retention becomes 3 / 6. Change the expected values along with the closure.
 
 .. literalinclude:: ../../examples/01_evaluate.py
    :language: python
@@ -109,9 +135,14 @@ When a station closes, should it still count in the denominator? Remove site 1 f
 2. Choose a set of three edges
 ------------------------------
 
-Now give each search the same tree and three new edges. The objective
+Two plans can keep the same pairs connected yet leave different bottlenecks.
+Give each search the same six-node tree and a budget of three links.
+The ten missing links yield 120 possible triples. The objective
 is algebraic connectivity, the second-smallest eigenvalue of the graph
-Laplacian. Higher values indicate stronger connectivity by this measure.
+Laplacian (the diagonal degree matrix minus the adjacency matrix).
+A narrow cut between two groups tends to keep this score small.
+The second score, mean inverse distance, checks route lengths after selection.
+It does not affect which links the search buys.
 Ranking and greedy search both reach 1, while choosing the three edges
 together reaches 2. The figure shows the links each method selects.
 
@@ -124,14 +155,33 @@ together reaches 2. The figure shows the links each method selects.
    :alt: Initial tree and dashed additions. Ranked and greedy reach 1 while joint enumeration reaches 2.
 
 :download:`Comparison data <_extra/plan-results/selection.csv>`.
-Regenerate both files with ``python -m tests.experiments.optimization.plan_figures``.
+To regenerate the comparison, run
+``python -m tests.experiments.optimization.plan_figures`` from the
+checkout root. It writes ``selection.csv`` and ``selection.svg`` in
+``docs/source/_extra/plan-results/``. The downloaded tutorial works
+without the checkout.
 
 .. _plan-03:
 
-3. Pay for complete rewires
----------------------------
+.. _pay-for-complete-rewires:
 
-If the network must keep its edge count, each addition needs a removal. A replacement removes one edge and adds a nonedge. A fixed-endpoint replacement keeps a shared anchor. A degree-preserving swap reconnects two disjoint edges and costs two replacements. Two units buy two single edits or one swap. To try an odd budget, change the budget to five, set ``spend='up_to'`` and adjust the assertion to check the amount actually spent.
+3. Compare edge rewiring rules
+------------------------------
+
+Suppose every new link must replace an old one. A **replacement** removes
+one link and adds a previously missing link. A **fixed-endpoint**
+replacement keeps one endpoint, such as moving link A–B to A–C.
+A **degree-preserving** swap reconnects two links with four distinct
+endpoints. For example, A–B and C–D can become A–C and B–D if both new
+links are available. Each site keeps its original number of links.
+Two replacement units buy two single edits or one complete swap.
+
+Predict the last score before running the script. The eight-site path
+has two ends of degree one and six internal sites of degree two.
+Keeping these degrees and requiring connectivity leaves only another
+path. The site order can change, but algebraic connectivity stays the
+same. Here ``spend='exact'`` requires the swap even without a gain.
+For a network where a swap can help, see :ref:`plan-09`.
 
 .. literalinclude:: ../../examples/03_rewire.py
    :language: python
@@ -143,7 +193,12 @@ If the network must keep its edge count, each addition needs a removal. A replac
 4. Observe blocked decisions
 ----------------------------
 
-A timeline lists events in order. Here both policies choose the node with the most neighbors. Protect that node before a named policy acts. The attempt is recorded and the protected node remains active. To test the reverse order, inspect the trace instead of asserting that the second event was blocked.
+Changing a network can also mean protecting a site without changing any
+links. A **timeline** lists the events in execution order. On this star,
+node 0 has four neighbors and every leaf has one. Both policies use
+``id_node``, which ranks by initial degree, so both choose the node with the most neighbors. The first event protects 0. The second tries to remove it. The attempt is recorded and the protected node remains active. With ``trace=True``, inspect the two entries in the first case.
+The second entry has ``blocked=[0]`` and no failure. All ten original
+pairs remain connected.
 
 .. literalinclude:: ../../examples/04_policies.py
    :language: python
@@ -155,7 +210,13 @@ A timeline lists events in order. Here both policies choose the node with the mo
 5. Time an intervention
 -----------------------
 
-The order of events matters even when the same link is built. In this Motter–Lai cascade, initialize capacities at 120% of the original shortest-path load. Remove A and compare one new link at three different times with no intervention. Out of fifteen original pairs, none remain reachable without the link. Adding it immediately saves 10 pairs, after one round saves 6, and after two rounds saves 1. Only an advance operation moves time. Move initialization after the investment to study recalibrated capacities.
+Protection in tutorial 4 acts before damage. Can a new link still help
+after a failure? Traffic between S and T normally uses either A or B.
+Losing A sends more shortest routes through B, which may then overload.
+A direct S–T link can relieve that pressure. In this Motter–Lai cascade, initialize capacities at 120% of the original shortest-path load. Remove A and compare one new link at three different times with no intervention. Out of fifteen original pairs, none remain reachable without the link. Adding it immediately saves 10 pairs, after one round saves 6, and after two rounds saves 1. The value ``None`` skips construction. A delay of zero builds immediately
+after A fails. Only ``advance`` moves time, so the final advance uses the
+rounds left out of five. The investment cannot bring back sites that
+already failed. Read the four printed counts in delay order.
 
 .. literalinclude:: ../../examples/05_timing.py
    :language: python
@@ -167,18 +228,37 @@ The order of events matters even when the same link is built. In this Motter–L
 6. Run an epidemic comparison
 -----------------------------
 
-Timing also matters when infection spreads. The first comparison runs
+A closure is permanent in the last example. In an epidemic, a site can
+change state more than once. Here 72 people begin on a ring with four
+contacts each. Rewiring with probability 0.12 introduces longer-range
+contacts. The graph seed fixes this network, and the simulation seed
+controls the random events on it. The first comparison runs
 two epidemic models on one graph. In SIS, recovery restores susceptibility.
 In SIR, recovery gives immunity. Both trajectories include step zero
 and 25 updates, but the direct simulation reports **infected** people
-for SIS and **recovered** people for SIR. Keep those outcomes separate.
+for SIS and **recovered** people for SIR. Each final value is a mean count over ten runs. The parameter ``c``
+sets the starting fraction infected, ``b`` the transmission probability
+per infectious contact and ``d`` the recovery probability per round.
+The two printed counts answer different questions.
 
 The second experiment assigns a transmission probability to each contact.
 People in the same group of 12 have a 12% chance of transmission per step.
 Across groups the chance is 4%. Map the ``risk`` attribute to ``probability``
-and omit the global ``b``. After five SIS rounds the defense adds one link
-with a specified 4% chance. Compare the final infected fraction and peak
-infected count across ten trials, then inspect the standard errors.
+and omit the global ``b``. The integer quotient ``u // 12`` assigns
+person ``u`` to a group. This experiment starts with person 0 infected.
+After five SIS rounds, compare the unchanged graph with one new
+contact between low-degree sites. TIGER calls this link-building policy
+a ``defense``. Its effect on infection is an empirical question. The
+new contact has a 4% transmission probability. Both cases continue for
+20 rounds, using the same starting graph, trial count and seed.
+
+Compare ``prevalence`` across the two printed rows. It is the mean
+fraction infected at round 25. For ``peak_infected``, find the highest
+infected count in each trial and then average those ten peaks. The
+standard error for each mean is the trial sample standard deviation
+divided by the square root of ten. A lower mean in ten trials alone
+does not establish a protective effect. Repeat with more trials and
+fresh seeds before drawing a conclusion.
 
 .. literalinclude:: ../../examples/06_process.py
    :language: python
@@ -190,7 +270,8 @@ infected count across ten trials, then inspect the standard errors.
 7. Check what screening misses
 ------------------------------
 
-A screen uses a cheap estimate to decide which candidates deserve a full calculation. Here a first-order estimate of the change in algebraic connectivity keeps three of the ten proposed edges. The best measured single edge is absent, and the verified winner loses about 0.236 in algebraic connectivity. To test all ten, set ``keep`` to 10 and update the two assertions to expect equal scores and ten evaluations. When the required eigenvalue is repeated, the screen falls back to the full pool.
+Now return to the tree from tutorial 2 and buy just one link.
+A **screen** uses a cheap estimate to decide which candidates deserve a full calculation. Here a first-order estimate of the change in algebraic connectivity keeps three of the ten proposed edges. Direct verification recomputes the true score for each finalist. The best measured single edge is absent, and the verified winner loses about 0.236 in algebraic connectivity. To test all ten, set ``keep`` to 10 and update the two assertions to expect equal scores and ten evaluations. When the required eigenvalue is repeated, the screen falls back to the full pool.
 
 .. literalinclude:: ../../examples/07_screen.py
    :language: python
@@ -202,7 +283,12 @@ A screen uses a cheap estimate to decide which candidates deserve a full calcula
 8. Protect against alternative outages
 --------------------------------------
 
-A good choice for one outage can perform poorly in another. Select one edge to protect before the failed link is known. With the middle edge protected, the worse of the two cases retains half of the six original pairs. Compare the minimum with a probability-weighted mean. Use a fresh sample of failures to assess the selected plan.
+A good choice for one outage can perform poorly in another. Select one edge to protect before the failed link is known. With the middle edge protected, the worse of the two cases retains half of the six original pairs. If the last link fails, three sites remain together and one is isolated,
+leaving three pairs. Protecting the last link instead would expose the
+middle link and leave just two connected pairs in the worst case.
+The second call tests the chosen protection against 50 new single-link
+failures. Its mean describes typical service under that sampling rule.
+It can exceed the design minimum without any change to the plan.
 
 .. literalinclude:: ../../examples/08_protect.py
    :language: python
@@ -211,10 +297,15 @@ A good choice for one outage can perform poorly in another. Select one edge to p
 
 .. _plan-09:
 
-9. Verify a spectral change
----------------------------
+.. _verify-a-spectral-change:
 
-EdgeRewire searches for a pair of edges to swap while keeping every degree fixed. Its proposal order uses the Fiedler vector, an eigenvector associated with algebraic connectivity. The improved selector follows the coupled ordering in Chan and Akoglu. For each ranked group it checks complete reconnections in stable order, accepting the first connected improvement above 1e-10. It refreshes the Fiedler vector after acceptance. Inspect estimated and measured gains in the returned metadata. This is a heuristic for increasing algebraic connectivity.
+9. Verify a degree-preserving swap with EdgeRewire
+--------------------------------------------------
+
+Tutorial 3 counted a swap as two replacements. Here ``budget_unit='swaps'``
+pays for both replacements together. EdgeRewire searches for a pair of edges to swap while keeping every degree fixed. It looks for links between weakly connected groups. Its proposal order uses the Fiedler vector, an eigenvector associated with algebraic connectivity. The improved selector follows the coupled ordering in Chan and Akoglu. For each ranked group it checks complete reconnections in stable order, accepting the first connected improvement above 1e-10. It refreshes the Fiedler vector after acceptance. Inspect estimated and measured gains in the returned metadata. The estimate orders proposals. The verified gain is the actual change
+after both edges move. Stopping at the first improvement can miss
+a better swap.
 
 .. literalinclude:: ../../examples/09_verified_swaps.py
    :language: python
@@ -223,20 +314,30 @@ EdgeRewire searches for a pair of edges to swap while keeping every degree fixed
 
 .. _plan-10:
 
-10. Buy upgrades under a cost limit
------------------------------------
+.. _buy-upgrades-under-a-cost-limit:
+
+10. Balance travel time and capacity on a budget
+------------------------------------------------
 
 Which change serves the most passengers for three credits? Give each
 link two weights. The ``distance`` role reads ``minutes`` to choose routes.
 The ``capacity`` role reads ``seats`` to limit the passengers who can travel.
-A capacity action increases the mapped seat count.
+The trips request four seats from 0 to 2 and four from 1 to 3.
+Both shortest paths use link 1–2, which has just two seats. The baseline
+therefore serves only two passengers. Each candidate has a cost.
+A capacity action adds seats to an existing link, while the bypass
+creates a new route. The floor requires service for at least four passengers.
 
-Compare exact enumeration with a beam that keeps two partial plans.
+Start with exact enumeration, which checks all affordable combinations.
+Then try beam search, which saves work by retaining only two partial
+plans at each stage. Here both methods choose the bypass.
 A one-minute bypass takes passengers off the shared link and raises
-delivery from two to six of eight. A five-minute bypass with the same
+delivery from two to six of eight. Four passengers travel directly
+from 0 to 2, and the two seats on link 1–2 now all go to passengers
+headed for 3. A five-minute bypass with the same
 seats attracts nobody because the existing route takes four minutes.
-Replay the selected plan under a separate outage. Four passengers
-still arrive.
+Now close link 2–3. The four passengers on the bypass can still reach
+2, while nobody can reach 3. Only enumeration certifies the best feasible set in this pool. The script replays the last plan, selected by beam search.
 
 .. literalinclude:: ../../examples/10_portfolio.py
    :language: python
@@ -248,9 +349,14 @@ still arrive.
 11. Repair an observed failure
 ------------------------------
 
-List disruptions and decisions in execution order. The policy receives
+The investment above was fixed before the outage. Here the repair depends
+on which link failed. First compare the surviving graph with the original
+line. Pass the missing links to a policy that can repair one. The policy receives
 only the observation. Restoring a failed link also restores its travel
-time. A reducer summarizes the history. Here it reports the lowest number of links during each trial.
+time. A reducer summarizes the history. Here it reports the lowest number of links during each trial. The final
+diameter returns to eight minutes and retained efficiency to one.
+Only the reducer reveals the temporary drop from four links to three.
+The minimum across cases is taken separately for each result.
 
 .. literalinclude:: ../../examples/11_observed_response.py
    :language: python
@@ -262,9 +368,15 @@ time. A reducer summarizes the history. Here it reports the lowest number of lin
 12. Screen a large candidate pool
 ---------------------------------
 
-To reduce the number of links to consider, use eigenvectors of the graph Laplacian to find sites on opposite sides of a weak connection. Retire an edge on
-the old path to keep the replacement connected. Compare the increase in
-algebraic connectivity with the first-order estimate. For additions,
+When the list of possible repairs or additions is large, scoring every
+option can dominate the cost of the study. Here we compare three questions.
+Which replacement raises algebraic connectivity? Which reduces total
+resistance? How well can a small sample estimate the gain from an addition?
+
+To reduce the number of links to consider, use eigenvectors of the graph Laplacian to find sites on opposite sides of a weak connection. For each of three nonconstant modes, pair sites among the four
+extremes at each end. For each proposed new link, consider retiring
+up to three links along an existing shortest path. The new link closes
+a loop so removing one link on that path preserves connectivity. Use the first-order estimate to rank the replacements, then measure the best gain among the five finalists. For additions,
 use the same random test vectors (probes) to estimate the change in effective resistance for every link, then verify the winner.
 The reported gain refers to a tested finalist. Other links can be better.
 For the resistance comparison, ``resistance_decrease`` computes just the
@@ -285,12 +397,19 @@ See :download:`the measured scores <_extra/plan-results/probe-quality.csv>`.
 
 .. _plan-13:
 
-13. Detect or interrupt spread
--------------------------------
+.. _detect-or-interrupt-spread:
 
-Detecting an infection and stopping it are different objectives. One monitor can see an infection at its own site. The two possible sources
-are unknown at installation time. The middle site detects either source within two rounds. A separate transmission block leaves
-structural reachability unchanged.
+13. Reduce detection delay or interrupt spread
+----------------------------------------------
+
+Detecting an infection and stopping it are different objectives. One monitor can see an infection at its own site. An infection starts at either end of a five-site line. Install the monitor
+before learning which end. With ``b=1`` and ``d=0`` the infection travels
+one link per round. Score a missed detection as six rounds, longer than
+the entire four-round observation window. Minimize the larger delay over
+the two possible sources. The middle site detects either source within two rounds. A separate transmission block leaves
+structural reachability unchanged. Starting from 0, blocking transmission
+between 1 and 2 confines infection to two sites. All ten station pairs
+can still use the physical links.
 
 .. literalinclude:: ../../examples/13_monitoring.py
    :language: python
@@ -304,8 +423,11 @@ Comparing an approximation with a full calculation
 
 Screening reduces the number of actions scored. A different way to save work is to estimate the score itself. Compare the estimate with a full calculation before relying on it.
 
-Use the same plan, outage and random seed for both reports. Here a protected
-site faces a named attack before two rounds of spread. The three-source
+Use the same plan, outage and random seed for both reports. In this
+wheel graph, site 0 connects to every other site. The degree attack
+tries to remove that hub, but protection blocks the attempt. All
+eight sites remain connected, so all 8 × 7 / 2 = 28 pairs can still
+communicate. An infection then spreads for two rounds. The three-source
 estimate applies only to vertex betweenness. All other scores use their
 defaults. Passing an empty options dictionary explicitly resets the settings
 inherited from a plan.
@@ -326,7 +448,11 @@ inherited from a plan.
                          scenarios=case, measure_options=options, seed=17, trace=True)
        assert report["cases"][0]["trace"][1]["blocked"] == [0]
        assert report["scores"]["reachable_pairs"] == 28
-       print(report["scores"])
+       print("Sampled" if options else "Full", report["scores"])
+
+Compare the two betweenness values first. Sampling only three starting
+sites can change that estimate. The other two scores should agree because
+the attack and the infection followed the same sequence both times.
 
 .. _structural-scores:
 
@@ -393,7 +519,9 @@ The classic ``get_measures()`` registry still lists the 17 standalone measures.
   to ``failures`` vertex losses. A disconnected or empty remainder fails.
   Exhaustive conductance and route tests default to ``limit=16``.
 
-For a hybrid Kirchhoff estimate, call
+For total effective resistance (the Kirchhoff index), low-frequency modes
+capture broad bottlenecks. Random probes estimate the remaining contribution.
+For a hybrid estimate, call
 ``graph_tiger.indices.resistance_estimates(graph, [], probes=32, modes=4, seed=7)``
 on a connected graph with at least five vertices. The total combines
 four computed nonconstant Laplacian modes with the residual trace estimate.

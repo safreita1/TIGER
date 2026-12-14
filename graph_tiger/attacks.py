@@ -1,4 +1,3 @@
-import os
 import networkx as nx
 import scipy
 import heapq
@@ -653,12 +652,7 @@ class Attack(Simulation):
                 and self.prm['min_gpu_nodes'] < 0):
             raise ValueError('min_gpu_nodes must be nonnegative')
 
-        if self.prm['plot_transition'] or self.prm['gif_animation']:
-            self.node_pos, self.edge_pos = self.get_graph_coordinates()
-
-        self.save_dir = os.path.join(os.getcwd(), 'plots', self.get_plot_title(steps))
-        if kwargs.get('_prepare_plots', True):
-            os.makedirs(self.save_dir, exist_ok=True)
+        self._prepare_plots()
 
         self.attacked = []
         self.protected = []

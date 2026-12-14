@@ -41,6 +41,13 @@ attack then targets two sites. Choose protection for pair connectivity,
 then report the infection peak as a second outcome. The two delays below
 change when the attack occurs relative to protection.
 
+The graph has two four-node groups joined by a path through two more
+sites. Infection starts at node 0. In each round an infected node can
+infect a neighbor with probability ``b=0.4`` and recover with probability
+``d=0.2``. Protection starts at round two. With zero delay the attack
+follows immediately. With a delay of two it occurs at round four.
+Advancing another ``4 - delay`` rounds brings both cases to round six.
+
 .. code-block:: python
 
    import networkx as nx
@@ -64,6 +71,11 @@ change when the attack occurs relative to protection.
    trial = report['cases'][0]['trials'][0]
    attack = next(row for row in trial['trace'] if 'attack' in row['event'])
    print(plan['actions'], report['scores'], attack['failed'], attack['blocked'])
+
+Read the printed actions and scores first. The scores average three
+trials for each of the two cases. The last two lists describe just
+the first attack in the first trial. They separate removals that
+succeeded from attempts that protection blocked.
 
 Protection prevents explicit removal. A protected site can still become
 infected. To interrupt transmission use ``blocked_nodes`` or ``blocked_edges``.
@@ -99,9 +111,10 @@ a positive ``weight`` in either form. Do not mix fixed outage keys and
      - Apply a list of fixed edits here. Use several such events for a
        prescribed sequence before or after the search decision.
    * - ``remove_nodes``, ``remove_edges``
-     - Supply node labels or endpoint pairs. The trace separates failed
-       and blocked attempts. Retiring an asset in a plan is a different
-       operation from failing it in an outage.
+     - Supply node labels or endpoint pairs. Protection can block a
+       scheduled outage as well as a named attack. Check the trace for
+       ``failed`` and ``blocked`` before attributing a later failure to
+       loss of support. Retiring an asset in a plan is a separate operation.
    * - ``attack``, ``defense``
      - Use a `named policy <parallelism.html#policy-devices>`_ and optional ``budget``
        (default one). An attack counts attempts by default. Set
@@ -281,7 +294,16 @@ candidate dictionaries. See :ref:`costed-actions` for the action fields.
      - Requires ``disconnected='by_measure'``. Check ``updates`` and
        ``fallbacks`` in the metadata. A direct check verifies the winner.
 
-The last three options belong inside ``numerics`` and require
+Screening and low-rank updates
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A single link change affects a small part of the network matrix. A
+low-rank update reuses the calculation on the current graph to score
+that change. A screen can save more time by discarding proposals early,
+at the risk of excluding the best one. See :ref:`plan-07` for an example
+where this happens and :ref:`plan-12` for a verified shortlist.
+
+The two screens and the update in the table belong inside ``numerics`` and require
 no scenarios and no per-measure options. For a first-order screen use
 ``numerics={'screen': {'method': 'first_order', 'keep': 5}}``.
 To combine probes with a low-rank update use
@@ -305,8 +327,10 @@ costs two by default. Use ``budget_unit='swaps'`` to count it once.
 
 .. _weighted-plans:
 
-Weights, outages and replay
----------------------------
+.. _weights-outages-and-replay:
+
+Edge weights with edge_fields
+------------------------------
 
 A short rail link can carry heavy traffic yet have few seats left. Store
 all three values on the link. Use ``edge_fields`` to say which quantity a
@@ -338,11 +362,23 @@ and :ref:`repairing a timed link <plan-11>`.
                    edge_attributes={"minutes": 1, "traffic": 6, "seats": 5})
    replay = evaluate(graph, plan, metrics=metrics, measure_options=options)
    assert replay["scores"]["delivered"] == plan["after"] == 5
+   print("Before the bypass", result["scores"])
+   print("After the bypass", replay["scores"])
 
 Before the addition, the trip takes five minutes and the first link
 limits delivery to three passengers. A faster direct link carries five.
-The spectral radius uses traffic on both graphs. It never treats minutes
-as interaction strengths.
+Diameter measures the longest shortest trip over **all** pairs.
+It falls from five minutes to three, even though A to C now takes
+one minute. The spectral radius uses traffic on both graphs. A larger
+value there reflects stronger interactions across the network.
+
+If you get a missing-field error, inspect ``list(graph.edges(data=True))``.
+A role on the left, such as ``distance``, must point to a stored name
+on the right, such as ``minutes``. Check new links too. The optimizer
+uses ``edge_attributes`` for candidate links and saves the chosen values
+for replay. A hand-written addition needs its own ``attributes`` list.
+For example, the new link above would be
+``{'added': [('A', 'C')], 'attributes': [{'minutes': 1, 'traffic': 6, 'seats': 5}]}``.
 
 .. list-table:: Which quantity does a method use?
    :header-rows: 1
@@ -359,7 +395,10 @@ as interaction strengths.
      - Nonnegative
      - Adjacency spectra, degree sums, PageRank, eigenvectors, Katz, weighted
        clustering, boundary size, expansion, modularity, cut conductance,
-       NetShield, NetMelt, NetGel and preferential policies.
+       NetShield, NetMelt, NetGel and preferential policies. In
+       :ref:`local load sharing <local-redistribution>`, incident strength
+       replaces degree for the default initial load and the degree-based
+       redistribution rule.
    * - ``conductance``
      - Positive
      - Laplacian spectra, electrical resistance, algebraic connectivity,

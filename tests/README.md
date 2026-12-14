@@ -3,43 +3,12 @@
 Run commands from a source checkout. The wheel provides the library and the
 installed `experiments` commands. The `tests` namespace belongs to this checkout.
 
-## Coverage and interpretation
-
-The CPU and visualization job requires 93% statement and 90% branch coverage.
-The optional CUDA job requires working CuPy, nx-cugraph and FFmpeg, with 95%
-statement and 90% branch coverage across the complete suite. To check locally,
-run `python -m pytest tests --cov=graph_tiger --cov-branch --cov-report=json:coverage.json`
-then `python tests/regression/check_coverage.py coverage.json`. Add `--cuda`
-to the second command on the full hardware runner. A passing coverage check
-measures execution. The independent comparisons below test the results.
-
-The scientific and full-suite jobs collect `tests/accuracy` automatically.
-`test_sampling_laws.py` checks joint outage and influence distributions
-using fixed seeds and binomial tolerances. `test_protection.py` enumerates
-surviving paths and replays interventions. `test_processes.py` checks
-load transfers at each step. `test_spectral_estimates.py` compares spectral
-bounds and probe formulas with dense references. A correct estimator can
-still rank candidates poorly at low budgets.
-
-For numerical changes, run
-`python -m pytest tests/accuracy/test_foundations.py tests/accuracy/test_spectral_fallbacks.py tests/reproduction/edgerewire`.
-These checks compare 15 measures on every nonempty graph in the NetworkX
-atlas with independent formulas, inject solver failures and test both
-rewiring filters against all feasible swaps on connected six-node graphs.
-For worker changes, run
-`python -m pytest tests/integration/test_parallel.py tests/integration/test_simulation_batches.py`.
-These checks include a worker failure followed by a seeded retry.
-
-The core CI matrix covers Linux on Python 3.8 through 3.14 and Windows on
-Python 3.12. To repeat the older dependency check in a fresh Python 3.8
-environment, install with
-`python -m pip install -e ".[test]" -c tests/constraints-legacy.txt`.
-Run the same core subset as CI with
-`python -m pytest tests --ignore=tests/integration/test_visualizations.py --ignore=tests/accuracy --ignore=tests/experiments --ignore=tests/performance`.
-
 ## Choose a check
 
-Install with `python -m pip install -e ".[test]"`. Run the CPU checks with
+From the directory containing `setup.py`, install the test dependencies
+with `python -m pip install -e ".[test]"`. Start with
+`python -m pytest tests/documentation` to check the documented commands
+and gallery. Then run the CPU tests with
 `python -m pytest tests --ignore=tests/integration/test_visualizations.py`.
 For the full suite, install `python -m pip install -e ".[test,visualization]"`
 and FFmpeg outside Windows, then run `python -m pytest`. CUDA checks skip on
@@ -91,6 +60,40 @@ worker counts. The checks compare seeded plans, trial records, simulation
 resets and path credits, including nested calls. They also check the
 loaded BLAS and OpenMP limits inside workers and the caller's settings
 afterwards. See [CPU workers and SciPy threads](../docs/source/parallelism.rst#cpu-workers-and-scipy-threads).
+
+## Coverage and interpretation
+
+The CPU and visualization job requires 93% statement and 90% branch coverage.
+The optional CUDA job requires working CuPy, nx-cugraph and FFmpeg, with 95%
+statement and 90% branch coverage across the complete suite. To check locally,
+run `python -m pytest tests --cov=graph_tiger --cov-branch --cov-report=json:coverage.json`
+then `python tests/regression/check_coverage.py coverage.json`. Add `--cuda`
+to the second command on the full hardware runner. A passing coverage check
+measures execution. The independent comparisons below test the results.
+
+The scientific and full-suite jobs collect `tests/accuracy` automatically.
+`test_sampling_laws.py` checks joint outage and influence distributions
+using fixed seeds and binomial tolerances. `test_protection.py` enumerates
+surviving paths and replays interventions. `test_processes.py` checks
+load transfers at each step. `test_spectral_estimates.py` compares spectral
+bounds and probe formulas with dense references. A correct estimator can
+still rank candidates poorly at low budgets.
+
+For numerical changes, run
+`python -m pytest tests/accuracy/test_foundations.py tests/accuracy/test_spectral_fallbacks.py tests/reproduction/edgerewire`.
+These checks compare 15 measures on every nonempty graph in the NetworkX
+atlas with independent formulas, inject solver failures and test both
+rewiring filters against all feasible swaps on connected six-node graphs.
+For worker changes, run
+`python -m pytest tests/integration/test_parallel.py tests/integration/test_simulation_batches.py`.
+These checks include a worker failure followed by a seeded retry.
+
+The core CI matrix covers Linux on Python 3.8 through 3.14 and Windows on
+Python 3.12. To repeat the older dependency check in a fresh Python 3.8
+environment, install with
+`python -m pip install -e ".[test]" -c tests/constraints-legacy.txt`.
+Run the same core subset as CI with
+`python -m pytest tests --ignore=tests/integration/test_visualizations.py --ignore=tests/accuracy --ignore=tests/experiments --ignore=tests/performance`.
 
 ## Reference measurements
 

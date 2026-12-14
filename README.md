@@ -1,7 +1,7 @@
 [![Run Python Tests](https://github.com/safreita1/TIGER/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/safreita1/TIGER/actions/workflows/ci.yml)
 ![Version](https://img.shields.io/pypi/v/graph-tiger?color=dark)
 [![Python 3](https://img.shields.io/badge/python-3.8|3.9|3.10|3.11|3.12|3.13|3.14-blue.svg)](https://www.python.org/downloads/)
-[![Python 3](https://img.shields.io/badge/OS-Ubuntu|Mac|Windows-blue.svg)](https://www.python.org/downloads/release/python-360/)
+[![Operating systems](https://img.shields.io/badge/OS-Ubuntu|Mac|Windows-blue.svg)](https://graph-tiger.readthedocs.io/en/latest/installation.html)
 [![Documentation Status](https://readthedocs.org/projects/graph-tiger/badge/?version=latest)](https://graph-tiger.readthedocs.io/en/latest/?badge=latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![arXiv](https://img.shields.io/badge/arXiv-2006.05648-b31b1b.svg)](https://arxiv.org/pdf/2006.05648.pdf)
@@ -9,98 +9,64 @@
 
 ![TIGER Library](images/tiger-logo.jpg)
 
-**TIGER** is a Python toolkit for studying robustness and vulnerability on
-weighted and unweighted NetworkX graphs. Use it to
+# TIGER
 
-1. **Quantify** network *vulnerability* and *robustness*, 
-2. **Simulate** network attacks, cascading failures, epidemics, and information or opinion diffusion
-3. **Augment** a network's structure to resist *attacks* and recover from *failure* 
-4. **Regulate** the dissemination of entities on a network (e.g., viruses, propaganda). 
+If a station closes, which passengers can still reach their destinations?
+Would a new link help more than protecting an existing one?
 
-<!---TIGER contains a wide range of techniques across conferences and journals in data mining ([ICDM](http://icdm.bigke.org/), 
-[CIKM](http://www.cikmconference.org/), [SDM](https://www.siam.org/conferences/cm/conference/sdm21), [DMKD](https://www.springer.com/journal/10618)), 
-and the natural sciences ([Physica A](https://www.journals.elsevier.com/physica-a-statistical-mechanics-and-its-applications), 
-[Physical Review E](https://journals.aps.org/pre/), [EPJ](https://www.epj.org/)). 
--->
+TIGER is a Python toolkit for studying network robustness on weighted and
+unweighted NetworkX graphs. You can measure lost service, compare attacks and
+defenses, and simulate epidemics, information spread and cascading failures.
 
-For additional information, take a look at the **[Documentation](https://graph-tiger.readthedocs.io/)** and our paper:
+[User guide](https://graph-tiger.readthedocs.io/) · [13 runnable tutorials](examples/) · [API reference](https://graph-tiger.readthedocs.io/en/latest/api.html)
 
-[**Evaluating Graph Vulnerability and Robustness using TIGER**](https://arxiv.org/pdf/2006.05648.pdf).
-[**Scott Freitas**](https://scottfreitas.com), Diyi Yang, Srijan Kumar, Hanghang Tong, and Duen Horng (Polo) Chau.
-*CIKM Resource Track, 2021.*
+## Get started on a CPU
 
---------------------------------------------------------------------------------
-
-### Setup
-To quickly get started, install TIGER using pip
+The examples below use TIGER 0.9.0. For a development checkout, open a terminal
+in the folder containing `setup.py` and install the code you have in front of you.
 
 ```sh
-python -m pip install --upgrade graph-tiger
-``` 
-
-The default installation is CPU-only. NVIDIA GPU support is optional because
-the package must match the installed CUDA generation. On CUDA 12 or CUDA 13,
-install one of:
-
-```sh
-$ pip install "graph-tiger[gpu-cu12]" --extra-index-url https://pypi.nvidia.com
-$ pip install "graph-tiger[gpu-cu13]" --extra-index-url https://pypi.nvidia.com
+python -m pip install -e .
 ```
 
-Run `tiger-gpu-status` before and after installing a GPU extra. It detects an
-NVIDIA device without importing CuPy, then verifies that CuPy can allocate and
-synchronize on the device and that NetworkX can see nx-cugraph. RAPIDS
-centrality acceleration requires Linux or Windows through WSL2; native Windows
-can use TIGER's CuPy measures but not nx-cugraph.
+For a published version, use `python -m pip install --upgrade graph-tiger` in a
+fresh environment. Check `python -m pip show graph-tiger` before continuing.
+If PyPI supplies an older version, use the checkout for the 0.9.0 examples.
+See [installation](https://graph-tiger.readthedocs.io/en/latest/installation.html)
+for environment setup. Each Python block below runs independently.
+Save one as `check_tiger.py` and run `python check_tiger.py` in the same
+environment, or paste it into a notebook cell. An `assert` line checks the
+expected answer and stays silent when the answer matches.
 
-To run the tutorial files from a [TIGER checkout](https://github.com/safreita1/TIGER.git),
-create a fresh environment and run `python -m pip install -e .` followed by
-`python examples/02_choose.py` from the repository root.
-To run the CPU checks, install `python -m pip install -e ".[test]"` and run
-`python -m pytest tests --ignore=tests/integration/test_visualizations.py`. The full plotting
-suite needs the visualization extra, which includes an FFmpeg executable
-on Windows. Install FFmpeg separately on Linux and macOS.
-See the [test and experiment guide](tests/README.md) to run individual suites,
-compare search costs or [reproduce MIOBI](tests/reproduction/miobi/README.md).
-The [structural score guide](docs/source/plans.rst) explains current and reference
-populations and how to sample alternative-path betweenness. Set `k` for
-routes per pair and `q` for the number of sampled endpoint pairs. Omit
-`q` for full enumeration. The [reproduction guide](docs/source/reproducibility.rst) separates
-published table comparisons, independent formula checks and new experiments.
+## What changes when a station closes?
 
---------------------------------------------------------------------------------
+Start with four stations in a line, 0–1–2–3. Each pair of stations counts
+once, so the intact line serves six pairs. Closing station 1 isolates 0.
+Only 2 and 3 can still reach each other.
 
-### Guides
+```python
+import networkx as nx
+from graph_tiger.evaluation import evaluate
 
-Use the [generator guide](https://graph-tiger.readthedocs.io/en/latest/network-inputs.html#generators)
-to choose a random graph family. The [timeline examples](https://graph-tiger.readthedocs.io/en/latest/combinations.html#support-loss)
-show how to model shared outages, delayed support loss and repairs. Replay a
-plan with `trace='graph'` and use `plot_timeline` to check its changing topology.
-
-The **[documentation](https://graph-tiger.readthedocs.io/)** includes guides for [loading graphs](https://graph-tiger.readthedocs.io/en/latest/network-inputs.html), [robustness measures](https://graph-tiger.readthedocs.io/en/latest/measures.html), [attack types](https://graph-tiger.readthedocs.io/en/latest/attacks.html), [defense measures](https://graph-tiger.readthedocs.io/en/latest/defenses.html), [epidemic simulations](https://graph-tiger.readthedocs.io/en/latest/epidemics.html), [information diffusion](https://graph-tiger.readthedocs.io/en/latest/influence.html), [cascading failures](https://graph-tiger.readthedocs.io/en/latest/cascades.html), [visualization](https://graph-tiger.readthedocs.io/en/latest/visualization.html), and optional [GPU acceleration](https://graph-tiger.readthedocs.io/en/latest/gpu.html).
-
---------------------------------------------------------------------------------
-
-### Citing
-
-If you find *TIGER* useful in your research, please consider citing the following paper:
-
-```bibtex
-@article{freitas2021evaluating,
-    title={Evaluating Graph Vulnerability and Robustness using TIGER},
-    author={Freitas, Scott and Yang, Diyi and Kumar, Srijan and Tong, Hanghang and Chau, Duen Horng},
-    journal={ACM International Conference on Information and Knowledge Management},
-    year={2021}
-}
+line = nx.path_graph(4)
+closure = {"remove_nodes": [1]}
+bypass = {"actions": [{"added": [(0, 2)]}]}
+for plan in [None, bypass]:
+    report = evaluate(line, plan, metrics="reachable_pairs", scenarios=closure)
+    print("With bypass" if plan else "No bypass", report["scores"]["reachable_pairs"])
 ```
 
---------------------------------------------------------------------------------
+Expect **1** without the bypass and **3** with it. The new link connects
+all three open stations. The closed station stays unavailable. Both calls
+start from the same line, so you can change one decision at a time.
+[Try choosing two links under three possible closures](https://graph-tiger.readthedocs.io/en/latest/plans.html#choosing-two-rail-links).
 
+## What if passengers care about travel time?
 
-### Use edge weights
-
-A passenger can reach C from A in one hop, but the two-hop route is faster.
-Map the edge attribute that represents travel time to the `distance` role.
+Reachability treats every working route alike. **Diameter** measures the
+longest of the shortest trips between any two stations. On this triangle,
+every pair has a direct link, but the fastest route from A to C goes through B.
+Use `edge_fields` to tell TIGER which attribute to add along a route.
 
 ```python
 import networkx as nx
@@ -110,23 +76,38 @@ graph = nx.Graph()
 graph.add_edge("A", "B", minutes=2)
 graph.add_edge("B", "C", minutes=3)
 graph.add_edge("A", "C", minutes=8)
-assert run_measure(graph, "diameter") == 1
-assert run_measure(graph, "diameter", edge_fields={"distance": "minutes"}) == 5
+hops = run_measure(graph, "diameter")
+minutes = run_measure(graph, "diameter", edge_fields={"distance": "minutes"})
+print(hops, minutes)
+assert hops == 1 and minutes == 5
 ```
+
+The two legs take 2 + 3 = **5 minutes**, beating the direct 8-minute link.
+One graph can hold multiple attributes. If you also record a positive
+`seats` value on every link, use
+`edge_fields={"distance": "minutes", "capacity": "seats"}` when travel time
+determines the route and seats limit how many passengers can use it.
+See the [edge roles](https://graph-tiger.readthedocs.io/en/latest/combinations.html#weighted-plans).
 
 If your input uses NetworkX’s `weight` attribute for minutes, pass
 `edge_fields={"distance": "weight"}`. The [travel time and capacity example](examples/10_portfolio.py)
-uses two fields together. The [epidemic example](examples/06_process.py) uses a different
-transmission probability on each contact and sets it for a new link.
+uses two fields together. The [epidemic example](examples/06_process.py)
+sets separate transmission probabilities for contacts within and between
+groups, then compares adding a contact with leaving the network unchanged.
 
-### Choose and evaluate a plan
+## How do you choose links under a budget?
 
-TIGER 0.9.0 introduces `optimize` and `evaluate` for experiments on simple,
-undirected graphs. The example below uses unit links. When edges carry
-several quantities, pass a single mapping such as
-`edge_fields={"distance": "minutes", "strength": "traffic", "capacity": "seats"}`
-to measures, attacks, defenses, simulations and plans. Use one entry for
-a single field. See the [role table and worked example](https://graph-tiger.readthedocs.io/en/latest/combinations.html#weighted-plans).
+When you know the proposed changes, `evaluate` scores them. When you have
+a budget and a goal, `optimize` can choose the changes. Suppose all stations
+are connected but a few junctions tie the branches together. To strengthen
+those connections, maximize **algebraic connectivity**, a score that is zero
+when the network is disconnected and tends to be small near a bottleneck.
+
+The six stations below have 15 possible links and five existing ones.
+With three new links to buy, `method='joint'` compares all 120 groups
+of three from the ten missing links. `spend='exact'` requires all three.
+Replay the winner to check both the objective and a second measure that
+rewards short routes.
 
 ```python
 import networkx as nx
@@ -139,32 +120,75 @@ plan = optimize(graph, action='add_edge', budget=3,
                 objective='algebraic_connectivity', direction='maximize',
                 method='joint', spend='exact', seed=29)
 report = evaluate(graph, plan, metrics=['algebraic_connectivity', 'average_inverse_distance'])
-print(plan['actions'], plan['spent'], report['scores'])
+print(plan['actions'][0]['added'], report['scores'])
+assert plan['spent'] == 3
+assert abs(report['scores']['algebraic_connectivity'] - 2) < 1e-10
 ```
 
-All 120 triples are compared. Adding 0–3, 3–4 and 3–5 raises algebraic
-connectivity from about 0.486 to 2. Both ranking once and recomputing
-the best next move reach 1 on this example.
-
-For larger CPU experiments, pass `n_jobs=4` to `optimize`, `evaluate`,
-`run_simulation` or `alternative_betweenness`. The default is one worker.
-Use `n_jobs=-1` for all available CPUs. Set a seed to compare the same
-trials across worker counts. Each worker needs room for its own graph.
-For repeated simulations, `n_jobs='auto'` estimates a CPU budget from
-the model, graph size, runs and steps.
-[Prepare a fixed graph once](https://graph-tiger.readthedocs.io/en/latest/parallelism.html#simulation-sweeps)
-to reuse contacts for diffusion or intact CPU betweenness for cascades.
-For short jobs, [time the first call and repeated calls separately](https://graph-tiger.readthedocs.io/en/latest/parallelism.html#timing-workers).
-When sampling or using a partial spectrum, [check accuracy against a full score](https://graph-tiger.readthedocs.io/en/latest/gpu.html#gpu-accuracy)
-before comparing devices.
-In a parallel run, TIGER limits supported BLAS and OpenMP libraries to
-one thread per worker. Serial calls keep your settings. If you already
-parallelize across datasets, [set the limit in your outer pool](https://graph-tiger.readthedocs.io/en/latest/parallelism.html#native-threads).
-See the [parallel experiment example](examples/06_process.py),
-[CPU and GPU support tables](https://graph-tiger.readthedocs.io/en/latest/parallelism.html)
-and [experiment combinations](https://graph-tiger.readthedocs.io/en/latest/combinations.html).
+Adding 0–3, 3–4 and 3–5 raises algebraic connectivity from about 0.486
+to **2**. Ranking links once and choosing the best remaining link at each
+step both reach **1**. The [three-way comparison](examples/02_choose.py)
+shows why the best set can differ from the best individual choices.
 
 ![Three additions selected by ranked, greedy and joint search. The final scores are 1, 1 and 2.](docs/source/_extra/plan-results/selection.svg)
+
+## What happens after the first failure?
+
+### Follow an overload
+
+A link can stay intact while a site takes on more work than it can handle.
+On a line of three sites, site 0 fails first. Its three units of load move
+to site 1, which already carries two. Each site can carry four units.
+
+```python
+import networkx as nx
+from graph_tiger.cascading import Cascading
+
+cascade = Cascading(nx.path_graph(3), model="local_load_sharing",
+                    initial_load={0: 3, 1: 2, 2: 1}, capacities={0: 4, 1: 4, 2: 4},
+                    initial_failures=[0], attack=None, runs=1, steps=2)
+sizes = cascade.run_simulation()
+print(list(map(int, sizes)))
+assert list(sizes) == [2, 1, 0]
+```
+
+The largest connected group has **2** sites immediately after the initial
+failure. Site 1 fails with five units, then site 2 fails with six. Try
+raising site 1's capacity to five and changing the expected sizes in the
+assertion to `[2, 2, 2]`. A site fails only when its load exceeds capacity.
+[Compare redistribution rules](https://graph-tiger.readthedocs.io/en/latest/cascades.html).
+
+### Follow an infection
+
+Unlike a permanently failed site, a person can recover and become susceptible
+again. In this susceptible–infected–susceptible (SIS) example, one of four
+people starts infected (`c=0.25`). Set transmission (`b`) and recovery (`d`)
+probabilities to one so you can follow each step by hand.
+
+```python
+import networkx as nx
+from graph_tiger.diffusion import Diffusion
+
+model = Diffusion(nx.cycle_graph(4), model="SIS", c=0.25, b=1, d=1,
+                  runs=1, steps=2, seed=29)
+counts = model.run_simulation()
+print(list(map(int, counts)))
+assert list(counts) == [1, 2, 2]
+```
+
+The first person infects both neighbors and recovers in the same round.
+Those two neighbors then infect the opposite pair. The last two counts
+are equal even though the infected people changed.
+[Compare SIS with immunity after recovery](https://graph-tiger.readthedocs.io/en/latest/epidemics.html)
+or [model competing messages](https://graph-tiger.readthedocs.io/en/latest/influence.html).
+
+## Choose your next experiment
+
+All [13 tutorials](examples/) run offline after installation. From a source
+checkout, try `python examples/01_evaluate.py`. If you installed the package
+without the source tree, download a script from the
+[tutorial guide](https://graph-tiger.readthedocs.io/en/latest/plans.html#plan-01)
+and run it from its download folder with `python 01_evaluate.py`.
 
 | Task | Use |
 | --- | --- |
@@ -174,131 +198,44 @@ and [experiment combinations](https://graph-tiger.readthedocs.io/en/latest/combi
 | Compare observations and replay decisions | `evaluate` with fixed outages or a timed scenario |
 | Run an epidemic or influence study | `Diffusion` or `Influence` |
 
-Try the [13 runnable examples](examples/)
-and the [experiment guide](https://graph-tiger.readthedocs.io/en/latest/plans.html).
-The [timing example](examples/05_timing.py)
-shows why installing one link immediately can leave 10 of 15 pairs reachable.
-Waiting two rounds leaves just one pair reachable in the same example.
-For a larger network, [shortlist replacements and verify their gains](examples/12_spectral_shortlist.py).
-Use `resistance_decrease` to compare signed link changes without a full spectrum.
-The [reference measurements](tests/README.md#reference-measurements) explain how to
-check exact scores, measure approximation error and reproduce the comparisons.
+- [Load a network](https://graph-tiger.readthedocs.io/en/latest/network-inputs.html) and [choose a measure](https://graph-tiger.readthedocs.io/en/latest/measures.html) that reflects the service you care about.
+- [Compare attacks](https://graph-tiger.readthedocs.io/en/latest/attacks.html) with a random baseline, then [test a defense](https://graph-tiger.readthedocs.io/en/latest/defenses.html) under the same conditions.
+- [Change the timing of a repair](examples/05_timing.py) or [respond to an observed outage](examples/11_observed_response.py). Use the [visualization guide](https://graph-tiger.readthedocs.io/en/latest/visualization.html) to inspect the network at each step.
+- [Screen a large set of proposals](examples/12_spectral_shortlist.py) and [check the loss from screening](examples/07_screen.py) before scaling up.
+- [Place monitors](examples/13_monitoring.py) to detect a process earlier without changing its trajectory.
 
-For a capacity-constrained network, the [portfolio example](examples/10_portfolio.py)
-selects a bypass for three credits. It delivers six of eight units on the
-design case and four under an unseen outage. See also [observed repairs](examples/11_observed_response.py),
-[verified spectral proposals](examples/12_spectral_shortlist.py) and
-[monitor placement](examples/13_monitoring.py). The [API reference](docs/source/api-plans.rst)
-explains units, weight conventions and the search limits.
+## Scale up and verify results
 
-### Quick Examples
+Start with one CPU worker. Set `n_jobs=4` for independent cases, trials or
+candidate scores and keep the seed fixed when comparing results. Workers
+need their own memory and can cost more than they save on short runs.
+[Reuse a prepared graph](https://graph-tiger.readthedocs.io/en/latest/parallelism.html#simulation-sweeps)
+and [time the first and subsequent calls](https://graph-tiger.readthedocs.io/en/latest/parallelism.html#timing-workers).
+TIGER limits supported numerical libraries to one thread per worker.
+[Check the operation and device tables](https://graph-tiger.readthedocs.io/en/latest/parallelism.html)
+before [installing optional GPU support](https://graph-tiger.readthedocs.io/en/latest/installation.html#install-gpu).
 
-#### EX 1. Calculate graph robustness (e.g., spectral radius, effective resistance)
-    from graph_tiger.measures import run_measure
-    from graph_tiger.graphs import graph_loader
-    
-    graph = graph_loader(graph_type='BA', n=1000, seed=1)
-    
-    spectral_radius = run_measure(graph, measure='spectral_radius')
-    print("Spectral radius:", spectral_radius)
-    
-    effective_resistance = run_measure(graph, measure='effective_resistance')
-    print("Effective resistance:", effective_resistance)
-        
-    
+For the CPU tests, run these commands from the checkout root.
 
-### EX 2. Run a cascading failure simulation on a Barabasi Albert graph
+```sh
+python -m pip install -e ".[test]"
+python -m pytest tests --ignore=tests/integration/test_visualizations.py
+```
 
-Use `model='motter_lai'` for permanent overload failures or `model='crucitti'` for dynamic edge-efficiency congestion. Crucitti results are average network efficiencies and are already normalized.
+The [test guide](tests/README.md) covers optional plotting dependencies,
+individual test suites and independent reference calculations.
+The [reproduction guide](https://graph-tiger.readthedocs.io/en/latest/reproducibility.html)
+distinguishes published results from new experiments, including the
+[MIOBI comparison](tests/reproduction/miobi/README.md).
 
-    from graph_tiger.cascading import Cascading
-    from graph_tiger.graphs import graph_loader
-    
-    graph = graph_loader('BA', n=400, seed=1)
-    
-    params = {
-        'model': 'motter_lai',
-        'runs': 1,
-        'steps': 100,
-        'seed': 1,
+## Methods and references
 
-        'r': 0.2,
-        'c': int(0.1 * len(graph)),
-    
-        'k_a': 30,
-        'attack': 'rb_node',
-        'attack_approx': int(0.1 * len(graph)),
-    
-        'k_d': 0,
-        'defense': None,
-    
-        'robust_measure': 'largest_connected_component',
-    
-        'plot_transition': True,  # False turns off key simulation image "snapshots"
-        'gif_animation': False,  # True creates a video of the simulation (MP4 file)
-        'gif_snaps': False,  # True saves each frame of the simulation as an image
-    
-        'edge_style': 'bundled',
-        'node_style': 'force_atlas',
-        'fa_iter': 2000,
-    }
-    
-    cascading = Cascading(graph, **params)
-    results = cascading.run_simulation()
-    
-    cascading.plot_results(results)
-    
-Step 0: Initial attacked state | Step 6: Beginning of cascading failure | Step 100: Final simulated state
-:-------------------------:|:-------------------------:|:-------------------------:
-![](images/Cascading--step=0,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None.jpg)  |  ![](images/Cascading--step=6,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None.jpg)  |  ![](images/Cascading--step=99,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None.jpg)
-    
-    
-[comment]: ![](images/Cascading--step=100,l=0.8,r=0.2,k_a=30,attack=rb_node,k_d=0,defense=None_results.jpg)
-    
-### EX 3. Run an SIS virus simulation on a Barabasi Albert graph
-    from graph_tiger.diffusion import Diffusion
-    from graph_tiger.graphs import graph_loader
-    
-    graph = graph_loader('BA', n=400, seed=1)
-    
-    
-    sis_params = {
-        'model': 'SIS',
-        'b': 0.001,
-        'd': 0.01,
-        'c': 1,
-    
-        'runs': 1,
-        'steps': 5000,
-        'seed': 1,
-    
-        'diffusion': 'min',
-        'method': 'ns_node',
-        'k': 5,
-    
-        'plot_transition': True,
-        'gif_animation': False,
-    
-        'edge_style': 'bundled',
-        'node_style': 'force_atlas',
-        'fa_iter': 2000
-    }
-    
-    diffusion = Diffusion(graph, **sis_params)
-    results = diffusion.run_simulation()
-    
-    diffusion.plot_results(results)
-    
-    
-Step 0: Virus infected network |Step 80: Partially infected network | Step 4999: Virus contained
-:-------------------------:|:-------------------------:|:-------------------------:
-![](images/SIS_epidemic--step=0,diffusion=min,method=ns_node,k=5.jpg)  |![](images/SIS_epidemic--step=80,diffusion=min,method=ns_node,k=5.jpg)  |  ![](images/SIS_epidemic--step=4999,diffusion=min,method=ns_node,k=5.jpg)
+The list below links individual methods to their API entries and papers.
+For inputs, supported combinations and current limitations, see the
+[experiment guide](https://graph-tiger.readthedocs.io/en/latest/combinations.html).
 
-[comment]: ![](images/SIS_epidemic--step=5000,diffusion=min,method=ns_node,k=5_results.jpg)
-
---------------------------------------------------------------------------------
-
-### Techniques Implemented
+<details>
+<summary>Measures, attacks, defenses and simulation models</summary>
 
 **Vulnerability and Robustness Measures:**
 
@@ -322,16 +259,16 @@ Step 0: Virus infected network |Step 80: Partially infected network | Step 4999:
 <br> Brandes *et al.* [Centrality Estimation in Large Networks](https://www.worldscientific.com/doi/10.1142/S0218127407018403) (International Journal of Bifurcation and Chaos 2007)
 * **[Average Clustering Coefficient](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-average_clustering_coefficient)**
 * **[Largest Connected Component](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-largest_connected_component)**
-* **[Spectral Radius](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-spectral_radius)** (**GPU Accelerated: :heavy_check_mark:**)
+* **[Spectral Radius](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-spectral_radius)**
 <br> Tong *et al.* [On the Vulnerability of Large Graphs](http://people.seas.harvard.edu/~babis/netshield-icdm10.pdf) (ICDM 2010)
-* **[Spectral Gap](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-spectral_gap)** (**GPU Accelerated: :heavy_check_mark:**)
+* **[Spectral Gap](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-spectral_gap)**
 <br> Estrada [Network robustness to targeted attacks. The interplay of expansibility and degree distribution](https://link.springer.com/article/10.1140/epjb/e2006-00330-7) (European Physical Journal B 2006)
-* **[Natural Connectivity](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-natural_connectivity)** (**GPU Accelerated: :heavy_check_mark:**)
+* **[Natural Connectivity](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-natural_connectivity)**
 <br> Jun *et al.* [Natural connectivity of complex networks](https://iopscience.iop.org/article/10.1088/0256-307X/27/7/078902) (Chinese Physics Letters 2010)
-* **[Approximate Natural Connectivity](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-natural_connectivity)** (**GPU Accelerated: :heavy_check_mark:**)
-* **[Spectral Scaling](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-spectral_scaling)** (**GPU Accelerated: :heavy_check_mark:**)
+* **[Approximate Natural Connectivity](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-natural_connectivity)**
+* **[Spectral Scaling](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-spectral_scaling)**
 <br> Estrada [Network robustness to targeted attacks. The interplay of expansibility and degree distribution](https://link.springer.com/article/10.1140/epjb/e2006-00330-7) (European Physical Journal B 2006)
-* **[Generalized Robustness Index](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-generalized_robustness_index)** (**GPU Accelerated: :heavy_check_mark:**)
+* **[Generalized Robustness Index](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-generalized_robustness_index)**
 <br> Malliaros *et al.* [Fast Robustness Estimation in Large Social Graphs: Communities and Anomaly Detection](https://epubs.siam.org/doi/10.1137/1.9781611972825.81) (SDM 2012)
 * **[Algebraic Connectivity](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#api-measures-algebraic_connectivity)**
 <br> Chan *et al.* [Optimizing network robustness by edge rewiring: a general framework](https://link.springer.com/article/10.1007/s10618-015-0447-5) (DMKD 2016)
@@ -344,7 +281,7 @@ Step 0: Virus infected network |Step 80: Partially infected network | Step 4999:
 
 
 **Attack Strategies:**
-* **[Remove Node: Netshield](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_node_ns)**
+* **[Remove Node: NetShield](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_node_ns)**
 <br> Tong *et al.* [On the Vulnerability of Large Graphs](http://people.seas.harvard.edu/~babis/netshield-icdm10.pdf) (ICDM 2010)
 * **[Remove Node: PageRank](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_node_pr)**
 <br> Page *et al.* [The PageRank Citation Ranking: Bringing Order to the Web](http://ilpubs.stanford.edu:8090/422/1/1999-66.pdf)
@@ -362,7 +299,7 @@ Step 0: Virus infected network |Step 80: Partially infected network | Step 4999:
 <br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://dl.acm.org/doi/10.1145/2396761.2396795) (CIKM 2012)
 * **Remove Edge: NetMelt (K-EDGEDELETION)** — method key `netmelt_edge`
 <br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://doi.org/10.1145/2396761.2396795) (CIKM 2012)
-* **[Remove Edge: Netshield Line](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_line_ns)**
+* **[Remove Edge: NetShield Line](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_line_ns)**
 * **[Remove Edge: PageRank Line](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_line_pr)**
 <br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://dl.acm.org/doi/10.1145/2396761.2396795) (CIKM 2012)
 * **[Remove Edge: Eigenvector Centrality Line](https://graph-tiger.readthedocs.io/en/latest/api-attacks.html#api-attacks-get_edge_line_eig)**
@@ -384,7 +321,7 @@ Step 0: Virus infected network |Step 80: Partially infected network | Step 4999:
 **Defense Strategies:**
 * **Add Edge: NetGel (K-EDGEADDITION)** — method key `add_edge_netgel`
 <br> Tong *et al.* [Gelling, and melting, large graphs by edge manipulation](https://doi.org/10.1145/2396761.2396795) (CIKM 2012)
-* **[Vaccinate Node: Netshield](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-get_node_ns)**
+* **[Vaccinate Node: NetShield](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-get_node_ns)**
 <br> Tong *et al.* [On the Vulnerability of Large Graphs](http://people.seas.harvard.edu/~babis/netshield-icdm10.pdf) (ICDM 2010)
 * **[Vaccinate Node: PageRank](https://graph-tiger.readthedocs.io/en/latest/api-defenses.html#api-defenses-get_node_pr)**
 <br> Page *et al.* [The PageRank Citation Ranking: Bringing Order to the Web](http://ilpubs.stanford.edu:8090/422/1/1999-66.pdf)
@@ -430,10 +367,26 @@ Beygelzimer *et al.* [Improving network robustness by edge modification](https:/
 * **[Susceptible-Infected-Recovered (SIR) Model](https://graph-tiger.readthedocs.io/en/latest/api-diffusion.html#api-diffusion-Diffusion)**
 <br> Kermack *et al.* [A contribution to the mathematical theory of epidemics](https://royalsocietypublishing.org/doi/10.1098/rspa.1927.0118) (Royal Society A 1927)
 
-TIGER implements SIS and SIR as synchronous, discrete-time stochastic processes on a contact network.
+For information and opinion diffusion, see the
+[Influence API](https://graph-tiger.readthedocs.io/en/latest/api-influence.html).
 
---------------------------------------------------------------------------------
+</details>
 
-### License
+## Cite TIGER
+
+[**Evaluating Graph Vulnerability and Robustness using TIGER**](https://arxiv.org/pdf/2006.05648.pdf).
+[**Scott Freitas**](https://scottfreitas.com), Diyi Yang, Srijan Kumar, Hanghang Tong, and Duen Horng (Polo) Chau.
+*CIKM Resource Track, 2021.*
+
+```bibtex
+@article{freitas2021evaluating,
+    title={Evaluating Graph Vulnerability and Robustness using TIGER},
+    author={Freitas, Scott and Yang, Diyi and Kumar, Srijan and Tong, Hanghang and Chau, Duen Horng},
+    journal={ACM International Conference on Information and Knowledge Management},
+    year={2021}
+}
+```
+
+## License
 
 [MIT License](LICENSE)

@@ -269,6 +269,18 @@ def test_alternative_paths_preserve_mixed_labels_in_single_batch():
     assert alternative_betweenness(graph, k=1, q=1, seed=0, n_jobs=2) == expected
 
 
+def test_timeline_does_not_need_a_plot_directory():
+    # A reused worker can outlive the temporary directory of an earlier call.
+    graph = nx.path_graph(3)
+    for start in [{'start': 'SIS', 'infected': [0], 'b': 1, 'd': 0},
+                  {'start': 'independent_cascade', 'seeds': [0], 'probability': 1},
+                  {'start': 'local_load_sharing'}]:
+        case = {'timeline': [start, {'advance': 1}]}
+        with patch('os.getcwd', side_effect=FileNotFoundError):
+            result = evaluate(graph, scenarios=case, metrics='reachable_pairs', seed=17)
+        assert result['scores']['reachable_pairs'] == 3
+
+
 def test_recovery_after_worker_error():
     graph = nx.path_graph(8)
     parent = os.getpid()
@@ -285,6 +297,7 @@ def test_recovery_after_worker_error():
 
 
 def main():
+    test_timeline_does_not_need_a_plot_directory()
     test_recovery_after_worker_error()
     test_worker_initialization_limits_loaded_and_late_libraries()
     test_alternative_paths_preserve_mixed_labels_in_single_batch()

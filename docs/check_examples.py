@@ -9,21 +9,8 @@ import sys
 from tempfile import TemporaryDirectory
 
 from bs4 import BeautifulSoup
-import networkx as nx
 
 from check_build import python_examples
-
-
-def prepare_inputs(work, datasets):
-    graph = nx.path_graph(8)
-    nx.write_edgelist(graph, work / 'network.edgelist', data=False)
-    nx.write_graphml(graph, work / 'network.graphml')
-    nx.write_gml(graph, work / 'network.gml')
-    (work / 'edges.csv').write_text('source,target\n001,002\n002,003\n')
-    (work / 'weighted.edgelist').write_text('A B 2.0\nB C 1.0\n')
-    cache = work / 'data/tiger'
-    cache.mkdir(parents=True)
-    shutil.copy(datasets / 'ky2.txt', cache)
 
 
 def main():
@@ -59,7 +46,13 @@ with patch('urllib.request.urlretrieve', side_effect=AssertionError('unexpected 
         with TemporaryDirectory() as directory:
             work = Path(directory)
             if name == 'network-inputs.html':
-                prepare_inputs(work, root / 'datasets')
+                cache = work / 'data/tiger'
+                cache.mkdir(parents=True)
+                shutil.copy(root / 'datasets/ky2.txt', cache)
+                # Exercise the same input files that readers create in the guide.
+                if 'nx.read_' in code or 'pd.read_csv(' in code:
+                    setup = pages[name].select_one('#example-input-files pre')
+                    code = setup.get_text() + '\n' + code
             (work / 'example.py').write_text(code, encoding='utf8')
             subprocess.run([sys.executable, '-B', '-c', runner, str(root / 'datasets')],
                            cwd=work, env=env, timeout=600, check=True)

@@ -233,7 +233,7 @@ Start with ``graph_loader`` and pass a key from ``get_graph_options()``. Keys ar
        &quot;&quot;&quot;
 
        graph = nx.read_edgelist(graph_dir + &quot;email-enron.txt&quot;)
-       return graph.subgraph(max(nx.connected_components(graph), key=len)).copy()</code></pre></details></div></details><details class="api-entry" id="api-graphs-karate"><summary><code>karate()</code></summary><div class="api-body"><p>Returns the graph from: https://networkx.org/documentation/stable/reference/generated/networkx.generators.social.karate_club_graph.html,</p><p><strong>Returns</strong> undirected NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def karate():
+       return graph.subgraph(max(nx.connected_components(graph), key=len)).copy()</code></pre></details></div></details><details class="api-entry" id="api-graphs-karate"><summary><code>karate()</code></summary><div class="api-body"><p>Load Zachary’s <a href="https://networkx.org/documentation/stable/reference/generated/networkx.generators.social.karate_club_graph.html">karate club network</a> from NetworkX. Nodes represent members and edges represent friendships. The <code>club</code> attribute records which group each member joined after the split.</p><p><strong>Returns</strong> undirected NetworkX graph</p><details class="source-code"><summary>View source code</summary><pre><code>def karate():
        &quot;&quot;&quot;
        Returns the graph from: https://networkx.org/documentation/stable/reference/generated/networkx.generators.social.karate_club_graph.html,
 

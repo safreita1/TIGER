@@ -9,11 +9,12 @@ from graph_tiger.optimization import optimize
 
 graph = nx.path_graph(4)
 cases = [{'remove_edges': [(1, 2)]}, {'remove_edges': [(2, 3)]}]
+# Choose once, before learning which link will fail. Maximize the lower score.
 plan = optimize(graph, 'protect_edge', 1, 'reachable_pair_retention', 'maximize',
                 scenarios=cases, aggregate='min', seed=29)
 report = evaluate(graph, plan, metrics='reachable_pair_retention',
                   scenarios=cases, aggregate='min', trace=True)
-print(plan['actions'], report['scores'])
+print(plan['actions'], 'worst retention', report['scores']['reachable_pair_retention'])
 assert report['scores']['reachable_pair_retention'] == 0.5
 
 

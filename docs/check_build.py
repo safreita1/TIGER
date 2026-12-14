@@ -2,12 +2,14 @@
 
 import ast
 import builtins
+import hashlib
 import json
 from pathlib import Path
 import re
 import sys
 import symtable
 from urllib.parse import unquote, urlsplit
+from zipfile import ZipFile
 
 from bs4 import BeautifulSoup
 
@@ -56,6 +58,15 @@ def check_navigation(pages, entries):
         anchor = 'plan-' + filename.split('_')[0]
         section = link.find_parent('section')
         assert section.find(id=anchor) is not None, (filename, anchor)
+
+    # A user searching by task should find a guide even without the API name.
+    for page, terms in [('plans', ['tutorials', 'edge rewiring']),
+                        ('measures', ['disconnected graphs', 'singletons']),
+                        ('combinations', ['edge weights', 'edge_fields', 'low-rank']),
+                        ('parallelism', ['parallel simulations', 'n_jobs'])]:
+        titles = [entry['title'].lower() for entry in entries if entry['url'].split('#')[0] == page + '.html']
+        for term in terms:
+            assert any(term in title for title in titles), ('missing guide topic', page, term)
 
     destinations = {entry['url'] for entry in entries}
     for entry in entries:
@@ -181,6 +192,10 @@ def main():
             check(name, tag.get('href', tag.get('src')))
 
     readme = (root / 'README.md').read_text(encoding='utf8')
+    # Indented Markdown examples bypass the executable Python blocks below.
+    outside = re.sub(r'^```.*?^```[ \t]*$', '', readme, flags=re.S | re.M)
+    assert not re.search(r'^    (?:from graph_tiger|import networkx)', outside, re.M), \
+        'Put standalone README examples in fenced Python blocks'
     examples = list(python_examples(readme, pages))
     for name, code in examples:
         missing = missing_names(code)
@@ -209,6 +224,15 @@ def main():
                  if a['href'].endswith('.py')}
     scripts = {p.name: p for p in (root / 'examples').glob('*.py')}
     assert set(downloads) == set(scripts)
+    archive = html / 'tiger-tutorials.zip'
+    with ZipFile(archive) as bundle:
+        assert sorted(bundle.namelist()) == sorted(scripts)
+        for name, download in downloads.items():
+            assert bundle.read(name) == download.read_bytes(), name
+    checksums = (html / 'checksums.txt').read_text(encoding='utf8').splitlines()
+    for path in [archive, *html.glob('*-results/*.csv'), *html.glob('*-results/*.py')]:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert digest + '  ' + path.relative_to(html).as_posix() in checksums, path
     snippets = {code.strip() for name, code in examples if name == 'plans.html'}
     for name, script in scripts.items():
         source = script.read_text(encoding='utf8')

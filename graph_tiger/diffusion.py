@@ -1,4 +1,3 @@
-import os
 import numpy as np
 from collections import defaultdict
 from copy import deepcopy
@@ -95,19 +94,14 @@ class Diffusion(Simulation):
         self.vaccinated = set()
         self.infected = set()
 
-        if self.prm['plot_transition'] or self.prm['gif_animation']:
-            self.node_pos, self.edge_pos = self.get_graph_coordinates()
-
-        self.save_dir = os.path.join(os.getcwd(), 'plots', self.get_plot_title(steps))
-        if kwargs.get('_prepare_plots', True):
-            os.makedirs(self.save_dir, exist_ok=True)
+        self._prepare_plots()
 
         self.reset_simulation()
 
     def get_effective_strength(self):
         """
-        Gets the effective strength of the virus. This is a factor of the spectral radius (first eigenvalue) of graph,
-        the virus birth rate 'b' and the virus death rate 'd'
+        Divide the spectral radius of the transmission matrix by the recovery
+        probability. Each contact uses 'b' or its mapped edge probability.
 
         :return: a float for virus effective strength
         """
@@ -318,7 +312,8 @@ class Diffusion(Simulation):
     def run_single_sim(self):
         """
         The initially infected nodes are chosen uniformly at random. At each time step,
-        every infected-susceptible edge transmits independently with probability 'b'.
+        each infected–susceptible contact transmits independently with probability
+        'b' or its mapped edge probability.
         Every node infected at the start of the step recovers with probability 'd' and
         becomes susceptible again in SIS or permanently recovered in SIR. NumPy and
         CuPy use the same counter-based random values for exact seeded parity.

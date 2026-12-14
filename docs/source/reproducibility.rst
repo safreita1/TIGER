@@ -25,20 +25,28 @@ under a different version tests whether the result carries over.
 Core guide studies
 ~~~~~~~~~~~~~~~~~~
 
-Choose an empty working directory and save the
-`core runner <guide-results/run-guide-studies.py>`_ there. To match
-the archived environment, use Python 3.12 and the
-`recorded dependency versions <guide-results/requirements-lock.txt>`_
-in a separate environment. That file pins TIGER 0.7.0. Keep your 0.9.0
-environment for the new planning examples.
+In an empty directory, save the
+`core runner <guide-results/run-guide-studies.py>`_ and
+`dependency list <guide-results/requirements-lock.txt>`_ using those
+filenames. Check the version in the **individual figure's settings**
+first. For example, the defense study records TIGER 0.6.0. The later
+bundle's dependency list pins 0.7.0. Running that list unchanged
+gives a cross-version comparison. To target the original study, match
+the TIGER and dependency versions in its settings in a separate
+environment. Use the current 0.9.0 environment for the planning
+tutorials, influence figures and visualization gallery. Check the
+:doc:`loaded package location <installation>` before running a study.
+A version number alone cannot distinguish two editable checkouts.
+
+Start with Python 3.12 and create the study environment.
 
 .. code-block:: console
 
    python -m venv .venv
 
-After activating the environment, install the recorded dependencies and
-choose the study to run. The example below reproduces the two defense
-comparisons.
+Activate it with ``.venv\Scripts\Activate.ps1`` in Windows PowerShell
+or ``source .venv/bin/activate`` on Linux or macOS. Install the versions
+you selected, then run a study. The example runs both defense comparisons.
 
 .. code-block:: console
 
@@ -97,6 +105,10 @@ Save the `measurement script <approximation-results/run-approximation.py>`_
 and `plotting script <approximation-results/render-approximation.py>`_
 together. The first command collects timings and draws the figures. The
 second redraws them from an existing ``site/approximation-results/measurements.csv``.
+To redraw the archived comparison alone, download the
+`measurements <approximation-results/measurements.csv>`_ into that
+subfolder and run only the second command. Use a different folder
+for fresh timings so that the first command cannot overwrite the archive.
 
 .. code-block:: console
 
@@ -112,9 +124,25 @@ second redraws them from an existing ``site/approximation-results/measurements.c
 What is recorded?
 -----------------
 
-.. raw:: html
+To check a number in a figure, use its linked observations and settings.
+The `historical manifest <guide-results/manifest.json>`_ records dependencies,
+input hashes and preprocessing for an earlier bundle. Some scripts, files
+and line endings have changed since then. The current gallery state table and the
+extended study script both differ from their archived fingerprints.
 
-   <p>Start with the observations and parameters linked from the figure. The <a href="guide-results/manifest.json">manifest</a> adds SciPy and other dependency versions, dataset SHA-256 hashes, preprocessing, and experiment-script hashes. Cross-version random streams and spectral calculations can differ. The guide reports the recorded values. A local rerun writes new output files and leaves the published summaries unchanged.</p>
+To verify a fresh download, use the `current SHA-256 checksums <checksums.txt>`_
+for the tutorial ZIP, study scripts and CSV files. Find the matching
+filename and compare the digest before opening or resaving the file.
+For example, in the directory containing ``tiger-tutorials.zip``, use
+``Get-FileHash tiger-tutorials.zip -Algorithm SHA256`` in PowerShell,
+``sha256sum tiger-tutorials.zip`` on Linux or
+``shasum -a 256 tiger-tutorials.zip`` on macOS. Ignore differences in
+letter case. Changing line endings can change the digest without
+changing a single observation.
+
+A matching download confirms which file you have. The numbers from
+a new run can still differ when versions change random draws or
+numerical calculations. Keep new outputs in a separate directory.
 
 .. _reproducibility-section-3:
 
@@ -144,7 +172,7 @@ call ``run_single_sim()`` and save its history before resetting the model.
 
 .. raw:: html
 
-   <div class="table-scroll"><table><thead><tr><th>Call / process</th><th>Returned value</th><th>History</th></tr></thead><tbody><tr><td>run_simulation()</td><td>Mean trajectory, steps+1 entries</td><td>Resets after every realization, including the last.</td></tr><tr><td>run_single_sim()</td><td>One trajectory, steps+1 entries</td><td>Read that realization before resetting; calling again continues current state rather than starting a fresh run.</td></tr><tr><td>Attack / Defense / Motter–Lai / local load sharing</td><td>Chosen measure; raw LCC is a node count</td><td>Normalize by original n when tracking original-network service.</td></tr><tr><td>SIS / SIR</td><td>SIS: infected counts; SIR: recovered counts</td><td>SIR recovered includes pre-vaccinated nodes.</td></tr><tr><td>Influence</td><td>Progressive models: active count. Voter and competition: tracked-state count.</td><td>Per-step status follows graph node order; terminal states are carried through the fixed horizon.</td></tr><tr><td>Crucitti</td><td>Weighted efficiency over surviving pairs</td><td>Report its denominator; it is not a functioning-node fraction.</td></tr></tbody></table></div><p>Mutable set fields such as SIR <code>protected</code> can share a live object with later states. Copy sets when capturing a transition, or rerun the same seed to a fixed horizon and read the current state. Counts and copied status lists are safer for time-series extraction.</p>
+   <div class="table-scroll"><table><thead><tr><th>Call / process</th><th>Returned value</th><th>History</th></tr></thead><tbody><tr><td>run_simulation()</td><td>Mean trajectory, steps+1 entries</td><td>Resets after every realization, including the last.</td></tr><tr><td>run_single_sim()</td><td>One trajectory, steps+1 entries</td><td>Read that realization before resetting; calling again continues current state rather than starting a fresh run.</td></tr><tr><td>Attack / Defense / Motter–Lai / local load sharing</td><td>Chosen measure; raw LCC is a node count</td><td>Normalize by original n when tracking original-network service.</td></tr><tr><td>SIS / SIR</td><td>SIS: infected counts; SIR: recovered counts</td><td>SIR recovered includes pre-vaccinated nodes.</td></tr><tr><td>Influence</td><td>Progressive models: active count. Voter and competition: tracked-state count.</td><td>Per-step status follows graph node order; terminal states are carried through the fixed horizon.</td></tr><tr><td>Crucitti</td><td>Weighted efficiency over surviving pairs</td><td>Report its denominator; it is not a functioning-node fraction.</td></tr></tbody></table></div><p>TIGER 0.9.0 copies the <code>protected</code> set at each step of a direct SIR simulation. Read <code>sim.sim_info[t]["failed"]</code> for current infections and <code>sim.sim_info[t]["recovered"]</code> for all immune nodes. In vaccinated runs subtract the step-zero immune count to isolate new recoveries. Read this history before resetting the simulation.</p>
     <p>For layouts, plotting options, and export examples, see the <a href="visualization.html">Visualization guide</a>.</p><script>(function(){const anchors=["plotting-options","visualization-layouts","visualization-controls","visualization-export","visualization-compare","visualization-layout-comparison","visualization-edge-comparison","visualization-transition-comparison","visualization-animation-comparison","visualization-gallery-files"];function redirect(){const hash=decodeURIComponent(location.hash.slice(1));if(anchors.includes(hash))location.replace("visualization.html#"+encodeURIComponent(hash));}addEventListener("hashchange",redirect);redirect();})();</script>
 
 .. _method-evidence:
