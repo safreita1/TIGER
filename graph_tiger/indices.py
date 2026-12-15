@@ -181,7 +181,9 @@ def resistance_estimates(graph, edges, probes=30, seed=None, modes=0, edge_field
                 log_tree_gain=np.log1p(gain * resistance))
 
 
-def _electrical(graph, name, weight, source=None, target=None):
+def _electrical(graph, name, weight, source=None, target=None, normalized=False):
+    if not isinstance(normalized, (bool, np.bool_)) or (normalized and name != 'log_spanning_trees'):
+        raise ValueError('only log_spanning_trees accepts normalized=True here')
     if not graph:
         return None
     if name == 'pair_resistance':
@@ -198,14 +200,15 @@ def _electrical(graph, name, weight, source=None, target=None):
     matrix = get_laplacian(graph, fields)[:-1, :-1].tocsc()
     factor = splu(matrix, permc_spec='MMD_AT_PLUS_A')
     if name == 'log_spanning_trees':
-        return float(np.log(np.abs(factor.U.diagonal())).sum())
+        value = float(np.log(np.abs(factor.U.diagonal())).sum())
+        return value / len(graph) if normalized else value
     order = {v: i for i, v in enumerate(graph)}
     b = np.zeros(len(graph))
     b[order[source]], b[order[target]] = 1, -1
     return float(b[:-1] @ factor.solve(b[:-1]))
 
 
-def _low_rank_scores(graph, pool, objective, baseline, edge_fields=None):
+def _low_rank_scores(graph, pool, objective, baseline, edge_fields=None, normalized=False):
     """Score signed edits by grounded Woodbury solves and the determinant lemma.
 
     If H is the inverse grounded Laplacian, the Kirchhoff index is
@@ -241,13 +244,18 @@ def _low_rank_scores(graph, pool, objective, baseline, edge_fields=None):
             sums = solved.sum(axis=0)
             change = n * (solved.T @ solved) - np.outer(sums, sums)
             gain = np.trace(np.linalg.solve(middle, change)) / unit
+            if normalized:
+                gain /= n * (n - 1) / 2
             value = gain if objective == 'resistance_decrease' else baseline - gain
         else:
             ratio = np.prod(signs) * np.linalg.det(middle)
             if ratio <= 0:
                 return None
-            value = baseline + math.log(ratio) if objective == 'log_spanning_trees' else baseline * ratio
-        if not np.isfinite(value) or (objective != 'resistance_decrease' and value <= 0):
+            if objective == 'log_spanning_trees':
+                value = baseline + math.log(ratio) / (n if normalized else 1)
+            else:
+                value = baseline * ratio
+        if not np.isfinite(value) or (objective in ['effective_resistance', 'number_spanning_trees'] and value <= 0):
             return None
         results.append((move, value))
     return results

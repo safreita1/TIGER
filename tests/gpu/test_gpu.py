@@ -307,6 +307,11 @@ def test_cpu_gpu_measure_parity(measure, k):
     assert np.isfinite(cpu) and np.isfinite(gpu)
     assert gpu == pytest.approx(cpu, rel=1e-3, abs=1e-7)
 
+    if measure in ['spectral_radius', 'natural_connectivity', 'effective_resistance']:
+        cpu = run_measure(graph, measure, k=k, backend='cpu', raw=True, normalized=True)
+        gpu = run_measure(graph, measure, k=k, backend='gpu', raw=True, normalized=True)
+        assert gpu == pytest.approx(cpu, rel=1e-3, abs=1e-7)
+
     if measure == 'effective_resistance':
         cycle = nx.cycle_graph(100)
         expected = 200 / (2 - 2 * np.cos(2 * np.pi / 100))

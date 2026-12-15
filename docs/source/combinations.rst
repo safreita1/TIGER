@@ -303,8 +303,13 @@ that change. A screen can save more time by discarding proposals early,
 at the risk of excluding the best one. See :ref:`plan-07` for an example
 where this happens and :ref:`plan-12` for a verified shortlist.
 
-The two screens and the update in the table belong inside ``numerics`` and require
-no scenarios and no per-measure options. For a first-order screen use
+The two screens and the update in the table belong inside ``numerics``
+and require a search without scenarios. MIOBI, probe screening and
+low-rank updates accept only ``normalized`` in the objective's options.
+For :ref:`supported measures <measure-normalization>`, the divisor stays
+fixed across edge edits of the same order. Low-rank updates scale the
+change and verify the winner in the requested units.
+For a first-order screen use
 ``numerics={'screen': {'method': 'first_order', 'keep': 5}}``.
 To combine probes with a low-rank update use
 ``numerics={'screen': {'method': 'probes', 'probes': 32, 'keep': 5},

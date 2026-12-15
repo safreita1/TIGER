@@ -294,14 +294,18 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     numerics = _snapshot(numerics or {})
     screen = numerics.get('screen')
     low_rank = numerics.get('update') == 'low_rank'
-    if low_rank and (method != 'greedy' or scenarios is not None or measure_options
+    # Fixed-order edge edits share a divisor, so normalization preserves shortlist rankings.
+    objective_options = (measure_options or {}).get(objective, {}) if isinstance(objective, str) else {}
+    custom_options = measure_options and (len(measure_options) != 1 or not isinstance(objective_options, dict)
+                                           or set(objective_options) != {'normalized'})
+    if low_rank and (method != 'greedy' or scenarios is not None or custom_options
                      or backend != 'cpu' or disconnected != 'by_measure'
                      or action not in ['add_edge', 'remove_edge', 'rewire_edge']
                      or objective not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']):
         raise ValueError('low_rank requires direct CPU tree or resistance edge search')
     if method == 'miobi':
         if (objective != 'natural_connectivity' or action not in ['add_edge', 'remove_edge']
-                or scenarios is not None or screen is not None or measure_options or len(graph) > 2000):
+                or scenarios is not None or screen is not None or custom_options or len(graph) > 2000):
             raise ValueError('miobi requires natural connectivity edge edits on at most 2000 nodes')
         screen = {'method': 'miobi', 'keep': 5}
     if (set(numerics) - {'screen', 'verify', 'update'} or numerics.get('verify', 'direct') != 'direct'
@@ -311,7 +315,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
         if (method != 'greedy' or scenarios is not None or action != 'add_edge'
                 or objective not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']
                 or set(screen) - {'method', 'keep', 'probes'} or not isinstance(screen.get('keep'), Integral)
-                or screen['keep'] < 1 or measure_options or backend != 'cpu'):
+                or screen['keep'] < 1 or custom_options or backend != 'cpu'):
             raise ValueError('probe screening requires a direct CPU resistance or tree addition search')
     elif screen is not None and method != 'miobi':
         if (set(screen) != {'method', 'keep'} or screen.get('method') != 'first_order'
@@ -557,7 +561,8 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                 ranking = None
                 if low_rank and pool:
                     try:
-                        updated = _low_rank_scores(current, pool, objective, best, fields)
+                        updated = _low_rank_scores(current, pool, objective, best, fields,
+                                                   normalized=objective_options.get('normalized', False))
                     except (np.linalg.LinAlgError, RuntimeError):
                         # LAPACK and SuperLU may reject a numerically singular update.
                         updated = None

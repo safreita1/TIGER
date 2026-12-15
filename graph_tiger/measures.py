@@ -26,7 +26,7 @@ _GPU_CAPABLE_MEASURES = {
 
 def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
                 min_gpu_nodes=None, timeout=None, seed=None,
-                distance_block_size=1024, raw=False, edge_fields=None):
+                distance_block_size=1024, raw=False, edge_fields=None, normalized=False):
     """
     Evaluates graph robustness according to a specified measure
 
@@ -41,6 +41,7 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     :param distance_block_size: GPU source block size for shortest-path measures
     :param edge_fields: edge attribute names by role (distance, strength, conductance)
     :param raw: preserve full precision and propagate timeout and graph errors
+    :param normalized: scale supported scores by the observed graph order or eligible pair count
     :return: a float representing the robustness of the graph, or None if it times out or a NetworkX error occurs
     """
 
@@ -66,21 +67,16 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
             raise ValueError('weighted centrality and clustering require the CPU')
         backend = 'cpu'
 
+    options = dict(k=k, backend=backend, min_gpu_nodes=min_gpu_nodes, seed=seed,
+                   distance_block_size=distance_block_size, raw=raw, edge_fields=fields, normalized=normalized)
     executor = None
 
     try:
         if timeout is None:
-            return measures[measure](
-                graph, k=k, backend=backend, min_gpu_nodes=min_gpu_nodes,
-                seed=seed, distance_block_size=distance_block_size, raw=raw, edge_fields=fields
-            )
+            return measures[measure](graph, **options)
 
         executor = ThreadPoolExecutor(max_workers=1)
-        result = executor.submit(
-            measures[measure], graph, k=k, backend=backend,
-            min_gpu_nodes=min_gpu_nodes, seed=seed,
-            distance_block_size=distance_block_size, raw=raw, edge_fields=fields
-        )
+        result = executor.submit(measures[measure], graph, **options)
         return result.result(timeout=timeout)
 
     except FutureTimeoutError:
@@ -98,6 +94,25 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     finally:
         if executor is not None:
             executor.shutdown(wait=False)
+
+
+def _normalized(graph, options, role=None):
+    """Only the edge role used in this calculation can invalidate an unweighted bound."""
+    flag = options.get('normalized', False)
+    if not isinstance(flag, (bool, np.bool_)):
+        raise ValueError('normalized must be a boolean')
+    if flag:
+        if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph):
+            raise ValueError('normalized scores require a simple undirected graph without loops')
+        if role and role in (options.get('edge_fields') or {}):
+            raise ValueError(f'normalized scores require unweighted {role}')
+    return flag
+
+
+def _require_unnormalized(options):
+    flag = options.get('normalized', False)
+    if not isinstance(flag, (bool, np.bool_)) or flag:
+        raise ValueError('normalized=True is not supported for this measure')
 
 
 def _value(value, options):
@@ -164,9 +179,11 @@ def node_connectivity(graph, **kwargs):
     --> more robust graph :cite:`esfahanian2013connectivity`.
 
     :param graph: undirected NetworkX graph
-    :return: an integer
+    :return: a removal count, or its fraction of n - 1 when normalized
     """
 
+    if _normalized(graph, kwargs):
+        return _value(nx.node_connectivity(graph) / (len(graph) - 1), kwargs) if len(graph) > 1 else 0
     return nx.algorithms.node_connectivity(graph)
 
 
@@ -177,9 +194,11 @@ def edge_connectivity(graph, **kwargs):
     more robust graph :cite:`esfahanian2013connectivity`.
 
     :param graph: undirected NetworkX graph
-    :return: an integer
+    :return: a removal count, or its fraction of n - 1 when normalized
     """
 
+    if _normalized(graph, kwargs):
+        return _value(nx.edge_connectivity(graph) / (len(graph) - 1), kwargs) if len(graph) > 1 else 0
     return nx.algorithms.edge_connectivity(graph)
 
 
@@ -196,6 +215,7 @@ def avg_distance(graph, **kwargs):
     :return: a float
     """
 
+    normalized = _normalized(graph, kwargs, 'distance')
     if len(graph) == 0:
         return None
 
@@ -208,7 +228,8 @@ def avg_distance(graph, **kwargs):
     pairs = len(graph) * (len(graph) - 1)
     if statistics['reachable_pairs'] != pairs:
         raise nx.NetworkXError('Graph is not connected.')
-    return _value(statistics['distance_sum'] / max(1, pairs), kwargs)
+    mean = statistics['distance_sum'] / max(1, pairs)
+    return _value(3 * mean / (len(graph) + 1) if normalized else mean, kwargs)
 
 
 def avg_inverse_distance(graph, **kwargs):
@@ -224,6 +245,7 @@ def avg_inverse_distance(graph, **kwargs):
     :return: a float
     """
 
+    _require_unnormalized(kwargs)
     if len(graph) <= 1:
         return 0
 
@@ -244,9 +266,10 @@ def diameter(graph, **kwargs):
     better connected graph --> more robust graph :cite:`ellens2013graph`.
 
     :param graph: undirected NetworkX graph
-    :return: an integer
+    :return: maximum shortest-path distance, or its fraction of n - 1 for normalized hops
     """
 
+    normalized = _normalized(graph, kwargs, 'distance')
     if len(graph) == 0:
         return None
 
@@ -259,6 +282,8 @@ def diameter(graph, **kwargs):
     pairs = len(graph) * (len(graph) - 1)
     if statistics['reachable_pairs'] != pairs:
         raise nx.NetworkXError('Graph is not connected.')
+    if normalized:
+        return _value(statistics['diameter'] / max(1, len(graph) - 1), kwargs)
     return statistics['diameter']
 
 
@@ -274,6 +299,7 @@ def avg_vertex_betweenness(graph, k=np.inf, **kwargs):
     :return: a float
     """
 
+    normalized = _normalized(graph, kwargs)
     samples = _betweenness_samples(graph, k, vertex=True)
     if len(graph) == 0:
         return 0
@@ -290,6 +316,8 @@ def avg_vertex_betweenness(graph, k=np.inf, **kwargs):
         seed=kwargs.get('seed'), weight=(kwargs.get('edge_fields') or {}).get('distance'), **dispatch
     )
     avg_betw = sum(list(node_centralities.values())) / len(node_centralities)
+    if normalized and len(graph) > 2:
+        avg_betw /= (len(graph) - 1) * (len(graph) - 2) / 2
 
     return _value(avg_betw, kwargs)
 
@@ -322,6 +350,7 @@ def avg_edge_betweenness(graph, k=np.inf, **kwargs):
     :return: a float
     """
 
+    normalized = _normalized(graph, kwargs)
     samples = _betweenness_samples(graph, k)
     dispatch = networkx_backend_kwargs(
         graph, kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
@@ -336,7 +365,10 @@ def avg_edge_betweenness(graph, k=np.inf, **kwargs):
 
     # Older NetworkX versions group parallel edges under one key.
     count = graph.number_of_edges() if graph.is_multigraph() else len(edge_centralities)
-    return _value(sum(edge_centralities.values()) / count, kwargs)
+    mean = sum(edge_centralities.values()) / count
+    if normalized:
+        mean /= len(graph) * (len(graph) - 1) / 2
+    return _value(mean, kwargs)
 
 
 def average_clustering_coefficient(graph, **kwargs):
@@ -349,6 +381,7 @@ def average_clustering_coefficient(graph, **kwargs):
     :param graph: undirected NetworkX graph
     :return: a float
     """
+    _require_unnormalized(kwargs)
     if len(graph) == 0:
         return 0
     dispatch = networkx_backend_kwargs(
@@ -367,12 +400,14 @@ def largest_connected_component(graph, **kwargs):
     of nodes contained in the largest connected component. The larger the value, the more robust the graph.
 
     :param graph: undirected NetworkX graph
-    :return: an integer
+    :return: a node count, or its fraction of the observed order when normalized
     """
-    return get_largest_component_size(
+    normalized = _normalized(graph, kwargs)
+    size = get_largest_component_size(
         graph, backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes', 1000)
     )
+    return _value(size / len(graph), kwargs) if normalized and graph else size
 
 
 """
@@ -390,6 +425,7 @@ def spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kw
     :param use_gpu: defaults to False; set to True to use GPU (if available)
     :return: a float
     """
+    normalized = _normalized(graph, kwargs, 'strength')
     if len(graph) == 0:
         return 0
 
@@ -402,7 +438,7 @@ def spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kw
     idx = lam.argsort()[::-1]  # sort descending algebraic
     lam = lam[idx]
 
-    return _value(lam[0], kwargs)
+    return _value(lam[0] / max(1, len(graph) - 1) if normalized else lam[0], kwargs)
 
 
 def spectral_gap(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs):
@@ -417,6 +453,7 @@ def spectral_gap(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwarg
     :param use_gpu: defaults to False; set to True to use GPU (if available)
     :return: a float
     """
+    _require_unnormalized(kwargs)
     if len(graph) < 2:
         return 0
 
@@ -443,6 +480,7 @@ def natural_connectivity(
     :param use_gpu: defaults to False; set to True to use GPU (if available)
     :return: a float
     """
+    normalized = _normalized(graph, kwargs, 'strength')
     if len(graph) == 0:
         return 0
 
@@ -454,7 +492,12 @@ def natural_connectivity(
 
     if len(lam) > _retained(k, len(lam)):
         lam = np.sort(lam)[-int(k):]
-    return _value(_natural_connectivity(lam.real, len(graph), not nx.number_of_selfloops(graph)), kwargs)
+    n = len(graph)
+    value = _natural_connectivity(lam.real, n, not nx.number_of_selfloops(graph))
+    if normalized and n > 1:
+        # Wu et al., Spectral Measure of Robustness in Complex Networks, Eq. (4).
+        value /= np.logaddexp(n - 1, np.log(n - 1) - 1) - np.log(n)
+    return _value(value, kwargs)
 
 
 def odd_subgraph_centrality(i, lam, u):
@@ -485,6 +528,7 @@ def spectral_scaling(
     :param use_gpu: defaults to False; set to True to use GPU (if available)
     :return: a float
     """
+    _require_unnormalized(kwargs)
     # Odd closed walks vanish on bipartite graphs. Round-off in the
     # eigenvector expansion can otherwise produce a spurious finite log.
     key = (kwargs.get('edge_fields') or {}).get('strength')
@@ -561,6 +605,7 @@ def algebraic_connectivity(graph, **kwargs):
     :param graph: undirected NetworkX graph
     :return: a float
     """
+    _require_unnormalized(kwargs)
     if len(graph) < 2 or not nx.is_connected(graph):
         return 0
 
@@ -584,6 +629,7 @@ def num_spanning_trees(graph, k=np.inf, **kwargs):
     :param graph: undirected NetworkX graph
     :return: a float
     """
+    _require_unnormalized(kwargs)
     if len(graph) == 0:
         return 0
     if len(graph) == 1:
@@ -609,10 +655,11 @@ def effective_resistance(graph, k=np.inf, **kwargs):
     The smaller the effective resistance, the more robust the graph :cite:`ellens2013graph,ellens2011effective,ghosh2008minimizing`.
 
     :param graph: undirected NetworkX graph
-    :return: a float
+    :return: total resistance, or mean pair resistance when normalized (None without pairs)
     """
+    normalized = _normalized(graph, kwargs)
     if len(graph) <= 1:
-        return 0
+        return None if normalized else 0
     if not nx.is_connected(graph):
         return np.inf
 
@@ -624,7 +671,8 @@ def effective_resistance(graph, k=np.inf, **kwargs):
         use_gpu=kwargs.get('use_gpu'),
         operation='effective_resistance'
     )
-    resistance = len(graph) * np.sum(1.0 / lam[1:_retained(k, len(lam))])
+    trace = np.sum(1.0 / lam[1:_retained(k, len(lam))])
+    resistance = (2 / (len(graph) - 1) if normalized else len(graph)) * trace
 
     return _value(float(resistance), kwargs)
 

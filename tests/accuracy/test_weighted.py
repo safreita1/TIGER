@@ -47,6 +47,40 @@ def test_weighted_spectra_and_distances():
         assert run_measure(graph, 'diameter', timeout=5, edge_fields=fields) == max(paths)
 
 
+def test_weighted_normalization():
+    graph = nx.path_graph(4)
+    nx.set_edge_attributes(graph, 2, 'x')
+    fields = dict(distance='x', conductance='x', strength='x')
+    expected = dict(node_connectivity=1 / 3, edge_connectivity=1 / 3, largest_connected_component=1,
+                    effective_resistance=5 / 6, log_spanning_trees=math.log(8) / 4,
+                    average_vertex_betweenness=1 / 3, average_edge_betweenness=5 / 9)
+    options = {name: {'normalized': True} for name in expected}
+    scores = evaluate(graph, metrics=list(expected), edge_fields=fields, measure_options=options)['scores']
+    for name, value in expected.items():
+        assert math.isclose(scores[name], value), name
+    # A weighted tree sum can be below one. Its logarithm is still a valid score.
+    light = nx.path_graph(4)
+    nx.set_edge_attributes(light, 0.25, 'x')
+    name = 'log_spanning_trees'
+    plan = optimize(light, 'add_edge', 1, name, 'maximize', edge_fields={'conductance': 'x'},
+                    edge_attributes={'x': 0.25}, measure_options={name: {'normalized': True}},
+                    numerics={'update': 'low_rank'})
+    assert math.isclose(plan['after'], math.log(4 * 0.25 ** 3) / 4)
+    assert plan['metadata']['fallbacks'] == 0
+    for name, divisor in [('average_vertex_betweenness', 3), ('average_edge_betweenness', 6)]:
+        args = dict(k=2, seed=7, edge_fields=fields, raw=True)
+        assert math.isclose(run_measure(graph, name, normalized=True, **args),
+                            run_measure(graph, name, **args) / divisor)
+    for name in ['diameter', 'average_distance', 'spectral_radius', 'natural_connectivity']:
+        with np.testing.assert_raises_regex(ValueError, 'unweighted'):
+            run_measure(graph, name, normalized=True, edge_fields=fields)
+        assert run_measure(graph, name, normalized=True, edge_fields={'conductance': 'x'}) == run_measure(
+            graph, name, normalized=True)
+    graph.remove_edge(0, 1)
+    with np.testing.assert_raises_regex(ValueError, 'unweighted'):
+        evaluate(graph, metrics='diameter', edge_fields=fields, measure_options={'diameter': {'normalized': True}})
+
+
 def test_weighted_shortlists_and_updates():
     graph = nx.path_graph(7)
     graph.add_edge(1, 5)
@@ -71,6 +105,13 @@ def test_weighted_shortlists_and_updates():
                 plan = optimize(*args, numerics={'screen': screen, 'update': 'low_rank'}, **options)
                 value = evaluate(graph, plan, metrics=name)['scores'][name]
                 assert math.isclose(plan['after'], value)
+                if name != 'number_spanning_trees':
+                    scaled = optimize(*args, numerics={'screen': screen, 'update': 'low_rank'},
+                                      measure_options={name: {'normalized': True}}, **options)
+                    divisor = 21 if name == 'effective_resistance' else 7
+                    assert scaled['metadata']['updates'] > 0 and not scaled['metadata']['fallbacks']
+                    assert math.isclose(scaled['after'], value / divisor)
+                    assert math.isclose(evaluate(graph, scaled, metrics=name)['scores'][name], scaled['after'])
 
     for name in ['natural_connectivity', 'spectral_gap', 'spectral_radius', 'algebraic_connectivity']:
         screen = {'method': 'first_order', 'keep': 4}
@@ -171,6 +212,7 @@ def test_priced_degree_preserving_swaps():
 
 def main():
     test_weighted_spectra_and_distances()
+    test_weighted_normalization()
     test_weighted_shortlists_and_updates()
     test_priced_degree_preserving_swaps()
     test_weighted_probes_and_resistance_change()

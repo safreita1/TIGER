@@ -24,6 +24,44 @@ def test_dense_retained_modes():
     assert abs(scores['natural_connectivity'] - (3 - math.log(4))) < 1e-10
     assert abs(scores['number_spanning_trees'] - 1) < 1e-10
     assert abs(scores['effective_resistance'] - 1) < 1e-10
+    for name in ['natural_connectivity', 'effective_resistance']:
+        options[name]['normalized'] = True
+    scaled = evaluate(graph, metrics=list(options), measure_options=options)['scores']
+    assert math.isclose(scaled['natural_connectivity'], scores['natural_connectivity'] /
+                        math.log((math.exp(3) + 3 / math.e) / 4))
+    assert math.isclose(scaled['effective_resistance'], 1 / 6)
+
+
+def test_normalized_observation_scope():
+    from graph_tiger.evaluation import evaluate
+    from graph_tiger.optimization import optimize
+
+    graph = nx.path_graph(4)
+    names = ['largest_connected_component', 'effective_resistance', 'log_spanning_trees', 'diameter']
+    options = {name: {'normalized': True} for name in names}
+    args = dict(metrics=names, measure_options=options, scenarios=[{'remove_nodes': [1]}])
+    scores = evaluate(graph, **args)['scores']
+    assert scores == dict(largest_connected_component=2 / 3, effective_resistance=math.inf,
+                          log_spanning_trees=-math.inf, diameter=None)
+    scores = evaluate(graph, disconnected='largest_component', **args)['scores']
+    assert scores == dict(largest_connected_component=1, effective_resistance=1, log_spanning_trees=0, diameter=1)
+    for n in [0, 1]:
+        scores = evaluate(nx.empty_graph(n), metrics=names, measure_options=options)['scores']
+        assert scores['largest_connected_component'] == n
+        assert scores['effective_resistance'] is None
+        assert scores['log_spanning_trees'] == (0 if n else None)
+        assert scores['diameter'] == (0 if n else None)
+
+    # On a clique, removing a vertex reduces total resistance but increases the mean.
+    graph = nx.complete_graph(5)
+    name = 'effective_resistance'
+    assert optimize(graph, 'remove_node', 1, name, 'minimize')['spent'] == 1
+    plan = optimize(graph, 'remove_node', 1, name, 'minimize', measure_options=options)
+    assert plan['spent'] == 0 and math.isclose(plan['before'], 2 / 5)
+    plan = optimize(graph, 'remove_node', 1, name, 'minimize', measure_options=options, spend='exact')
+    replay = evaluate(graph, plan, metrics=names)['scores']
+    assert math.isclose(replay[name], 2 / 4) and math.isclose(plan['after'], replay[name])
+    assert math.isclose(replay['log_spanning_trees'], math.log(16) / 4)
 
 
 def test_atomic_replay():
@@ -143,6 +181,7 @@ def main():
     test_timeout_and_graph_error_status()
     test_full_precision()
     test_dense_retained_modes()
+    test_normalized_observation_scope()
     test_atomic_replay()
     test_disconnected_and_retention()
     test_replay_observation_scope()

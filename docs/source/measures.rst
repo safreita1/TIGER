@@ -43,6 +43,114 @@ can use ``strength`` for adjacency spectra and ``conductance`` for Laplacian
 spectra. See :ref:`weights, outages and replay <weighted-plans>` for a
 worked comparison.
 
+.. _measure-normalization:
+
+Comparing networks of different sizes
+-------------------------------------
+
+Removing one node from a complete five-node network lowers total
+effective resistance from 4 to 3. The remaining six pairs each have
+resistance 0.5, up from 0.4 for the original ten pairs. To measure
+the cost to a typical pair, use ``normalized=True``.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.measures import run_measure
+   from graph_tiger.evaluation import evaluate
+   from graph_tiger.optimization import optimize
+
+   graph = nx.complete_graph(5)
+   name = "effective_resistance"
+   print(run_measure(graph, name, normalized=True, raw=True))  # 0.4
+
+   options = {name: {"normalized": True}}
+   report = evaluate(graph, metrics=name, scenarios=[{"remove_nodes": [0]}],
+                     measure_options=options)
+   print(report["scores"][name])  # 0.5
+   plan = optimize(graph, "remove_node", 1, name, "minimize", measure_options=options)
+   assert plan["spent"] == 0  # Every removal increases the mean.
+
+The default ``normalized=False`` preserves the usual score. TIGER divides
+the full-precision result before rounding to two decimals for display. Use ``raw=True`` to
+keep all digits. Both ``evaluate`` and ``optimize`` use full precision and
+accept the flag per metric. Replaying a plan inherits its measure options.
+
+Here :math:`n` counts nodes **at the observation**, after edits, failures
+and any restriction to the largest component. For a fraction of the
+original network, divide the surviving component count by the original
+order once. Simulation curves that already use this denominator need
+no additional scaling.
+
+.. list-table:: Divisors for simple undirected graphs without loops
+   :header-rows: 1
+   :widths: 44 23 33
+
+   * - Measure
+     - Divide by
+     - Edge role
+   * - ``node_connectivity``, ``edge_connectivity``
+     - :math:`n-1`
+     - Topology only
+   * - ``largest_connected_component``
+     - :math:`n`
+     - Topology only
+   * - ``average_vertex_betweenness``
+     - :math:`(n-1)(n-2)/2`
+     - Optional ``distance``
+   * - ``average_edge_betweenness``
+     - :math:`n(n-1)/2`
+     - Optional ``distance``
+   * - ``effective_resistance``
+     - :math:`n(n-1)/2`
+     - Optional ``conductance``
+   * - ``log_spanning_trees``
+     - :math:`n`
+     - Optional ``conductance``
+   * - ``diameter``
+     - :math:`n-1`
+     - Hops only
+   * - ``average_distance``
+     - :math:`(n+1)/3`
+     - Hops only
+   * - ``spectral_radius``
+     - :math:`n-1`
+     - Unit strengths only
+   * - ``natural_connectivity``
+     - Value for :math:`K_n`
+     - Unit strengths only
+
+The last four divisors use unweighted bounds. The path maximizes
+diameter and mean distance. The complete graph maximizes spectral
+radius and `natural connectivity <https://arxiv.org/pdf/0802.2564#page=3>`_.
+Its natural connectivity equals
+:math:`\log((e^{n-1}+(n-1)e^{-1})/n)`.
+Mapping ``distance`` blocks the two hop normalizations. Mapping
+``strength`` blocks the two adjacency normalizations. Other roles can
+still be present. TIGER raises ``ValueError`` for unsupported requests,
+including ``normalized=True`` on ``number_spanning_trees``.
+
+The exact normalized scores are dimensionless and between zero and one
+where defined, with two exceptions.
+`Mean resistance <https://www.nas.ewi.tudelft.nl/people/Piet/papers/EPJb2014_ImprovingRobustnessviaEffectiveGraphResistance.pdf#page=2>`_
+retains resistance units. The
+`log tree count per node <https://rdlyons.pages.iu.edu/pdf/est-published.pdf#page=2>`_,
+:math:`(\log \tau)/n`, can be negative for weighted graphs. Here
+:math:`\tau` sums the products of conductances over spanning trees, so
+use consistent units. Request this score through ``evaluate``
+or ``optimize`` with
+``measure_options={"log_spanning_trees": {"normalized": True}}``.
+A finite ``k`` still gives an approximation wherever sampling or
+truncation applies.
+
+Disconnected graphs retain infinite resistance, negative infinite log
+tree count and undefined diameter and mean distance. With fewer than
+two nodes, mean resistance is undefined. The empty graph has undefined
+log tree count and distances, and its largest component has size zero.
+A singleton has log tree count zero and component fraction one.
+Connectivity counts, betweenness and adjacency scores with zero
+divisors return zero.
+
 Disconnected graphs and singletons
 -----------------------------------
 
@@ -93,7 +201,24 @@ Measure conventions at a glance
 
 .. raw:: html
 
-   <p>Use the keys below with <code>run_measure</code>. A component is a group of mutually reachable nodes. A spectral measure uses eigenvalues or eigenvectors of a graph matrix. An exact score uses the full calculation, subject to numerical precision. Where sampling or truncation is supported, <code>k</code> limits the work. <a href="references.html#ref-ellens2013graph">Reference</a></p><div class="table-scroll"><table><thead><tr><th>Measure key</th><th>Output / normalization</th><th>Disconnected graphs</th><th>Weights / approximation</th></tr></thead><tbody><tr><td><code>largest_connected_component</code></td><td>Nodes; divide by original n for attack curves</td><td>Valid; largest remaining component</td><td>No weights; exact</td></tr><tr><td><code>node_connectivity / edge_connectivity</code></td><td>Minimum removal count</td><td>0 when already disconnected</td><td>No weights; exact</td></tr><tr><td><code>diameter</code></td><td>Maximum hop distance</td><td>Undefined; dispatcher can return None</td><td>No weights; exact</td></tr><tr><td><code>average_distance</code></td><td>Mean hop distance</td><td>Undefined; dispatcher can return None</td><td>No weights; exact; rounded to 2 decimals</td></tr><tr><td><code>average_inverse_distance</code></td><td>Mean reciprocal hop distance (global efficiency)</td><td>Unreachable pairs contribute 0</td><td>No weights; exact; 2 decimals</td></tr><tr><td><code>average_vertex_betweenness</code></td><td>Mean unnormalized brokerage over nodes</td><td>Unreachable pairs contribute 0</td><td>No weights; k sampled source nodes; 2 decimals</td></tr><tr><td><code>average_edge_betweenness</code></td><td>Mean unnormalized brokerage over edges</td><td>Unreachable pairs contribute 0; edgeless result 0</td><td>No weights; k sampled source nodes; 2 decimals</td></tr><tr><td><code>average_clustering_coefficient</code></td><td>Mean local clustering, in [0,1]</td><td>Valid; isolated nodes contribute 0</td><td>No weights; exact; 2 decimals</td></tr><tr><td><code>spectral_radius</code></td><td>Largest adjacency eigenvalue</td><td>Defined, but not a connectivity indicator alone</td><td>Uses weight attribute; 2 decimals</td></tr><tr><td><code>spectral_gap</code></td><td>Largest minus second-largest adjacency eigenvalue</td><td>Can remain positive despite disconnection</td><td>Uses weight attribute; 2 decimals</td></tr><tr><td><code>natural_connectivity</code></td><td>Log mean exponential adjacency eigenvalue</td><td>Defined; does not require connectedness</td><td>Uses weight attribute; k retained eigenvalues; 2 decimals</td></tr><tr><td><code>spectral_scaling</code></td><td>Log-scale residual; a structural diagnostic</td><td>Requires a connected graph with an odd cycle</td><td>Uses weight attribute; k retained eigenpairs</td></tr><tr><td><code>generalized_robustness_index</code></td><td>Truncated spectral-scaling residual</td><td>Same limitations as spectral scaling</td><td>Uses weight attribute; default k=30 for direct function</td></tr><tr><td><code>algebraic_connectivity</code></td><td>Second-smallest Laplacian eigenvalue</td><td>0 for disconnected nonnegative-weight graphs</td><td>Uses weights as conductances; 2 decimals</td></tr><tr><td><code>number_spanning_trees</code></td><td>Tree count, or weighted tree-product sum</td><td>0 when disconnected</td><td>Full spectrum for matrix-tree identity; partial product is not reliable</td></tr><tr><td><code>effective_resistance</code></td><td>Sum over unordered-pair resistances</td><td>Infinity when disconnected; singleton 0</td><td>Weights are conductances, not lengths; partial spectrum underestimates; 2 decimals</td></tr></tbody></table></div><p>The dispatcher supplies its default <code>k=∞</code> even to functions with a different direct-call default. Specify <code>k</code> explicitly when that distinction matters.</p>
+   <p>Use the keys below with <code>run_measure</code>. A component is a group of mutually reachable nodes. A spectral measure uses eigenvalues or eigenvectors of a graph matrix. An exact score uses the full calculation, subject to numerical precision. Where sampling or truncation is supported, <code>k</code> limits the work. <a href="references.html#ref-ellens2013graph">Reference</a></p><div class="table-scroll"><table><thead>
+   <tr><th>Measure key</th><th>Default score</th><th>Disconnected graphs</th><th>Weights / approximation</th></tr></thead><tbody>
+   <tr><td><code>largest_connected_component</code></td><td>Node count</td><td>Largest remaining component</td><td>Topology only</td></tr>
+   <tr><td><code>node_connectivity / edge_connectivity</code></td><td>Minimum removal count</td><td>0 when already disconnected</td><td>Topology only</td></tr>
+   <tr><td><code>diameter</code></td><td>Maximum shortest-path distance</td><td>Undefined</td><td>Optional <code>distance</code></td></tr>
+   <tr><td><code>average_distance</code></td><td>Mean shortest-path distance</td><td>Undefined</td><td>Optional <code>distance</code></td></tr>
+   <tr><td><code>average_inverse_distance</code></td><td>Mean reciprocal distance (global efficiency)</td><td>Unreachable pairs contribute 0</td><td>Optional <code>distance</code></td></tr>
+   <tr><td><code>average_vertex_betweenness</code></td><td>Mean unnormalized brokerage over nodes</td><td>Unreachable pairs contribute 0</td><td>Optional <code>distance</code>, k sampled sources</td></tr>
+   <tr><td><code>average_edge_betweenness</code></td><td>Mean unnormalized brokerage over edges</td><td>Unreachable pairs contribute 0, including on edgeless graphs</td><td>Optional <code>distance</code>, k sampled sources</td></tr>
+   <tr><td><code>average_clustering_coefficient</code></td><td>Mean local clustering, in [0,1]</td><td>Isolated nodes contribute 0</td><td>Optional <code>strength</code></td></tr>
+   <tr><td><code>spectral_radius</code></td><td>Largest adjacency eigenvalue</td><td>Defined, but not a connectivity indicator alone</td><td>Optional <code>strength</code></td></tr>
+   <tr><td><code>spectral_gap</code></td><td>Largest minus second-largest adjacency eigenvalue</td><td>Can remain positive despite disconnection</td><td>Optional <code>strength</code></td></tr>
+   <tr><td><code>natural_connectivity</code></td><td>Log mean exponential adjacency eigenvalue</td><td>Defined</td><td>Optional <code>strength</code>, k retained eigenvalues</td></tr>
+   <tr><td><code>spectral_scaling</code></td><td>Log-scale residual</td><td>Requires a connected graph with an odd cycle</td><td>Optional <code>strength</code>, k retained eigenpairs</td></tr>
+   <tr><td><code>generalized_robustness_index</code></td><td>Truncated spectral-scaling residual</td><td>Same limitations as spectral scaling</td><td>Optional <code>strength</code>, k=30 by default for direct calls</td></tr>
+   <tr><td><code>algebraic_connectivity</code></td><td>Second-smallest Laplacian eigenvalue</td><td>0 for disconnected nonnegative-weight graphs</td><td>Optional <code>conductance</code></td></tr>
+   <tr><td><code>number_spanning_trees</code></td><td>Tree count, or weighted tree-product sum</td><td>0 when disconnected</td><td>Optional <code>conductance</code>. Use the full spectrum</td></tr>
+   <tr><td><code>effective_resistance</code></td><td>Sum over unordered-pair resistances</td><td>Infinite for multiple components, zero for a singleton</td><td>Optional <code>conductance</code>. A partial spectrum underestimates the sum</td></tr></tbody></table></div><p>The dispatcher supplies its default <code>k=∞</code> even to functions with a different direct-call default. Specify <code>k</code> explicitly when that distinction matters.</p>
 
 .. _measures-definitions:
 
@@ -131,7 +256,7 @@ reachable pair once. Unreachable pairs contribute zero.
    b(u) = \sum_{s < t,\,s,t \ne u} \frac{\sigma_{st}(u)}{\sigma_{st}},
    \qquad \bar b = \frac{1}{n}\sum_{u \in V} b(u)
 
-TIGER averages unnormalized betweenness over nodes. A lower average
+By default TIGER averages unnormalized betweenness over nodes. A lower average
 can mean shorter routes or lost reachability. The average alone cannot
 show whether a few nodes carry most of the traffic.
 

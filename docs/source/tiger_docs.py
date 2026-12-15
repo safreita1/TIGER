@@ -51,6 +51,7 @@ def update_api(app, name, template, context, doctree):
             'simple': 'Collapse parallel links and record their count in multiplicity. Default False.',
             'trips': 'Optional (source, target, demand) triples for exact CPU Motter–Lai or Crucitti routing.',
             'edge_fields': 'Map roles such as distance or strength to edge attribute names.',
+            'normalized': 'Scale a supported score before rounding. Default False. See the measure guide for divisors.',
             'edge_attributes': 'Supply a dictionary or a function of two endpoints for new links.'
         }
         listed = {cell.get_text(strip=True) for cell in entry.select('tbody tr td:first-child')}

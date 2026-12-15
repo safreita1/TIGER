@@ -116,6 +116,16 @@ def test_signed_updates_and_miobi():
         assert plan['spent'] == 1
         assert abs(fresh['scores']['natural_connectivity'] - plan['after']) < 1e-10
 
+    for method, metric in [('miobi', 'natural_connectivity'), ('greedy', 'spectral_radius')]:
+        numerics = {'screen': {'method': 'first_order', 'keep': 2}} if method == 'greedy' else {}
+        args = dict(method=method, numerics=numerics, seed=17)
+        direct = optimize(graph, 'add_edge', 1, metric, 'maximize', **args)
+        scaled = optimize(graph, 'add_edge', 1, metric, 'maximize',
+                          measure_options={metric: {'normalized': True}}, **args)
+        assert direct['actions'] == scaled['actions']
+        assert 0 < scaled['before'] < scaled['after'] < direct['after']
+        assert abs(evaluate(graph, scaled, metrics=metric)['scores'][metric] - scaled['after']) < 1e-10
+
 
 def test_search_bounds_and_undefined_baseline():
     import pytest

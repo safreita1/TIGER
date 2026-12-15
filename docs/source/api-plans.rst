@@ -340,7 +340,10 @@ Use exact values on small graphs to check whether a cheaper estimate would lead 
 
 Use ``pair_resistance`` with ``source`` and ``target`` in its measure
 options. ``log_spanning_trees`` uses a grounded determinant and is negative
-infinity for a disconnected graph. ``bridges`` and ``articulation_points``
+infinity for a disconnected graph. Set
+``measure_options={"log_spanning_trees": {"normalized": True}}`` for the
+log count per node. See :ref:`measure-normalization` for the weighted
+definition and all supported measures. ``bridges`` and ``articulation_points``
 return counts. The exact cut metrics are ``edge_expansion``, ``toughness``,
 ``scattering_number``, ``vertex_integrity`` and ``vertex_tenacity``.
 For additions, ``numerics={'screen': {'method': 'probes', 'probes': 30,

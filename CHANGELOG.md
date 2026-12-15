@@ -7,6 +7,14 @@ actions within a budget. The existing attack, defense and simulation entry
 points remain available. Review the sampling, ordering and numerical changes
 below before comparing results with 0.8.0.
 
+### Optional measure normalization
+
+Use `normalized=True` with ten `run_measure` keys, or set it per metric
+in `measure_options` for evaluation and optimization. The latter also
+supports `log_spanning_trees` per node. Defaults are unchanged. See
+[the measure guide](docs/source/measures.rst) for divisors, edge roles
+and the difference between current and original graph size.
+
 ### Generators, disruptions and figures
 
 - Add fixed-edge, degree-preserving swap, regular, expected-degree, geometric

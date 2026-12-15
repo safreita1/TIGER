@@ -1,9 +1,10 @@
+import networkx as nx
 import numpy as np
 
 from graph_tiger.graphs import o4_graph, p4_graph, c4_graph, k4_1_graph, k4_2_graph
 from graph_tiger.graphs import two_c4_0_bridge, two_c4_1_bridge, two_c4_2_bridge, two_c4_3_bridge
 
-from graph_tiger.measures import run_measure
+from graph_tiger.measures import get_measures, measures, run_measure
 
 
 def test_measures():
@@ -44,8 +45,39 @@ def test_measures():
                 assert value is not None and np.isclose(value, gt[idx], atol=0.01), (measure, idx, value)
 
 
+def test_normalized_measures():
+    graph = nx.path_graph(4)
+    largest = (1 + np.sqrt(5)) / 2
+    natural = np.log((np.cosh(largest) + np.cosh(largest - 1)) / 2)
+    expected = dict(node_connectivity=1 / 3, edge_connectivity=1 / 3, diameter=1.,
+                    average_distance=1., average_vertex_betweenness=1 / 3,
+                    average_edge_betweenness=5 / 9, largest_connected_component=1.,
+                    spectral_radius=largest / 3, effective_resistance=5 / 3,
+                    natural_connectivity=natural / np.log((np.exp(3) + 3 / np.e) / 4))
+    for name in get_measures():
+        assert run_measure(graph, name, normalized=False) == run_measure(graph, name)
+        if name in expected:
+            value = run_measure(graph, name, normalized=True, raw=True)
+            assert np.isclose(value, expected[name]), name
+            assert np.isclose(measures[name](graph, normalized=True, raw=True), value), name
+            assert run_measure(graph, name, normalized=True, timeout=10) == round(value, 2)
+        else:
+            with np.testing.assert_raises_regex(ValueError, 'normalized'):
+                run_measure(graph, name, normalized=True)
+
+    # A complete graph's log-sum-exp exceeds the floating-point exponential range.
+    graph = nx.complete_graph(720)
+    assert np.isclose(run_measure(graph, 'natural_connectivity', normalized=True, raw=True), 1)
+    with np.testing.assert_raises_regex(ValueError, 'normalized'):
+        run_measure(graph, 'diameter', normalized='False')
+    for invalid in [nx.DiGraph(), nx.MultiGraph(), nx.Graph([(0, 0)])]:
+        with np.testing.assert_raises_regex(ValueError, 'simple undirected'):
+            run_measure(invalid, 'spectral_radius', normalized=True)
+
+
 def main():
     test_measures()
+    test_normalized_measures()
 
 
 if __name__ == '__main__':

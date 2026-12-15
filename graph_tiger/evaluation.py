@@ -17,7 +17,7 @@ from graph_tiger._parallel import ordered, workers
 from graph_tiger.attacks import get_attack_category, run_attack_method
 from graph_tiger.defenses import get_defense_category, run_defense_method
 from graph_tiger.edge_manipulation import _apply_edge_edit
-from graph_tiger.measures import run_measure
+from graph_tiger.measures import measures, run_measure, _normalized
 from graph_tiger.structure import structural_scores
 from graph_tiger.indices import cut_indices, _electrical, _resistance_decrease
 from graph_tiger.service import delivery, pair_service, _positive, _trips
@@ -294,8 +294,10 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
         elif name == 'operating_fraction':
             value = len(set(graph) & set(reference)) / len(reference) if reference else None
         elif not graph and name in ['node_connectivity', 'edge_connectivity']:
-            value = None
+            value = 0 if _normalized(graph, measure_options.get(name, {})) else None
         elif name in ['diameter', 'average_distance', 'radius'] and (not graph or not nx.is_connected(graph)):
+            # Validate the requested scale even when no finite distance exists.
+            _normalized(graph, dict(measure_options.get(name, {}), edge_fields=fields), 'distance')
             value = None
         elif name == 'radius':
             paths = nx.all_pairs_dijkstra_path_length(graph, weight=fields.get('distance'))
@@ -852,9 +854,12 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         measure_options = metadata.get('measure_options', {})
     else:
         measure_options = _snapshot(measure_options)
-    for options in measure_options.values():
+    for name, options in measure_options.items():
         if not isinstance(options, dict):
             raise ValueError('each measure requires a dictionary of options')
+        if (options.get('normalized') and name not in measures
+                and name not in ['log_spanning_trees', 'alternative_betweenness']):
+            raise ValueError('normalized=True is not supported for {}'.format(name))
         if 'n_jobs' in options:
             raise ValueError('supply n_jobs at the top level')
         if set(options).intersection({'raw', 'backend', 'use_gpu', 'seed'}):
@@ -866,8 +871,6 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     if connectivity not in ['allow', 'preserve', 'require']:
         raise ValueError('unknown connectivity rule')
     if reducers:
-        from graph_tiger.measures import measures
-
         reserved = {'reachable_pair_retention', 'reachable_pairs', 'operating_fraction', 'component_count',
                     'delivered', 'lost_demand', 'reachable_demand', 'delivery_fraction', 'retained_efficiency',
                     'detour_fraction', 'detection_delay', 'edge_expansion', 'toughness', 'vertex_integrity',
