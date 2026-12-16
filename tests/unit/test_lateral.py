@@ -77,6 +77,24 @@ def test_choice_weights(tmp_path, monkeypatch):
         assert np.isclose(np.mean(first), chance, atol=.03)
 
 
+def test_graph_direction():
+    graph = nx.DiGraph([(0, 1), (2, 1)])
+    symmetric = graph.to_undirected()
+    # A two-way connection still requires access at the destination.
+    access = {'a': {'stored': [1], 'opens': [0]}}
+    options = dict(source=1, targets=[0], credentials=access, steal=1, steps=1, runs=1)
+    assert LateralMovement(graph, **options).run_single_sim() == [0, 0]
+    assert LateralMovement(symmetric, **options).run_single_sim() == [0, 1]
+    access['a']['opens'] = []
+    assert LateralMovement(symmetric, **options).run_single_sim() == [0, 0]
+
+    # Only the directed graph identifies node 1 as a server.
+    never = dict(hygiene_levels['medium'], server_logons=0)
+    always = dict(never, server_logons=1)
+    assert place_credentials(symmetric, never, seed=7) == place_credentials(symmetric, always, seed=7)
+    assert place_credentials(graph, never, seed=7) != place_credentials(graph, always, seed=7)
+
+
 def test_place_credentials():
     graph = graph_loader('ENT', n=1000, seed=17)
     held = []

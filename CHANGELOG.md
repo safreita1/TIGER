@@ -80,7 +80,9 @@ and the difference between current and original graph size.
 - Estimate the probability of reaching a target in a graph with
   [lateral movement](docs/source/lateral.rst). Use fixed access sets or
   sample them with `place_credentials`. Generate directed synthetic
-  networks with `graph_loader("ENT", n=500, seed=17)`.
+  networks with `graph_loader("ENT", n=500, seed=17)`. Prefer directed
+  graphs for lateral movement. The LANL comparison requires one.
+  Undirected simulations still support symmetric connections.
 - Run `lateral_movement` on directed or undirected timelines. Combine
   disruptions, blocks, monitors and repairs, then score plans with `reached`,
   `caught` and `compromised_count`. The [LANL comparison](docs/source/lateral.rst#comparing-account-layouts-on-the-lanl-graph)

@@ -17,6 +17,22 @@ account is available and ``opens`` lists where it grants access.
    :depth: 1
    :class: page-toc
 
+.. _lateral-direction:
+
+Choosing the graph type
+-----------------------
+
+**Use a directed graph** (``nx.DiGraph``) for lateral movement. A
+connection from A to B says nothing about whether B can connect to A.
+Keep both directions if both are possible. The ``ENT`` generator and
+the :ref:`LANL comparison <lateral-lanl>` both use directed graphs.
+
+Use an undirected graph (``nx.Graph``) for an abstract experiment
+where every connection works both ways. Account permissions still
+apply at each destination. Supply ``credentials`` to specify the
+account layout directly, since :ref:`automatic placement <lateral-credentials>`
+relies on link direction to distinguish servers from workstations.
+
 .. _lateral-rules:
 
 How the attacker moves
@@ -135,17 +151,24 @@ PageRank. Use ``n_jobs`` to :doc:`split independent runs across CPU
 workers <parallelism>`. The mean curve includes time zero and stays
 between zero and one.
 
-The model accepts simple directed and undirected graphs. If no
-eligible workstation exists, specify ``source`` explicitly. A source
-that is itself a target gives a value of one from time zero.
+If no eligible workstation exists, specify ``source`` explicitly.
+A source that is itself a target gives a value of one from time zero.
 
 .. _lateral-credentials:
 
 Where the logins go
 -------------------
 
-A computer that receives more connections than it makes counts as a
-**server**. The others are workstations. An undirected graph has no servers.
+When TIGER generates an account layout, it classifies a computer as
+a **server** if it has more incoming links than outgoing links.
+It treats the remaining computers as workstations.
+
+On an undirected graph, TIGER treats every computer as a workstation.
+Changing ``server_logons`` has no effect because there are no inferred
+servers. The support and administrator settings still affect placement.
+
+The table describes how TIGER places each type of account.
+Targets receive only the administrator account.
 
 .. list-table::
    :header-rows: 1
@@ -251,7 +274,7 @@ Each batch used 100 trials per movement rule, with ``steal=0.5`` and
 ``detection=0.01``. The three rules received equal weight. The
 :download:`study script <../../tests/reproduction/lateral/lanl.py>`
 uses the public TIGER APIs and preserves the study's random draws.
-It requires the prepared graph, target set and anonymized layout.
+It requires the directed graph, target set and anonymized layout.
 The repository includes aggregate counts and a synthetic test. The
 underlying records and node assignments stay local.
 

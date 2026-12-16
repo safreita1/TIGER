@@ -292,7 +292,7 @@ below before reusing a graph with one-way contacts.
    * - ``LateralMovement``
      - Both
      - None
-     - A target outside the source's reachable component stays out of reach, even with shared access
+     - :ref:`Prefer directed links <lateral-direction>`. Undirected links allow both directions and automatic placement treats every site as a workstation.
    * - ``Attack``, ``Defense``
      - Undirected
      - Selected policy and measure

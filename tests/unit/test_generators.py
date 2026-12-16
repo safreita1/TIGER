@@ -43,6 +43,7 @@ def test_registered_generators():
 def test_enterprise():
     state = random.getstate()
     graph = graph_loader('ENT', n=3000, seed=17)
+    assert graph.is_directed()
     assert random.getstate() == state
     assert nx.utils.graphs_equal(graph, graph_loader('ENT', n=3000, seed=17))
     assert list(graph) == list(range(3000)) and nx.number_of_selfloops(graph) == 0

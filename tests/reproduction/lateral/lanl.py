@@ -14,6 +14,8 @@ class StudyRandom(Random):
 
 def batch(graph, targets, fixed, seed, runs=100, steps=3000):
     """Hold each layout fixed across all three rules and all trials in a batch."""
+    if not graph.is_directed():
+        raise ValueError('the LANL comparison requires a directed graph')
     prepared = LateralMovement.prepare_graph(graph)
     scores = {}
     for name in ['inferred', 'low', 'medium', 'high']:

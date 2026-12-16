@@ -54,8 +54,9 @@ def place_credentials(graph, hygiene='medium', targets=(), seed=None):
     Each workstation has one user, who has often logged on to other computers too. Support
     accounts have logged on to many computers. A domain administrator can open all of them.
 
-    :param graph: simple Graph or DiGraph. An arc from A to B means that A connects to B.
-    :param hygiene: low, medium or high, or a mapping with the same settings as in hygiene_levels
+    :param graph: simple DiGraph recommended. Use a Graph only for symmetric connections.
+    :param hygiene: low, medium or high, or a mapping with the same settings as in hygiene_levels.
+        On an undirected graph every node is a workstation and server_logons has no effect.
     :param targets: computers where only the domain administrator logs on, such as domain controllers
     :param seed: local seed for the random placement
     :return: dictionary from account to the computers where its login is stored and those that it opens
@@ -106,12 +107,13 @@ class LateralMovement(Simulation):
     compromised computer and a stolen login must open it. The attack ends when it reaches a
     target, gets caught or has nowhere left to go.
 
-    :param graph: simple Graph or DiGraph. An arc from A to B means that A connects to B.
+    :param graph: simple DiGraph recommended. Use a Graph only for symmetric connections.
     :param runs: positive number of independent attacks to average
     :param steps: maximum number of moves after the first computer
     :param method: choose the next computer uniformly (rnd_node), by degree (id_node) or by PageRank (pr_node)
     :param hygiene: level passed to place_credentials, which draws new logins for each run
-    :param credentials: fixed mapping of synthetic account IDs to stored and opens node sets for every run
+    :param credentials: fixed mapping of synthetic account IDs to stored and opens node sets for every run.
+        Recommended for undirected graphs. Supplying this mapping bypasses automatic placement.
     :param source: first compromised computer. None draws a nontarget workstation holding a login.
     :param targets: computers that the attacker wants to reach. None uses the highest PageRank.
     :param steal: probability in [0, 1] of stealing each login found on a compromised computer

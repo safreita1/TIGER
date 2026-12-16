@@ -9,6 +9,12 @@ Lateral movement API
 by each step. The :doc:`guide <lateral>` compares fixed and randomly
 generated access sets on synthetic graphs.
 
+Prefer a simple ``nx.DiGraph`` to preserve one-way connections.
+For :ref:`symmetric connections <lateral-direction>`, a simple
+``nx.Graph`` works with fixed account assignments. Automatic placement
+treats every node in an undirected graph as a workstation, so
+``server_logons`` has no effect.
+
 Use ``credentials={label: {"stored": nodes, "opens": nodes}}`` to
 specify the two node collections for each abstract account label.
 With ``credentials=None``, each run calls ``place_credentials`` using

@@ -4,6 +4,7 @@ import math
 from random import Random
 
 import networkx as nx
+import pytest
 
 from .lanl import StudyRandom, batch, summarize
 
@@ -15,8 +16,10 @@ def test_study_stream_and_batch():
         for _ in range(20):
             assert reference.lognormvariate(0, 1.25) == math.exp(replay.gauss(0, 1.25))
 
-    graph = nx.path_graph(4)
+    graph = nx.path_graph(4, create_using=nx.DiGraph)
     fixed = {'a': {'stored': [0], 'opens': [1, 2, 3]}}
+    with pytest.raises(ValueError, match='directed'):
+        batch(graph.to_undirected(), {3}, fixed, seed=1, runs=1, steps=1)
     first = batch(graph, {3}, fixed, seed=1, runs=3, steps=2)
     assert first['inferred'] == 0
     assert set(first) == {'inferred', 'low', 'medium', 'high'}
