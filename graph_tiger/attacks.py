@@ -7,7 +7,7 @@ from scipy.sparse.linalg import eigsh
 
 from graph_tiger._edge_fields import degree_factors, normalized_strength, validated_graph
 from graph_tiger.simulations import Simulation
-from graph_tiger.measures import run_measure, _betweenness_samples, _edge_betweenness
+from graph_tiger.measures import _betweenness_samples, _edge_betweenness
 from graph_tiger.graphs import graph_loader
 from graph_tiger.utils import (
     get_adjacency_spectrum,
@@ -652,6 +652,7 @@ class Attack(Simulation):
                 and self.prm['min_gpu_nodes'] < 0):
             raise ValueError('min_gpu_nodes must be nonnegative')
 
+        self._configure_measure()
         self._prepare_plots()
 
         self.attacked = []
@@ -712,12 +713,7 @@ class Attack(Simulation):
         :param step: current simulation iteration
         """
 
-        measure = run_measure(
-            self.graph_, self.prm['robust_measure'],
-            backend=self.prm['backend'],
-            edge_fields=self.edge_fields,
-            min_gpu_nodes=self.prm['min_gpu_nodes']
-        )
+        measure = self._measure(self.graph_)
 
         if not self._record_history:
             self.sim_info[step] = {'measure': measure}

@@ -134,7 +134,9 @@ Choosing the reference
 
 For hop counts and unit spectral weights use :math:`b=1` implicitly.
 When the corresponding role is mapped, supply ``weight_bound=b``,
-a positive finite ceiling on **every** edge of **every** candidate.
+a positive finite ceiling on the intact graph and every scored graph.
+Search checks proposed links before screening, including candidates
+that never reach the shortlist.
 A missing or exceeded bound raises ``ValueError``. A bound on strength
 does not apply to travel time. Changing a network's maximum weight can
 change candidate rankings if the scale is recalculated after each edit.
@@ -191,12 +193,17 @@ Set ``measure_options`` per metric. The ``normalized`` option scales
 An empty denominator gives an undefined value for these comparisons.
 Use ``weighted_transitivity`` for the closed share of wedge weight
 with the arithmetic mean of the two positive incident strengths.
+With no positive wedge, both weighted and ordinary transitivity return zero.
 
 For ``vertex_score``, use ``kind="strength"`` with ``normalized=True``
 and ``weight_bound`` for the share of maximum strength. The normalized
 harmonic score averages reciprocal distances over other nodes. Supply
 ``ideal_efficiency`` for the corresponding mean ideal value from that node.
-For Katz and eigenvector scores, ``sum_one=True`` gives node shares.
+For Katz and eigenvector scores, ``sum_one=True`` divides each entry by
+the vector sum. A zero total gives ``None``. Signed Katz inputs can
+produce negative shares or shares above one. Uniformly changing strength
+units preserves the eigenvector shares. For Katz, account for the change
+in units when choosing the attenuation parameter.
 
 Three distinct objectives require their own names.
 
@@ -217,6 +224,9 @@ capacity and divides by the positive original total. Use
 ``graph_tiger.service.service_over_time`` with interval amounts and
 a fraction target to compute duration-weighted availability, first
 observed recovery, recovery relative to a deadline and the unmet share.
+At a target of one, the full requested amount must be served. Boolean
+observations are invalid. Rescale the inputs if the absolute unmet amount
+or recovery time exceeds the floating-point range.
 
 Disconnected graphs retain infinite resistance, negative infinite log
 tree count and undefined diameter and mean distance. With fewer than

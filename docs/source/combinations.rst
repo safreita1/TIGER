@@ -216,7 +216,9 @@ capacities and leaves the trigger in place. The direct Crucitti and local
 models require a node attack when using an attack selector. Explicit
 ``initial_failures`` are available for direct local load sharing.
 ``legacy_redistribution`` is a direct cascade option only. Direct ``Diffusion``
-returns infected counts for SIS and recovered counts for SIR. Use the
+returns infected counts for SIS and recovered counts for SIR by default.
+See :doc:`simulation scales <api-simulations>` for population fractions,
+weighted scores and the reference for Crucitti efficiency. Use the
 timeline metrics above to compare both models on the same outcome.
 
 **Missing measurements.** A disrupted network can have no route between
@@ -304,8 +306,11 @@ at the risk of excluding the best one. See :ref:`plan-07` for an example
 where this happens and :ref:`plan-12` for a verified shortlist.
 
 The two screens and the update in the table belong inside ``numerics``
-and require a search without scenarios. MIOBI, probe screening and
-low-rank updates accept only ``normalized`` in the objective's options.
+and require a search without scenarios. For normalized natural connectivity,
+MIOBI accepts ``weight_bound`` with mapped strengths. For normalized
+``log_spanning_trees``, probe screening and low-rank updates accept
+``weight_unit`` with mapped conductances. Use a common reference
+for the intact graph and all candidates, including discarded proposals.
 For :ref:`supported measures <measure-normalization>`, the divisor stays
 fixed across edge edits of the same order. Low-rank updates scale the
 change and verify the winner in the requested units.

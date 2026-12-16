@@ -200,6 +200,18 @@ def _electrical(graph, name, weight, source=None, target=None, normalized=False,
         return -math.inf
     if len(graph) == 1:
         return 0.
+    if name == 'log_spanning_trees' and graph.number_of_edges() == len(graph) - 1:
+        # A connected tree has exactly one spanning tree, regardless of its shape.
+        if not weight:
+            return 0.
+        unit = float(weight_unit) if weight_unit is not None else 1.
+
+        def log_ratio(value):
+            ratio = value / unit
+            return math.log(ratio) if 0 < ratio < math.inf else math.log(value) - math.log(unit)
+
+        value = math.fsum(log_ratio(data[weight]) for _, _, data in graph.edges(data=True))
+        return value / len(graph) if normalized else value
     fields = {'conductance': weight} if weight else None
     matrix = get_laplacian(graph, fields)[:-1, :-1].tocsc()
     factor = splu(matrix, permc_spec='MMD_AT_PLUS_A')

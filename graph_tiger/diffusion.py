@@ -94,6 +94,7 @@ class Diffusion(Simulation):
         self.vaccinated = set()
         self.infected = set()
 
+        self._configure_measure(counts=True)
         self._prepare_plots()
 
         self.reset_simulation()
@@ -270,7 +271,7 @@ class Diffusion(Simulation):
                    for i in range(jobs)]
         run = partial(_diffusion_batch, sources, targets, initial, prm['model'],
                       prm['steps'], self._transmission(nodes, sources, targets), prm['d'], prm['c'])
-        results = [curve for curves in simulation_batches(run, batches) for curve in curves]
+        results = [self._count_series(curve) for curves in simulation_batches(run, batches) for curve in curves]
         self._reset_rng.set_state(rng.get_state())
         return results
 
@@ -331,7 +332,7 @@ class Diffusion(Simulation):
         else:
             history = [self.sim_info[step]['recovered'] for step in range(self.prm['steps'] + 1)]
 
-        return history
+        return self._count_series(history)
 
 def main():
     graph = as_733()

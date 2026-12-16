@@ -194,6 +194,12 @@ Completed on `codex/correctness-remediation` for the 0.4.0 release candidate.
 
 ### Measure normalization follow-up for 0.9.0
 
+- MEA-02, MEA-05 through MEA-07, CAS-07, CAS-08, DOC-01 and TST-01.
+  Verify references before screening and at each observation. Cover
+  shared edge fields, exact tree ties, signed shares and interval arithmetic.
+  Run `python -m tests.experiments.scenarios.measure_matrix 4` and repeat
+  with `4 native` for policy pairs, model schedules and direct trajectories.
+
 - MEA-02, MEA-05 through MEA-07, DOC-01, TST-01. Extend the first set of
   divisors below to fixed weight bounds and explicit references. Verify
   graph-order versus degree normalization, weight units, ideal distances,

@@ -227,6 +227,15 @@ def test_edge_field_device_parity():
         assert gpu.run_single_sim() == cpu.run_single_sim()
         if cls is Diffusion:
             assert cpu.infected == gpu.infected and cpu.vaccinated == gpu.vaccinated
+        cpu = cls(graph, backend='cpu', normalized=True, **params)
+        gpu = cls(graph, backend='gpu', normalized=True, **params)
+        assert gpu.run_single_sim() == cpu.run_single_sim()
+    for cls in [Attack, Defense, Cascading]:
+        params = dict(runs=1, steps=2, k_a=1, attack='id_node', edge_fields=fields,
+                      robust_measure='spectral_radius', normalized=True, weight_bound=2, raw=True)
+        cpu = cls(graph, backend='cpu', **params).run_single_sim()
+        gpu = cls(graph, backend='gpu', **params).run_single_sim()
+        assert gpu == pytest.approx(cpu, rel=1e-6)
     if networkx_gpu_status()['available']:
         # Ignore a misleading default weight and converge on long, nearly tied paths.
         for u, v in graph.edges:

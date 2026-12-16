@@ -27,27 +27,40 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
         cumulative unmet amount and its demand share. Unobserved recovery is None.
     """
 
-    demand, served = list(demand), list(served)
-    durations = [1] * len(demand) if durations is None else list(durations)
+    def number(value):
+        value = native_number(value)
+        if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
+            raise ValueError('service observations and references must be finite numbers')
+        return value
+
+    demand, served = list(map(number, demand)), list(map(number, served))
+    durations = [1] * len(demand) if durations is None else list(map(number, durations))
+    target = number(target)
+    deadline = None if deadline is None else number(deadline)
     if not demand or len(demand) != len(served) or len(demand) != len(durations):
         raise ValueError('supply one demand, amount served and duration per interval')
-    if not isinstance(target, Real) or not 0 <= target <= 1 or (deadline is not None and not _positive(deadline)):
+    if not 0 <= target <= 1 or (deadline is not None and deadline <= 0):
         raise ValueError('supply a target in [0, 1] and a positive deadline')
-    elapsed = available = unmet = requested = 0.
-    recovery = None
+    available = []
     for d, s, dt in zip(demand, served, durations):
-        if not _positive(d) or not _positive(dt) or not isinstance(s, Real) or not 0 <= s <= d:
+        if d <= 0 or dt <= 0 or not 0 <= s <= d:
             raise ValueError('positive demand and duration and a served amount within demand are required')
-        if s / d >= target:
-            if recovery is None:
-                recovery = elapsed
-            available += dt
-        elapsed += dt
-        unmet += d - s
-        requested += d
+        available.append(s == d if target == 1 else s / d >= target)
+    # Only ratios require total duration and demand. Express both in bounded units.
+    time_scale, amount_scale = max(durations), max(demand)
+    elapsed = math.fsum(dt / time_scale for dt in durations)
+    uptime = math.fsum(dt / time_scale for dt, ok in zip(durations, available) if ok)
+    requested = math.fsum(d / amount_scale for d in demand)
+    try:
+        recovery = math.fsum(durations[:available.index(True)]) if any(available) else None
+        unmet = math.fsum(d - s for d, s in zip(demand, served))
+    except OverflowError as error:
+        raise ValueError('rescale amounts or durations to represent service totals') from error
     ratio = recovery / deadline if recovery is not None and deadline is not None else None
-    return dict(availability=available / elapsed, recovery_time=recovery, recovery_ratio=ratio,
-                unmet_demand=unmet, unmet_share=unmet / requested)
+    if ratio is not None and not math.isfinite(ratio):
+        raise ValueError('recovery ratio exceeds the representable range')
+    return dict(availability=uptime / elapsed, recovery_time=recovery, recovery_ratio=ratio,
+                unmet_demand=unmet, unmet_share=unmet / amount_scale / requested)
 
 
 def _trips(trips):

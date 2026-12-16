@@ -9,6 +9,13 @@ below before comparing results with 0.8.0.
 
 ### Optional measure normalization
 
+- Apply the selected scale throughout simulation curves, including repeated
+  runs and plots. Counts default to their original units. Use `normalized=True`
+  for population fractions and supply an ideal efficiency for Crucitti.
+- Validate fixed bounds before screening edge edits. Preserve eigenvector
+  shares across strength units, avoid spending on numerical tree ties and
+  protect service ratios from overflow in fixed-width inputs.
+
 - Support shared bounds for weighted distances, clustering and spectral scores.
   Add ideal efficiency, size-scaled algebraic connectivity and explicit
   relative spectral, conductance and normalized Laplacian objectives.

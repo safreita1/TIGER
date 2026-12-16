@@ -154,7 +154,127 @@ def test_unit_reference_and_screening():
                  measure_options={'diameter': dict(normalized=True, weight_bound=.1)})
 
 
+def test_score_scale_and_option_validation():
+    graph = nx.path_graph(5)
+    fields = {'strength': 'x'}
+    for x in [1e-9, 1, 1000]:
+        nx.set_edge_attributes(graph, x, 'x')
+        options = dict(node=3, kind='eigenvector', sum_one=True)
+        plan = optimize(graph, 'add_edge', 1, 'vertex_score', 'maximize', edge_fields=fields,
+                        edge_attributes={'x': x}, measure_options={'vertex_score': options})
+        assert plan['actions'][0]['added'] == [(1, 3)]
+        assert math.isclose(plan['after'], .26759188, rel_tol=1e-5)
+    zero = dict(node=0, kind='katz', beta=0, sum_one=True)
+    assert evaluate(graph, metrics='vertex_score', measure_options={'vertex_score': zero})['scores']['vertex_score'] is None
+    for options in [dict(kind='eigenvector', sum_one='False'), dict(kind='strength', weight_bound=-1),
+                    dict(kind='degree', weight='x'), dict(kind='strength', sum_one=True)]:
+        with np.testing.assert_raises(ValueError):
+            evaluate(graph, metrics='vertex_score', measure_options={'vertex_score': dict(options, node=0)},
+                     edge_fields=fields)
+    for graph in [nx.path_graph(3), nx.empty_graph(3), nx.Graph()]:
+        with np.testing.assert_raises(ValueError):
+            evaluate(graph, metrics='diameter', measure_options={'diameter': dict(weight_bound=-1)})
+    pair = nx.path_graph(2)
+    nx.set_edge_attributes(pair, 1, 'x')
+    for mapping in [fields, None]:
+        assert evaluate(pair, metrics='weighted_transitivity', edge_fields=mapping)['scores']['weighted_transitivity'] == 0
+
+
+def test_fixed_bound_before_screening():
+    graph = nx.path_graph(10)
+    nx.set_edge_attributes(graph, 1, 'x')
+    name = 'natural_connectivity'
+    for method, numerics in [('greedy', {}), ('greedy', dict(screen=dict(method='first_order', keep=1))),
+                             ('miobi', {})]:
+        with np.testing.assert_raises(ValueError):
+            optimize(graph, 'add_edge', 1, name, 'maximize', method=method, numerics=numerics,
+                     edge_fields={'strength': 'x'}, edge_attributes=lambda u, v: {'x': 1.001 if {u, v} == {0, 9} else 1},
+                     measure_options={name: dict(normalized=True, weight_bound=1)})
+    with np.testing.assert_raises(ValueError):
+        evaluate(graph, metrics=name, edge_fields={'strength': 'x'}, scenarios={'remove_nodes': list(graph)},
+                 measure_options={name: dict(normalized=True, weight_bound=.5)})
+
+
+def test_shared_reference_fields():
+    graph = nx.complete_graph(4)
+    nx.set_edge_attributes(graph, 2, 'x')
+    fields = dict(strength='x', conductance='x', distance='x', cost='x')
+    options = {name: dict(normalized=True, weight_bound=4) for name in [
+        'spectral_radius', 'algebraic_connectivity', 'average_distance', 'diameter']}
+    options['relative_conductance'] = dict(weight_bound=4)
+    scores = evaluate(graph, metrics=list(options), edge_fields=fields, measure_options=options)['scores']
+    for name, target in zip(options, [.5, .5, .3, 1 / 6, .5]):
+        assert math.isclose(scores[name], target)
+    assert all(data['x'] == 2 for _, _, data in graph.edges(data=True))
+    for length in [1e-308, 1e308]:
+        graph = nx.path_graph(4)
+        nx.set_edge_attributes(graph, length, 'x')
+        value = run_measure(graph, 'average_inverse_distance', edge_fields={'distance': 'x'},
+                            raw=True, normalized=True, ideal_efficiency=1 / length)
+        assert math.isclose(value, 13 / 18)
+
+
+def test_signed_shares_and_missing_vertices():
+    graph = nx.path_graph(2)
+    for beta, expected in [({0: 1, 1: -1}, None), ({0: 2, 1: -1}, 2)]:
+        options = dict(kind='katz', node=0, alpha=0, beta=beta, sum_one=True)
+        assert evaluate(graph, metrics='vertex_score', measure_options={'vertex_score': options}
+                        )['scores']['vertex_score'] == expected
+    for name, options in [('vertex_score', dict(kind='strength', node=9, weight='x')),
+                          ('diameter', dict(weight_unit=-1)), ('node_connectivity', dict(sum_one=True))]:
+        with np.testing.assert_raises(ValueError):
+            evaluate(nx.Graph(), metrics=name, measure_options={name: options})
+
+
+def test_log_tree_ties():
+    name = 'log_spanning_trees'
+    for method, numerics in [('greedy', {}), ('greedy', {'update': 'low_rank'}), ('joint', {})]:
+        for spend in ['up_to', 'exact']:
+            graph = nx.path_graph(7)
+            plan = optimize(graph, 'rewire_edge', 1, name, 'maximize', method=method, numerics=numerics,
+                            mode='fixed_endpoint', connectivity='require', spend=spend,
+                            measure_options={name: dict(normalized=True)})
+            assert plan['before'] == plan['after'] == 0
+            assert plan['spent'] == (spend == 'exact')
+    for unit in [1e-150, 1., 1e150]:
+        nx.set_edge_attributes(graph, unit, 'g')
+        options = {name: dict(normalized=True, weight_unit=unit)}
+        plan = optimize(graph, 'rewire_edge', 1, name, 'maximize', mode='fixed_endpoint',
+                        edge_attributes={'g': unit}, edge_fields={'conductance': 'g'},
+                        measure_options=options, connectivity='require')
+        assert plan['spent'] == plan['before'] == plan['after'] == 0
+
+
+def test_service_numeric_limits():
+    from graph_tiger.service import service_over_time
+
+    for dtype in [np.float16, np.float64]:
+        d = np.array([40000, 40000], dtype=dtype)
+        assert service_over_time(iter(d), d / 2, .5, durations=d) == dict(
+            availability=1, recovery_time=0, recovery_ratio=None, unmet_demand=40000, unmet_share=.5)
+    assert service_over_time([10**18], [10**18 - 1], 1)['availability'] == 0
+    for args in [([True], [1], 1), ([1], [np.bool_(True)], 1), ([1], [1], False),
+                 ([1], [1], 1, [True]), ([1], [1], 1, [1], True)]:
+        with np.testing.assert_raises(ValueError):
+            service_over_time(*args)
+    huge = service_over_time([1e308] * 2, [5e307] * 2, .5, durations=[1e308] * 2)
+    assert huge['availability'] == 1 and huge['unmet_share'] == .5
+    graph = nx.complete_graph(4)
+    nx.set_edge_attributes(graph, 4e307, 'x')
+    scores = evaluate(graph, metrics=['average_distance', 'available_capacity_fraction'],
+                      edge_fields=dict(distance='x', capacity='x'),
+                      measure_options={'average_distance': dict(normalized=True, weight_bound=4e307)})['scores']
+    assert math.isclose(scores['average_distance'], .6)
+    assert scores['available_capacity_fraction'] == 1
+
+
 def main():
+    test_signed_shares_and_missing_vertices()
+    test_shared_reference_fields()
+    test_log_tree_ties()
+    test_score_scale_and_option_validation()
+    test_fixed_bound_before_screening()
+    test_service_numeric_limits()
     test_service_reference_populations()
     test_unit_reference_and_screening()
     test_support_and_strength_conventions()

@@ -6,6 +6,51 @@ The simulation classes share the same run and plotting methods. Use ``run_single
 See :ref:`weighted-plans` for the shared ``edge_fields`` argument, supported
 roles and a worked example.
 
+Choosing the scale of a simulation curve
+----------------------------------------
+
+On a three-node path, losing the middle node leaves two isolated nodes.
+The largest component has size one, half the surviving population and
+one third of the original population. Choose the denominator that answers
+your question before averaging runs.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.attacks import Attack
+
+   graph = nx.path_graph(3)
+   nx.set_edge_attributes(graph, 2, "minutes")
+   sim = Attack(graph, steps=1, attack="id_node", normalized=True)
+   assert sim.run_single_sim() == [1, 0.5]
+
+   options = {"diameter": {"normalized": True, "weight_bound": 4, "raw": True}}
+   sim = Attack(graph, steps=1, attack="id_node", edge_fields={"distance": "minutes"},
+                robust_measure="diameter", measure_options=options)
+   assert sim.run_single_sim() == [0.5, None]
+
+The intact path takes four minutes. Its reference is two links at four
+minutes each. After the failure, diameter is undefined. A mean curve
+keeps ``None`` at a step if any run has an undefined observation.
+
+* ``Attack``, ``Defense`` and the Motter–Lai, local load sharing and legacy
+  cascades use ``robust_measure``. Pass ``normalized``, ``weight_bound``,
+  ``ideal_efficiency`` and ``raw`` directly or put them under that key in
+  ``measure_options``. Supply each setting once. See :ref:`measure-normalization`
+  for the supported combinations. Set ``raw=True`` to keep full precision
+  before averaging. Use ``edge_attributes`` for the mapped values of new links.
+* Crucitti reports network efficiency over surviving pairs. With
+  ``normalized=True``, supply a positive ``ideal_efficiency`` in the same
+  units. The ratio can exceed one if the chosen reference is lower.
+* Diffusion and influence return counts by default. With ``normalized=True``,
+  they divide the infected (SIS), recovered (SIR), active or tracked-state
+  count by the initial population. The stored state counts stay intact.
+  Use ``evaluate`` with a timeline to score structural measures alongside
+  these outcomes.
+
+Built-in plots convert ordinary component sizes and counts to fractions
+of the original population. They leave normalized curves unchanged.
+
 .. raw:: html
 
    <p>Expand an entry for parameters, return values and source code. <a href="api.html">All modules</a>.</p><label for="api-filter">Filter functions and methods</label><input id="api-filter" type="search" placeholder="Name, parameter, or description"><p id="api-count" aria-live="polite"></p><div class="api-module" id="module-simulations"><details class="api-entry" id="api-simulations-Simulation"><summary><code>Simulation(graph, runs, steps, **kwargs)</code></summary><div class="api-body"><p>Base class for attack, defense, cascade, epidemic and influence simulations. Construct the subclass for the process you want to study.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>Undirected simple NetworkX graph. See Network inputs for node ordering, conversions, and weight conventions.</td></tr><tr><td><code>runs</code></td><td>Positive integer; number of realizations for run_simulation, default 10 in simulation subclasses.</td></tr><tr><td><code>steps</code></td><td>Nonnegative transition limit. Returned trajectories have steps+1 entries, including index 0.</td></tr><tr><td><code>seed</code></td><td>Integer or None (default 1 for simulations). Initializes per-instance random generators; resets advance to a new reproducible realization.</td></tr><tr><td><code>plot_transition</code></td><td>Boolean, default False. Save selected first-run snapshots.</td></tr><tr><td><code>gif_animation</code></td><td>Boolean, default False. Write an MP4 with FFmpeg on Linux, macOS or Windows.</td></tr><tr><td><code>gif_snaps</code></td><td>Boolean, default False. With <code>gif_animation=True</code>, also save PDF frames in <code>gif_snaps/</code>.</td></tr><tr><td><code>node_style</code></td><td>Use <code>None</code> for supplied coordinates or automatic placement. Choose <code>force_atlas</code> with the visualization extra.</td></tr><tr><td><code>edge_style</code></td><td>None (straight edges) or bundled (optional dependency).</td></tr><tr><td><code>fa_iter</code></td><td>Positive integer, default 200; ForceAtlas2 iterations.</td></tr><tr><td><code>n_jobs</code></td><td>CPU processes for independent repetitions. Use 1 for serial execution (default), a positive count, -1 for all available CPUs, or <a href="parallelism.html#simulation-sweeps"><code>auto</code> for a size-based budget</a>.</td></tr></tbody></table></div><p><strong>Returns</strong> A configured Simulation instance. Construction initializes the graph, state and random generators.</p><p><a href="reproducibility.html#outputs-and-history">Output shapes, state lifecycle, stopping and random-seed conventions</a></p><details class="source-code"><summary>View source code</summary><pre><code>class Simulation:

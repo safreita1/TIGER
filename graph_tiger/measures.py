@@ -63,12 +63,8 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     if backend == 'gpu' and measure not in _GPU_CAPABLE_MEASURES:
         raise ValueError("measure '{}' has no GPU implementation".format(measure))
 
-    if weight_bound is not None and (not normalized or measure not in {
-            'average_distance', 'diameter', 'spectral_radius', 'natural_connectivity',
-            'algebraic_connectivity', 'average_clustering_coefficient'}):
-        raise ValueError('weight_bound requires a supported normalized measure')
-    if ideal_efficiency is not None and (measure != 'average_inverse_distance' or not normalized):
-        raise ValueError('ideal_efficiency requires normalized average_inverse_distance')
+    _validate_references(measure, dict(normalized=normalized, weight_bound=weight_bound,
+                                       ideal_efficiency=ideal_efficiency))
     graph, fields = validated_graph(graph, edge_fields)
     if (('distance' in fields and measure in ['average_vertex_betweenness', 'average_edge_betweenness'])
             or ('strength' in fields and measure == 'average_clustering_coefficient')):
@@ -117,11 +113,56 @@ def _bound(options):
     return 1. if options.get('weight_bound') is None else float(options['weight_bound'])
 
 
+def _validate_references(name, options):
+    """Check references before disconnected, empty or screened cases can skip scoring."""
+    normalized = options.get('normalized', False)
+    if not isinstance(normalized, (bool, np.bool_)):
+        raise ValueError('normalized must be a boolean')
+    kind = options.get('kind') if name == 'vertex_score' else None
+    if 'sum_one' in options and kind not in ('eigenvector', 'katz'):
+        raise ValueError('sum_one requires Katz or eigenvector centrality')
+    if 'weight_unit' in options and name != 'log_spanning_trees':
+        raise ValueError('weight_unit requires log_spanning_trees')
+    if options.get('ideal_efficiency') is not None:
+        if not normalized or (name != 'average_inverse_distance' and kind != 'harmonic'):
+            raise ValueError('ideal_efficiency requires normalized inverse distance or harmonic centrality')
+        _positive_reference(options['ideal_efficiency'], 'ideal_efficiency')
+    if options.get('weight_bound') is not None:
+        role = {'average_distance': 'distance', 'diameter': 'distance', 'spectral_radius': 'strength',
+                'natural_connectivity': 'strength', 'average_clustering_coefficient': 'strength',
+                'algebraic_connectivity': 'conductance', 'relative_conductance': 'conductance'}.get(name)
+        if kind == 'strength':
+            role = 'strength'
+        if not role or (not normalized and name != 'relative_conductance'):
+            raise ValueError('weight_bound requires a supported normalized measure')
+        _positive_reference(options['weight_bound'], 'weight_bound')
+        return role
+
+
+def _in_bound_units(graph, options, role, bound=None):
+    """Scale homogeneous inputs before path sums or matrix operations can overflow."""
+    if bound is None:
+        bound = _bound(options)
+    if bound == 1:
+        return graph, options.get('edge_fields')
+    key = options['edge_fields'][role]
+    graph = graph.copy()
+    for _, _, data in graph.edges(data=True):
+        value = data[key] / bound
+        if not value and data[key]:
+            raise ValueError('edge weight underflows relative to the reference scale')
+        data[key] = value
+    # Other roles can use the same input attribute, e.g. an integral cost.
+    return graph, {role: key}
+
+
 def _normalized(graph, options, role=None):
     """Only the edge role used in this calculation can invalidate an unweighted bound."""
     flag = options.get('normalized', False)
     if not isinstance(flag, (bool, np.bool_)):
         raise ValueError('normalized must be a boolean')
+    if options.get('weight_bound') is not None and not flag:
+        raise ValueError('weight_bound requires a normalized score')
     if flag:
         if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph):
             raise ValueError('normalized scores require a simple undirected graph without loops')
@@ -248,8 +289,9 @@ def avg_distance(graph, **kwargs):
     if len(graph) == 0:
         return None
 
+    graph, fields = _in_bound_units(graph, kwargs, 'distance')
     statistics = get_shortest_path_statistics(
-        graph, edge_fields=kwargs.get('edge_fields'), backend=kwargs.get('backend', 'cpu'),
+        graph, edge_fields=fields, backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
         block_size=kwargs.get('distance_block_size', 1024),
         operation='average_distance'
@@ -258,7 +300,7 @@ def avg_distance(graph, **kwargs):
     if statistics['reachable_pairs'] != pairs:
         raise nx.NetworkXError('Graph is not connected.')
     mean = statistics['distance_sum'] / max(1, pairs)
-    return _value(3 * (mean / _bound(kwargs)) / (len(graph) + 1) if normalized else mean, kwargs)
+    return _value(3 * mean / (len(graph) + 1) if normalized else mean, kwargs)
 
 
 def avg_inverse_distance(graph, **kwargs):
@@ -279,8 +321,17 @@ def avg_inverse_distance(graph, **kwargs):
     if len(graph) <= 1:
         return 0
 
+    fields = kwargs.get('edge_fields') or {}
+    if normalized and 'distance' in fields:
+        # Change length units in both the paths and the inverse-distance reference.
+        key = fields['distance']
+        scale = max((data[key] for _, _, data in graph.edges(data=True)), default=1.)
+        graph, fields = _in_bound_units(graph, kwargs, 'distance', scale)
+        ideal *= scale
+        if not 0 < ideal < np.inf:
+            raise ValueError('rescale distances and ideal_efficiency to avoid overflow or underflow')
     statistics = get_shortest_path_statistics(
-        graph, edge_fields=kwargs.get('edge_fields'), backend=kwargs.get('backend', 'cpu'),
+        graph, edge_fields=fields, backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
         block_size=kwargs.get('distance_block_size', 1024),
         operation='average_inverse_distance'
@@ -303,8 +354,9 @@ def diameter(graph, **kwargs):
     if len(graph) == 0:
         return None
 
+    graph, fields = _in_bound_units(graph, kwargs, 'distance')
     statistics = get_shortest_path_statistics(
-        graph, edge_fields=kwargs.get('edge_fields'), backend=kwargs.get('backend', 'cpu'),
+        graph, edge_fields=fields, backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
         block_size=kwargs.get('distance_block_size', 1024),
         operation='diameter'
@@ -313,7 +365,7 @@ def diameter(graph, **kwargs):
     if statistics['reachable_pairs'] != pairs:
         raise nx.NetworkXError('Graph is not connected.')
     if normalized:
-        return _value(statistics['diameter'] / _bound(kwargs) / max(1, len(graph) - 1), kwargs)
+        return _value(statistics['diameter'] / max(1, len(graph) - 1), kwargs)
     return statistics['diameter']
 
 
@@ -465,8 +517,9 @@ def spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kw
     if len(graph) == 0:
         return 0
 
+    graph, fields = _in_bound_units(graph, kwargs, 'strength')
     lam = get_adjacency_spectrum(
-        graph, edge_fields=kwargs.get('edge_fields'), k=1, which='LA', eigvals_only=True, backend=backend,
+        graph, edge_fields=fields, k=1, which='LA', eigvals_only=True, backend=backend,
         min_gpu_nodes=min_gpu_nodes, use_gpu=use_gpu,
         operation='spectral_radius'
     )
@@ -474,7 +527,7 @@ def spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kw
     idx = lam.argsort()[::-1]  # sort descending algebraic
     lam = lam[idx]
 
-    return _value(lam[0] / _bound(kwargs) / max(1, len(graph) - 1) if normalized else lam[0], kwargs)
+    return _value(lam[0] / max(1, len(graph) - 1) if normalized else lam[0], kwargs)
 
 
 def spectral_gap(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs):
@@ -657,14 +710,15 @@ def algebraic_connectivity(graph, **kwargs):
     if len(graph) < 2 or not nx.is_connected(graph):
         return 0
 
+    graph, fields = _in_bound_units(graph, kwargs, 'conductance')
     lam = get_laplacian_spectrum(
-        graph, edge_fields=kwargs.get('edge_fields'), k=2, backend=kwargs.get('backend', 'cpu'),
+        graph, edge_fields=fields, k=2, backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
         use_gpu=kwargs.get('use_gpu'),
         operation='algebraic_connectivity'
     )
 
-    return _value(lam[1] / _bound(kwargs) / len(graph) if normalized else lam[1], kwargs)
+    return _value(lam[1] / len(graph) if normalized else lam[1], kwargs)
 
 
 def num_spanning_trees(graph, k=np.inf, **kwargs):

@@ -77,6 +77,7 @@ class Influence(Simulation):
         self.node_index = {node: index for index, node in enumerate(self.node_order)}
         self.validate_parameters()
 
+        self._configure_measure(counts=True)
         self._prepare_plots()
         self.reset_simulation()
 
@@ -579,7 +580,7 @@ class Influence(Simulation):
     def run_single_sim(self):
         """Run one realization for the configured number of steps.
 
-        :return: active counts for progressive models or tracked-state counts otherwise
+        :return: active or tracked-state counts, or their population fractions when normalized
         """
         if self.prm['model'] == 'voter':
             self.track_simulation(0)
@@ -601,7 +602,7 @@ class Influence(Simulation):
             field = 'active'
         else:
             field = 'tracked'
-        return [self.sim_info[step][field] for step in range(self.prm['steps'] + 1)]
+        return self._count_series([self.sim_info[step][field] for step in range(self.prm['steps'] + 1)])
 
     def get_plot_title(self, step):
         """Return a stable filename stem for an influence plot."""

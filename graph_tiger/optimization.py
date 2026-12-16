@@ -14,6 +14,7 @@ from graph_tiger.evaluation import evaluate, _apply, _fingerprint, _Infeasible, 
 from graph_tiger.edge_manipulation import _verified_swaps, _trial_swap, _fiedler, _swap_filter
 from graph_tiger.utils import _natural_connectivity, get_laplacian
 from graph_tiger.indices import resistance_estimates, _low_rank_scores
+from graph_tiger.measures import _validate_references, _normalized
 
 
 def _pool(graph, action, mode, candidates):
@@ -143,7 +144,7 @@ def _sets(pool, budget, cost, scores, sign, exact, width, limit):
         frontier = [item for item, value in pending]
 
 
-def _rank(scores, sign):
+def _rank(scores, sign, abs_tol=0.):
     """Retain proposal order for numerical ties without rounding reported gains."""
 
     ordered = sorted(range(len(scores)), key=lambda i: -sign * scores[i][1])
@@ -151,7 +152,7 @@ def _rank(scores, sign):
     while start < len(ordered):
         stop = start + 1
         top = scores[ordered[start]][1]
-        while stop < len(ordered) and math.isclose(scores[ordered[stop]][1], top, rel_tol=1e-12):
+        while stop < len(ordered) and math.isclose(scores[ordered[stop]][1], top, rel_tol=1e-12, abs_tol=abs_tol):
             stop += 1
         for i in sorted(ordered[start:stop]):
             yield scores[i]
@@ -391,6 +392,16 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     def score(actions):
         return next(scores([(None, actions)], 1))[1]
 
+    bounds = {}
+    for metric in options['metrics']:
+        if isinstance(metric, str):
+            settings = (measure_options or {}).get(metric, {})
+            if isinstance(settings, dict) and settings.get('weight_bound') is not None:
+                role = _validate_references(metric, settings)
+                _normalized(graph, dict(settings, normalized=True, edge_fields=fields), role)
+                key = fields[role]
+                bounds[key] = min(bounds.get(key, math.inf), float(settings['weight_bound']))
+
     def pool_for(current):
         moves = _pool(current, action, mode, candidates)
         pool = list(islice(moves, max_evaluations + 1))
@@ -404,6 +415,9 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                 if len(move['attributes']) != len(added):
                     raise ValueError('supply one attribute dictionary per addition')
                 move['attributes'] = [validate_data(data, fields) for data in move['attributes']]
+                for key, bound in bounds.items():
+                    if any(data[key] > bound for data in move['attributes']):
+                        raise ValueError(f'{key} exceeds weight_bound')
             if priced:
                 key = fields['cost']
                 if added:
@@ -430,8 +444,14 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
         before = score([])
     if before is None:
         raise ValueError('baseline objective must be finite and defined')
+
+    # A log determinant near zero can lose a few ulps per term to cancellation.
+    abs_tol = 0.
+    if objective == 'log_spanning_trees':
+        abs_tol = 8 * np.finfo(float).eps * (1 if objective_options.get('normalized') else len(graph))
+
     def improves(value):
-        return sign * (value - best) > 0 and not math.isclose(value, best, rel_tol=1e-12)
+        return sign * (value - best) > 0 and not math.isclose(value, best, rel_tol=1e-12, abs_tol=abs_tol)
 
     best, selected, spent = before, [], 0
     reason = 'budget'
@@ -568,9 +588,9 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                         updated = None
                     if updated is not None:
                         metadata['updates'] += len(updated)
-                        move, predicted = next(_rank(updated, sign))
+                        move, predicted = next(_rank(updated, sign, abs_tol))
                         verified = score(selected + [move])
-                        if verified is not None and math.isclose(verified, predicted, rel_tol=1e-9):
+                        if verified is not None and math.isclose(verified, predicted, rel_tol=1e-9, abs_tol=abs_tol):
                             ranking = [(move, verified)]
                     if ranking is None:
                         metadata['fallbacks'] += 1
@@ -579,7 +599,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                     for move, value in scores((move, selected + [move]) for move in pool):
                         if value is not None:
                             ranking.append((move, value))
-                    ranking = list(_rank(ranking, sign))
+                    ranking = list(_rank(ranking, sign, abs_tol))
 
             chosen = None
             for index, (move, value) in enumerate(ranking):

@@ -268,7 +268,19 @@ def test_plot_preserves_absolute_measure_units():
         assert len(list(Path(directory).glob('*results.pdf'))) == 1
 
 
+def test_plot_preserves_normalized_series():
+    from unittest.mock import patch
+    from graph_tiger.attacks import Attack
+
+    model = Attack(karate(), steps=2, normalized=True)
+    with tempfile.TemporaryDirectory() as directory, patch.object(plt, 'plot', wraps=plt.plot) as draw:
+        model.save_dir = directory
+        model.plot_results([1., .75, .5])
+        draw.assert_called_once_with([1., .75, .5])
+
+
 def main():
+    test_plot_preserves_normalized_series()
     test_plot_preserves_absolute_measure_units()
     test_small_process_plots_and_no_video_path()
     test_simulation_examples_run_the_requested_interventions()

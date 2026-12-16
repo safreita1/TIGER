@@ -5,7 +5,6 @@ from itertools import combinations, permutations
 
 from graph_tiger._edge_fields import attribute_source, degree_factors, validated_graph
 from graph_tiger.graphs import graph_loader
-from graph_tiger.measures import run_measure
 from graph_tiger.simulations import Simulation
 from graph_tiger.edge_manipulation import get_edge_netgel, _apply_defense_step
 from graph_tiger.attacks import get_node_ns as get_node_ns_attack
@@ -670,6 +669,7 @@ class Defense(Simulation):
                 and self.prm['min_gpu_nodes'] < 0):
             raise ValueError('min_gpu_nodes must be nonnegative')
 
+        self._configure_measure()
         self._prepare_plots()
 
         self.attacked = []
@@ -736,12 +736,7 @@ class Defense(Simulation):
          :param step: current simulation iteration
          """
 
-        measure = run_measure(
-            self.graph_, self.prm['robust_measure'],
-            backend=self.prm['backend'],
-            edge_fields=self.edge_fields,
-            min_gpu_nodes=self.prm['min_gpu_nodes']
-        )
+        measure = self._measure(self.graph_)
 
         if not self._record_history:
             self.sim_info[step] = {'measure': measure}

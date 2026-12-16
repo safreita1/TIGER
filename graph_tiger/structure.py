@@ -2,11 +2,12 @@
 
 from bisect import bisect_right
 from itertools import combinations, islice
-from math import isfinite
+from math import fsum, isfinite
 from numbers import Integral, Real
 from random import Random
 
 import networkx as nx
+import numpy as np
 
 from graph_tiger._edge_fields import normalized_strength, validated_graph
 from graph_tiger._parallel import ordered, workers
@@ -155,13 +156,28 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
                'katz': nx.katz_centrality, 'pagerank': nx.pagerank,
                'harmonic': nx.harmonic_centrality, 'betweenness': nx.betweenness_centrality,
                'core': nx.core_number}
+    if 'weight' in options or 'distance' in options:
+        raise ValueError('use edge_fields for centrality')
+    if 'sum_one' in options and kind not in ['katz', 'eigenvector']:
+        raise ValueError('sum_one requires Katz or eigenvector centrality')
+    sum_one = options.pop('sum_one', False)
+    if not isinstance(sum_one, (bool, np.bool_)):
+        raise ValueError('sum_one must be a boolean')
+    if kind == 'degree' and options:
+        raise ValueError('degree does not accept centrality options')
     if kind == 'strength':
+        if set(options) - {'normalized', 'weight_bound'}:
+            raise ValueError('strength accepts only normalized and weight_bound')
         graph, fields = validated_graph(graph, edge_fields)
         scaled = _normalized(graph, dict(options, edge_fields=fields), 'strength')
         if node not in graph or (scaled and len(graph) < 2):
             return None
-        value = graph.degree(node, weight=fields.get('strength'))
-        return value / _bound(options) / (len(graph) - 1) if scaled else value
+        if scaled:
+            bound = _bound(options)
+            if 'strength' not in fields:
+                return graph.degree(node) / (len(graph) - 1)
+            return fsum(data[fields['strength']] / bound for data in graph[node].values()) / (len(graph) - 1)
+        return graph.degree(node, weight=fields.get('strength'))
     if kind not in methods:
         raise ValueError('unknown vertex score')
     if node not in graph:
@@ -169,8 +185,6 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
     if kind == 'betweenness' and options.get('k') is not None:
         options['k'] = _betweenness_samples(graph, options['k'], vertex=True)
     graph, fields = validated_graph(graph, edge_fields)
-    if 'weight' in options or 'distance' in options:
-        raise ValueError('use edge_fields for centrality')
     if kind == 'degree' and 'strength' in fields and len(graph) > 1:
         return graph.degree(node, weight=fields['strength']) / (len(graph) - 1)
     if kind == 'harmonic' and 'normalized' in options:
@@ -185,22 +199,24 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
             return values[node] / (len(graph) - 1) / ref
         if ideal is not None:
             raise ValueError('ideal_efficiency requires normalized harmonic scores')
-    if kind in ['katz', 'eigenvector'] and options.pop('sum_one', False):
-        if kind == 'katz':
-            options['normalized'] = False
-        values = methods[kind](graph, weight=fields.get('strength'), **options)
-        return values[node] / sum(values.values())
+    if kind == 'katz' and sum_one:
+        options['normalized'] = False
     if kind == 'eigenvector' and not options:
-        return _eigenvector_centrality(graph, 'cpu', None, fields)[node]
-    if kind in ['eigenvector', 'pagerank']:
-        graph = normalized_strength(graph, fields.get('strength'))
-    if kind in ['eigenvector', 'pagerank', 'katz']:
-        options['weight'] = fields.get('strength')
-    elif kind == 'betweenness':
-        options['weight'] = fields.get('distance')
-    elif kind == 'harmonic':
-        options['distance'] = fields.get('distance')
-    return methods[kind](graph, **options)[node]
+        values = _eigenvector_centrality(graph, 'cpu', None, fields)
+    else:
+        if kind in ['eigenvector', 'pagerank']:
+            graph = normalized_strength(graph, fields.get('strength'))
+        if kind in ['eigenvector', 'pagerank', 'katz']:
+            options['weight'] = fields.get('strength')
+        elif kind == 'betweenness':
+            options['weight'] = fields.get('distance')
+        elif kind == 'harmonic':
+            options['distance'] = fields.get('distance')
+        values = methods[kind](graph, **options)
+    if sum_one:
+        total = fsum(values.values())
+        return values[node] / total if total and isfinite(total) else None
+    return values[node]
 
 
 def edge_score(graph, edge, kind, edge_fields=None, **options):
@@ -335,6 +351,7 @@ def _weighted_transitivity(graph, edge_fields=None):
     key = (edge_fields or {}).get('strength')
     if not key:
         return nx.transitivity(graph)
+    graph = normalized_strength(graph, key)
     total = closed = 0.
     for i in graph:
         neighbors = [u for u in graph[i] if graph[i][u][key] > 0]
@@ -343,7 +360,7 @@ def _weighted_transitivity(graph, edge_fields=None):
             total += mass
             if graph.has_edge(u, v) and graph[u][v][key] > 0:
                 closed += mass
-    return closed / total if total else None
+    return closed / total if total else 0.
 
 
 def _laplacian_connectivity(graph, edge_fields=None):

@@ -17,7 +17,7 @@ from graph_tiger._parallel import ordered, workers
 from graph_tiger.attacks import get_attack_category, run_attack_method
 from graph_tiger.defenses import get_defense_category, run_defense_method
 from graph_tiger.edge_manipulation import _apply_edge_edit
-from graph_tiger.measures import measures, run_measure, _normalized, _bound
+from graph_tiger.measures import measures, run_measure, _normalized, _in_bound_units, _validate_references
 from graph_tiger.structure import structural_scores
 from graph_tiger.indices import cut_indices, _electrical, _resistance_decrease
 from graph_tiger.service import delivery, pair_service, _positive, _trips
@@ -255,8 +255,9 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
         elif name == 'relative_conductance':
             options = dict(measure_options.get(name, {}), normalized=True, edge_fields=fields)
             _normalized(graph, options, 'conductance')
-            total = run_measure(graph, 'effective_resistance', raw=True, edge_fields=fields, backend=backend)
-            value = (len(graph) - 1) / total / _bound(options) if len(graph) > 1 and math.isfinite(total) else None
+            scaled, roles = _in_bound_units(graph, options, 'conductance')
+            total = run_measure(scaled, 'effective_resistance', raw=True, edge_fields=roles, backend=backend)
+            value = (len(graph) - 1) / total if len(graph) > 1 and math.isfinite(total) else None
         elif name in ['pair_resistance', 'log_spanning_trees']:
             value = _electrical(graph, name, fields.get('conductance'), **measure_options.get(name, {}))
         elif name == 'resistance_decrease':
@@ -312,13 +313,13 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
             key = fields.get('capacity')
             if not key:
                 raise ValueError('available_capacity_fraction requires a capacity field')
-            installed = available = 0.
-            for u, v, data in reference.edges(data=True):
-                capacity = data[key]
-                installed += capacity
-                if graph.has_edge(u, v):
-                    available += min(capacity, graph[u][v][key])
-            value = available / installed if installed else None
+            scale = max((data[key] for _, _, data in reference.edges(data=True)), default=0)
+            value = None
+            if scale:
+                installed = math.fsum(data[key] / scale for _, _, data in reference.edges(data=True))
+                available = math.fsum(min(data[key], graph[u][v][key]) / scale
+                                      for u, v, data in reference.edges(data=True) if graph.has_edge(u, v))
+                value = available / installed
         elif name == 'operating_fraction':
             value = len(set(graph) & set(reference)) / len(reference) if reference else None
         elif not graph and name in ['node_connectivity', 'edge_connectivity']:
@@ -885,9 +886,18 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         measure_options = metadata.get('measure_options', {})
     else:
         measure_options = _snapshot(measure_options)
+    metrics = ['largest_connected_component'] if metrics is None else metrics
+    if isinstance(metrics, str) or callable(metrics):
+        metrics = [metrics]
+    metrics = list(metrics)
+    if not isinstance(measure_options, dict):
+        raise ValueError('measure_options must map names to option dictionaries')
     for name, options in measure_options.items():
         if not isinstance(options, dict):
             raise ValueError('each measure requires a dictionary of options')
+        role = _validate_references(name, options)
+        if role and name in metrics:
+            _normalized(graph, dict(options, normalized=True, edge_fields=fields), role)
         if (options.get('normalized') and name not in measures
                 and name not in ['log_spanning_trees', 'alternative_betweenness', 'component_count',
                                  'vertex_integrity', 'bridges', 'articulation_points', 'triangle_support']
@@ -898,10 +908,9 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
             raise ValueError('supply n_jobs at the top level')
         if set(options).intersection({'raw', 'backend', 'use_gpu', 'seed'}):
             raise ValueError('evaluate uses raw scores. Supply backend and seed at the top level')
-    metrics = ['largest_connected_component'] if metrics is None else metrics
-    if isinstance(metrics, str) or callable(metrics):
-        metrics = [metrics]
-    metrics = list(metrics)
+        if name in measures and set(options) - {'normalized', 'weight_bound', 'ideal_efficiency', 'k',
+                                                'timeout', 'distance_block_size', 'min_gpu_nodes'}:
+            raise ValueError(f'unknown measure option for {name}')
     if connectivity not in ['allow', 'preserve', 'require']:
         raise ValueError('unknown connectivity rule')
     if reducers:

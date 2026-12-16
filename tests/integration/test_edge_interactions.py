@@ -6,6 +6,9 @@ import numpy as np
 from graph_tiger.attacks import Attack
 from graph_tiger.cascading import Cascading
 from graph_tiger.defenses import Defense, add_edge_pref
+from graph_tiger.diffusion import Diffusion
+from graph_tiger.influence import Influence
+from graph_tiger.simulations import Simulation
 from graph_tiger.evaluation import evaluate
 from graph_tiger.failures import sample_failures
 from graph_tiger.optimization import optimize
@@ -196,7 +199,58 @@ def test_layout_ignores_unmapped_weight():
     assert all(np.isfinite(value).all() for value in points.values())
 
 
+def test_simulation_score_options():
+    graph = nx.path_graph(3)
+    nx.set_edge_attributes(graph, 2., 'minutes')
+    base = dict(steps=1, runs=3, _prepare_plots=False, edge_fields={'distance': 'minutes'})
+    for model, kwargs in [(Attack, {}), (Defense, dict(k_a=1)), (Cascading, dict(k_a=1))]:
+        sim = model(graph, attack='id_node', normalized=True, **base, **kwargs)
+        expected = [1, .5] if model is Attack else [.5, .5]
+        for jobs in [1, 2]:
+            assert sim.run_simulation(n_jobs=jobs) == expected
+        with np.testing.assert_raises(ValueError):
+            model(graph, robust_measure='diameter', normalized=True, weight_bound=1, **base, **kwargs)
+    name = 'diameter'
+    options = {name: dict(normalized=True, weight_bound=4)}
+    attack = Attack(graph, robust_measure=name, measure_options=options, **base)
+    assert attack.run_single_sim() == [.5, None]
+    defense = Defense(graph, attack='id_node', k_a=1, defense='add_edge_deg', k_d=1,
+                      edge_attributes={'minutes': 3.5}, robust_measure=name,
+                      normalized=True, weight_bound=4, raw=True, **base)
+    assert defense.run_simulation() == [None, .875]
+    for invalid in [dict(normalized='False'), dict(weight_bound=1), dict(normalized=True, measure_options=options),
+                    dict(measure_options={name: {'edge_fields': {}}})]:
+        with np.testing.assert_raises(ValueError):
+            Attack(graph, robust_measure=name, **base, **invalid)
+
+
+def test_process_fraction_curves():
+    graph = nx.cycle_graph(5)
+    nx.set_edge_attributes(graph, .5, 'p')
+    nx.set_edge_attributes(graph, 2, 'flow')
+    base = dict(steps=3, runs=3, seed=35, _prepare_plots=False, edge_fields=dict(probability='p', strength='flow'))
+    for cls, options in [(Diffusion, dict(model='SIS', c=.4)), (Diffusion, dict(model='SIR', c=.4)),
+                         (Influence, dict(model='independent_cascade', seeds=[0])),
+                         (Influence, dict(model='linear_threshold', seeds=[0], threshold=.3)),
+                         (Influence, dict(model='competitive_cascade', message_seeds={1: [0], 2: [2]})),
+                         (Influence, dict(model='voter', initial_state={v: v % 2 for v in graph}))]:
+        for jobs in [1, 2]:
+            counts = cls(graph, **base, **options).run_simulation(n_jobs=jobs)
+            ratios = cls(Simulation.prepare_graph(graph), normalized=True, **base, **options).run_simulation(n_jobs=jobs)
+            np.testing.assert_allclose(ratios, np.asarray(counts) / len(graph))
+        with np.testing.assert_raises(ValueError):
+            cls(graph, weight_bound=1, normalized=True, **base, **options)
+    settings = dict(model='crucitti', attack=None, k_a=0, **base)
+    raw = Cascading(graph, **settings).run_single_sim()
+    ratio = Cascading(graph, normalized=True, ideal_efficiency=2, **settings).run_single_sim()
+    np.testing.assert_allclose(ratio, np.asarray(raw) / 2)
+    with np.testing.assert_raises(ValueError):
+        Cascading(graph, normalized=True, **settings)
+
+
 def main():
+    test_simulation_score_options()
+    test_process_fraction_curves()
     test_outage_before_efficiency_initialization()
     test_layout_ignores_unmapped_weight()
     test_weighted_bypass_changes_routes_and_transmission()

@@ -8,7 +8,7 @@ from graph_tiger._edge_fields import validated_graph
 from graph_tiger.service import _trips
 from graph_tiger.simulations import Simulation
 from graph_tiger.graphs import electrical
-from graph_tiger.measures import run_measure, _betweenness_samples
+from graph_tiger.measures import _betweenness_samples
 from graph_tiger.attacks import run_attack_method, get_attack_category
 from graph_tiger.defenses import run_defense_method, get_defense_category
 from graph_tiger.edge_manipulation import _apply_defense_step
@@ -149,6 +149,7 @@ class Cascading(Simulation):
         if self.prm['model'] == 'crucitti':
             self.prm['robust_measure'] = 'network_efficiency'
 
+        self._configure_measure()
         self._prepare_plots()
 
         if self.prm['model'] == 'local_load_sharing':
@@ -483,7 +484,7 @@ class Cascading(Simulation):
 
         nodes_functioning = set(self.graph.nodes).difference(self.failed)
 
-        if (not self._record_history and self.prm['backend'] == 'cpu'
+        if (not self._record_history and self.prm['backend'] == 'cpu' and not self.measure_options
                 and self.prm['robust_measure'] == 'largest_connected_component'):
             self.sim_info[step] = {'measure': _largest_surviving_component(self.graph, nodes_functioning)}
             return
@@ -492,13 +493,10 @@ class Cascading(Simulation):
 
         if self.prm['model'] == 'crucitti':
             measure = self.get_efficiency(graph_)
+            if self.normalized:
+                measure /= self.ideal_efficiency
         else:
-            measure = run_measure(
-                graph_, self.prm['robust_measure'],
-                backend=self.prm['backend'],
-                edge_fields=self.edge_fields,
-                min_gpu_nodes=self.prm['min_gpu_nodes']
-            )
+            measure = self._measure(graph_)
 
         if not self._record_history:
             self.sim_info[step] = {'measure': measure}

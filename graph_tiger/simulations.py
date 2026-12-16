@@ -14,6 +14,7 @@ from matplotlib.colors import LinearSegmentedColormap
 
 from graph_tiger._edge_fields import validated_graph
 from graph_tiger._parallel import simulation_batches, simulation_workers
+from graph_tiger.measures import run_measure, _normalized, _positive_reference, _validate_references
 from graph_tiger.utils import get_sparse_graph
 
 
@@ -155,6 +156,8 @@ class Simulation:
     :param runs: number of times to run the simulation
     :param steps: number of time steps to run each simulation
     :param n_jobs: CPU workers for repetitions (1 for serial, -1 for all CPUs or 'auto' for a model-based estimate)
+    :param normalized: use the selected measure's normalization or return population fractions for counts
+    :param measure_options: options keyed by robust_measure, as in evaluate
     :param kwargs: optional parameters to change visualization settings
     """
     def __init__(self, graph, runs, steps, **kwargs):
@@ -201,6 +204,60 @@ class Simulation:
         self._run_seed = self.prm['seed']
         self.random = random.Random(self.prm['seed'])
         self.rng = np.random.RandomState(self.prm['seed'])
+
+    def _configure_measure(self, counts=False):
+        """Validate fixed references on the intact graph, before any policy edits."""
+        name = None if counts else self.prm['robust_measure']
+        settings = self.prm.get('measure_options')
+        if settings is None:
+            settings = {}
+        if (not isinstance(settings, dict) or (counts and settings) or set(settings) - {name}
+                or not isinstance(settings.get(name, {}), dict)):
+            raise ValueError('supply measure_options keyed by the selected robust_measure')
+        options = settings.get(name, {}).copy()
+        for key in ('normalized', 'weight_bound', 'ideal_efficiency', 'raw'):
+            if key in self.prm:
+                if key in options:
+                    raise ValueError(f'supply {key} only once')
+                options[key] = self.prm[key]
+        self.measure_options = options
+        self.normalized = options.get('normalized', False)
+        if not isinstance(self.normalized, (bool, np.bool_)):
+            raise ValueError('normalized must be a boolean')
+        if counts:
+            if set(options) - {'normalized'}:
+                raise ValueError('population counts accept only normalized')
+        elif name == 'network_efficiency':
+            if set(options) - {'normalized', 'ideal_efficiency'}:
+                raise ValueError('Crucitti efficiency accepts only normalized and ideal_efficiency')
+            _validate_references('average_inverse_distance', options)
+            if self.normalized:
+                self.ideal_efficiency = _positive_reference(options.get('ideal_efficiency'), 'ideal_efficiency')
+        else:
+            if set(options) - {'normalized', 'weight_bound', 'ideal_efficiency', 'raw', 'k',
+                               'distance_block_size', 'timeout'}:
+                raise ValueError('unsupported simulation measure option')
+            if not isinstance(options.get('raw', False), (bool, np.bool_)):
+                raise ValueError('raw must be a boolean')
+            role = _validate_references(name, options)
+            if role:
+                _normalized(self.graph_og, dict(options, edge_fields=self.edge_fields), role)
+
+    def _measure(self, graph):
+        """Use the same edge roles and references at every observed step."""
+        name = self.prm['robust_measure']
+        if name in ('average_distance', 'diameter') and graph and not nx.is_connected(graph):
+            _normalized(graph, dict(self.measure_options, edge_fields=self.edge_fields), 'distance')
+            return None
+        if not graph and not self.normalized and name in ('node_connectivity', 'edge_connectivity'):
+            return None
+        return run_measure(graph, name, backend=self.prm['backend'], min_gpu_nodes=self.prm['min_gpu_nodes'],
+                           edge_fields=self.edge_fields, seed=self._run_seed, **self.measure_options)
+
+    def _count_series(self, counts):
+        if self.normalized and self.graph_og:
+            return [value / len(self.graph_og) for value in counts]
+        return counts
 
     def _prepare_plots(self):
         if self.prm['plot_transition'] or self.prm['gif_animation']:
@@ -308,7 +365,7 @@ class Simulation:
 
     def _plot_series(self, results, label, fraction):
         values = list(results)
-        if fraction and self.graph_og:
+        if fraction and self.graph_og and not self.normalized:
             values = [v / len(self.graph_og) if v is not None else None for v in values]
         fig = plt.figure(figsize=(6.4, 4.8))
         try:
