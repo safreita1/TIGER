@@ -167,10 +167,11 @@ Compare node and edge attacks on KY-2
    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
    for ax, (kind, names) in zip(axes, methods.items()):
        for name in names:
+           samples = min(80, len(G)) if name.startswith(("ib_", "rb_")) else None
            trials = []
            for seed in range(10):
                sim = Attack(G, attack=name, steps=30, runs=1, seed=seed,
-                            attack_approx=min(80, len(G)),
+                            attack_approx=samples,
                             robust_measure="largest_connected_component")
                trials.append(np.asarray(sim.run_simulation()) / len(G))
            values = np.asarray(trials)

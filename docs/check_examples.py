@@ -16,7 +16,7 @@ from check_build import python_examples
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('html', type=Path)
-    parser.add_argument('--full', action='store_true', help='include visualization and long KY2 studies')
+    parser.add_argument('--full', action='store_true', help='include optional visualization examples')
     parser.add_argument('--gpu', action='store_true', help='also run examples requiring CUDA')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
@@ -35,9 +35,8 @@ with patch('urllib.request.urlretrieve', side_effect=AssertionError('unexpected 
 """
     passed = skipped = 0
     for name, code in python_examples(readme, pages):
-        study = 'graph_loader("ky2")' in code and 'np.quantile(' in code
         gallery = name in {'visualization.html', 'process-plots.html', 'export.html', 'snapshots.html'}
-        if not args.full and (gallery or study):
+        if not args.full and gallery:
             skipped += 1
             continue
         if name == 'gpu.html' and 'backend="gpu"' in code and not args.gpu:
