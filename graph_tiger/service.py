@@ -15,6 +15,41 @@ def _positive(value):
     return isinstance(value, Real) and math.isfinite(value) and value > 0
 
 
+def service_over_time(demand, served, target, durations=None, deadline=None):
+    """Summarize service observed at each interval start, beginning at disruption.
+
+    :param demand: positive amounts requested per interval, not rates
+    :param served: amounts delivered from those requests in the same intervals
+    :param target: minimum acceptable fraction served
+    :param durations: positive durations, default one time unit per observation
+    :param deadline: optional positive time allowed for recovery
+    :return: duration share, first observed recovery time and deadline ratio,
+        cumulative unmet amount and its demand share. Unobserved recovery is None.
+    """
+
+    demand, served = list(demand), list(served)
+    durations = [1] * len(demand) if durations is None else list(durations)
+    if not demand or len(demand) != len(served) or len(demand) != len(durations):
+        raise ValueError('supply one demand, amount served and duration per interval')
+    if not isinstance(target, Real) or not 0 <= target <= 1 or (deadline is not None and not _positive(deadline)):
+        raise ValueError('supply a target in [0, 1] and a positive deadline')
+    elapsed = available = unmet = requested = 0.
+    recovery = None
+    for d, s, dt in zip(demand, served, durations):
+        if not _positive(d) or not _positive(dt) or not isinstance(s, Real) or not 0 <= s <= d:
+            raise ValueError('positive demand and duration and a served amount within demand are required')
+        if s / d >= target:
+            if recovery is None:
+                recovery = elapsed
+            available += dt
+        elapsed += dt
+        unmet += d - s
+        requested += d
+    ratio = recovery / deadline if recovery is not None and deadline is not None else None
+    return dict(availability=available / elapsed, recovery_time=recovery, recovery_ratio=ratio,
+                unmet_demand=unmet, unmet_share=unmet / requested)
+
+
 def _trips(trips):
     result = []
     for u, v, amount in trips:

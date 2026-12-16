@@ -139,6 +139,15 @@ difference between surviving and original populations.
    * - ``alternative_betweenness``
      - Choose a node or edge, positive ``k`` and optional ``q``.
        See :ref:`alternative-score-api`.
+   * - ``triangle_support``
+     - Supply ``edge``. Request ``normalized=True`` to divide common neighbors
+       by the number of other nodes. The share requires at least three nodes.
+   * - ``weighted_transitivity``
+     - Use positive-strength wedges and weight each by its mean incident
+       strength. Without a strength mapping this uses ordinary transitivity.
+   * - ``normalized_laplacian_connectivity``
+     - Second eigenvalue of the normalized Laplacian. Uses optional
+       conductance and requires at least two nodes.
    * - ``transitivity``, ``modularity``
      - Transitivity needs no arguments. Modularity takes ``communities``
        whose intersections with the observed graph form a partition.
@@ -330,6 +339,7 @@ denominator. Service may improve above one for efficiency.
 .. autofunction:: graph_tiger.service.delivery
 .. autofunction:: graph_tiger.service.alternative_paths
 .. autofunction:: graph_tiger.service.pair_service
+.. autofunction:: graph_tiger.service.service_over_time
 
 .. _index-options:
 

@@ -26,7 +26,8 @@ _GPU_CAPABLE_MEASURES = {
 
 def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
                 min_gpu_nodes=None, timeout=None, seed=None,
-                distance_block_size=1024, raw=False, edge_fields=None, normalized=False):
+                distance_block_size=1024, raw=False, edge_fields=None, normalized=False,
+                weight_bound=None, ideal_efficiency=None):
     """
     Evaluates graph robustness according to a specified measure
 
@@ -41,7 +42,9 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     :param distance_block_size: GPU source block size for shortest-path measures
     :param edge_fields: edge attribute names by role (distance, strength, conductance)
     :param raw: preserve full precision and propagate timeout and graph errors
-    :param normalized: scale supported scores by the observed graph order or eligible pair count
+    :param normalized: request a supported comparison before rounding
+    :param weight_bound: fixed positive ceiling for lengths, strengths or conductances
+    :param ideal_efficiency: positive mean inverse ideal distance for the same pairs
     :return: a float representing the robustness of the graph, or None if it times out or a NetworkX error occurs
     """
 
@@ -60,6 +63,12 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     if backend == 'gpu' and measure not in _GPU_CAPABLE_MEASURES:
         raise ValueError("measure '{}' has no GPU implementation".format(measure))
 
+    if weight_bound is not None and (not normalized or measure not in {
+            'average_distance', 'diameter', 'spectral_radius', 'natural_connectivity',
+            'algebraic_connectivity', 'average_clustering_coefficient'}):
+        raise ValueError('weight_bound requires a supported normalized measure')
+    if ideal_efficiency is not None and (measure != 'average_inverse_distance' or not normalized):
+        raise ValueError('ideal_efficiency requires normalized average_inverse_distance')
     graph, fields = validated_graph(graph, edge_fields)
     if (('distance' in fields and measure in ['average_vertex_betweenness', 'average_edge_betweenness'])
             or ('strength' in fields and measure == 'average_clustering_coefficient')):
@@ -68,7 +77,8 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
         backend = 'cpu'
 
     options = dict(k=k, backend=backend, min_gpu_nodes=min_gpu_nodes, seed=seed,
-                   distance_block_size=distance_block_size, raw=raw, edge_fields=fields, normalized=normalized)
+                   distance_block_size=distance_block_size, raw=raw, edge_fields=fields, normalized=normalized,
+                   weight_bound=weight_bound, ideal_efficiency=ideal_efficiency)
     executor = None
 
     try:
@@ -96,6 +106,17 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
             executor.shutdown(wait=False)
 
 
+def _positive_reference(value, name):
+    if (isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, float, np.integer, np.floating))
+            or not 0 < value <= np.finfo(float).max):
+        raise ValueError(f'{name} must be finite and positive for normalized scores')
+    return float(value)
+
+
+def _bound(options):
+    return 1. if options.get('weight_bound') is None else float(options['weight_bound'])
+
+
 def _normalized(graph, options, role=None):
     """Only the edge role used in this calculation can invalidate an unweighted bound."""
     flag = options.get('normalized', False)
@@ -104,8 +125,16 @@ def _normalized(graph, options, role=None):
     if flag:
         if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph):
             raise ValueError('normalized scores require a simple undirected graph without loops')
-        if role and role in (options.get('edge_fields') or {}):
-            raise ValueError(f'normalized scores require unweighted {role}')
+        key = (options.get('edge_fields') or {}).get(role)
+        bound = options.get('weight_bound')
+        if key and bound is None:
+            raise ValueError(f'normalized scores require unweighted {role} or a shared weight_bound')
+        if bound is not None:
+            bound = _positive_reference(bound, 'weight_bound')
+            if not role or not key:
+                raise ValueError('weight_bound requires the corresponding edge_fields mapping')
+            if any(data[key] > bound for _, _, data in graph.edges(data=True)):
+                raise ValueError(f'{role} exceeds weight_bound')
     return flag
 
 
@@ -229,7 +258,7 @@ def avg_distance(graph, **kwargs):
     if statistics['reachable_pairs'] != pairs:
         raise nx.NetworkXError('Graph is not connected.')
     mean = statistics['distance_sum'] / max(1, pairs)
-    return _value(3 * mean / (len(graph) + 1) if normalized else mean, kwargs)
+    return _value(3 * (mean / _bound(kwargs)) / (len(graph) + 1) if normalized else mean, kwargs)
 
 
 def avg_inverse_distance(graph, **kwargs):
@@ -245,7 +274,8 @@ def avg_inverse_distance(graph, **kwargs):
     :return: a float
     """
 
-    _require_unnormalized(kwargs)
+    normalized = _normalized(graph, kwargs)
+    ideal = _positive_reference(kwargs.get('ideal_efficiency'), 'ideal_efficiency') if normalized else 1.
     if len(graph) <= 1:
         return 0
 
@@ -256,7 +286,7 @@ def avg_inverse_distance(graph, **kwargs):
         operation='average_inverse_distance'
     )
     pairs = len(graph) * (len(graph) - 1)
-    return _value(statistics['inverse_distance_sum'] / pairs, kwargs)
+    return _value(statistics['inverse_distance_sum'] / pairs / ideal, kwargs)
 
 
 def diameter(graph, **kwargs):
@@ -283,7 +313,7 @@ def diameter(graph, **kwargs):
     if statistics['reachable_pairs'] != pairs:
         raise nx.NetworkXError('Graph is not connected.')
     if normalized:
-        return _value(statistics['diameter'] / max(1, len(graph) - 1), kwargs)
+        return _value(statistics['diameter'] / _bound(kwargs) / max(1, len(graph) - 1), kwargs)
     return statistics['diameter']
 
 
@@ -381,7 +411,9 @@ def average_clustering_coefficient(graph, **kwargs):
     :param graph: undirected NetworkX graph
     :return: a float
     """
-    _require_unnormalized(kwargs)
+    normalized = _normalized(graph, kwargs, 'strength')
+    if normalized and kwargs.get('weight_bound') is None:
+        raise ValueError('normalized clustering requires a fixed weight_bound')
     if len(graph) == 0:
         return 0
     dispatch = networkx_backend_kwargs(
@@ -391,7 +423,11 @@ def average_clustering_coefficient(graph, **kwargs):
     key = (kwargs.get('edge_fields') or {}).get('strength')
     if key and not graph.size(weight=key):
         return 0
-    return _value(nx.average_clustering(graph, weight=key, **dispatch), kwargs)
+    score = nx.average_clustering(graph, weight=key, **dispatch)
+    if normalized:
+        # Onnela intensities scale linearly with the common maximum.
+        score *= max(data[key] for _, _, data in graph.edges(data=True)) / _bound(kwargs)
+    return _value(score, kwargs)
 
 
 def largest_connected_component(graph, **kwargs):
@@ -438,7 +474,7 @@ def spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kw
     idx = lam.argsort()[::-1]  # sort descending algebraic
     lam = lam[idx]
 
-    return _value(lam[0] / max(1, len(graph) - 1) if normalized else lam[0], kwargs)
+    return _value(lam[0] / _bound(kwargs) / max(1, len(graph) - 1) if normalized else lam[0], kwargs)
 
 
 def spectral_gap(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs):
@@ -496,7 +532,19 @@ def natural_connectivity(
     value = _natural_connectivity(lam.real, n, not nx.number_of_selfloops(graph))
     if normalized and n > 1:
         # Wu et al., Spectral Measure of Robustness in Complex Networks, Eq. (4).
-        value /= np.logaddexp(n - 1, np.log(n - 1) - 1) - np.log(n)
+        # The complete graph at strength b has spectrum ((n-1)b, -b, ..., -b).
+        # Reuse the small-spectrum expansion when log-sum-exp would cancel.
+        bound = _bound(kwargs)
+        leading = (n - 1) * bound
+        if not np.isfinite(leading):
+            raise ValueError('rescale strengths and weight_bound to avoid overflow')
+        if leading < .001:
+            reference = _natural_connectivity(np.r_[leading, np.full(n - 1, -bound)], n)
+        else:
+            reference = np.logaddexp(leading, np.log(n - 1) - bound) - np.log(n)
+        if reference <= 0:
+            raise ValueError('rescale strengths and weight_bound to avoid underflow')
+        value /= reference
     return _value(value, kwargs)
 
 
@@ -605,7 +653,7 @@ def algebraic_connectivity(graph, **kwargs):
     :param graph: undirected NetworkX graph
     :return: a float
     """
-    _require_unnormalized(kwargs)
+    normalized = _normalized(graph, kwargs, 'conductance')
     if len(graph) < 2 or not nx.is_connected(graph):
         return 0
 
@@ -616,7 +664,7 @@ def algebraic_connectivity(graph, **kwargs):
         operation='algebraic_connectivity'
     )
 
-    return _value(lam[1], kwargs)
+    return _value(lam[1] / _bound(kwargs) / len(graph) if normalized else lam[1], kwargs)
 
 
 def num_spanning_trees(graph, k=np.inf, **kwargs):

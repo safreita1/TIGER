@@ -9,7 +9,13 @@ below before comparing results with 0.8.0.
 
 ### Optional measure normalization
 
-Use `normalized=True` with ten `run_measure` keys, or set it per metric
+- Support shared bounds for weighted distances, clustering and spectral scores.
+  Add ideal efficiency, size-scaled algebraic connectivity and explicit
+  relative spectral, conductance and normalized Laplacian objectives.
+- Add normalized structural counts, weighted wedge closure, original link
+  and capacity shares, interval availability and recovery relative to a deadline.
+
+Use `normalized=True` for supported `run_measure` scores, or set it per metric
 in `measure_options` for evaluation and optimization. The latter also
 supports `log_spanning_trees` per node. Defaults are unchanged. See
 [the measure guide](docs/source/measures.rst) for divisors, edge roles

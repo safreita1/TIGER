@@ -11,7 +11,7 @@ import networkx as nx
 from graph_tiger._edge_fields import normalized_strength, validated_graph
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.attacks import _eigenvector_centrality
-from graph_tiger.measures import _betweenness_samples, _edge_betweenness
+from graph_tiger.measures import _betweenness_samples, _edge_betweenness, _normalized, _bound, _positive_reference
 
 
 def _count(value, minimum=1):
@@ -155,6 +155,13 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
                'katz': nx.katz_centrality, 'pagerank': nx.pagerank,
                'harmonic': nx.harmonic_centrality, 'betweenness': nx.betweenness_centrality,
                'core': nx.core_number}
+    if kind == 'strength':
+        graph, fields = validated_graph(graph, edge_fields)
+        scaled = _normalized(graph, dict(options, edge_fields=fields), 'strength')
+        if node not in graph or (scaled and len(graph) < 2):
+            return None
+        value = graph.degree(node, weight=fields.get('strength'))
+        return value / _bound(options) / (len(graph) - 1) if scaled else value
     if kind not in methods:
         raise ValueError('unknown vertex score')
     if node not in graph:
@@ -166,6 +173,23 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
         raise ValueError('use edge_fields for centrality')
     if kind == 'degree' and 'strength' in fields and len(graph) > 1:
         return graph.degree(node, weight=fields['strength']) / (len(graph) - 1)
+    if kind == 'harmonic' and 'normalized' in options:
+        scaled = _normalized(graph, options)
+        ideal = options.pop('ideal_efficiency', None)
+        options.pop('normalized')
+        if scaled:
+            if len(graph) < 2:
+                return None
+            ref = 1 if ideal is None else _positive_reference(ideal, 'ideal_efficiency')
+            values = nx.harmonic_centrality(graph, distance=fields.get('distance'), **options)
+            return values[node] / (len(graph) - 1) / ref
+        if ideal is not None:
+            raise ValueError('ideal_efficiency requires normalized harmonic scores')
+    if kind in ['katz', 'eigenvector'] and options.pop('sum_one', False):
+        if kind == 'katz':
+            options['normalized'] = False
+        values = methods[kind](graph, weight=fields.get('strength'), **options)
+        return values[node] / sum(values.values())
     if kind == 'eigenvector' and not options:
         return _eigenvector_centrality(graph, 'cpu', None, fields)[node]
     if kind in ['eigenvector', 'pagerank']:
@@ -296,7 +320,43 @@ def subgraph_size(graph, kind, k):
     return max((len(c) for c in regions if len(c) > k), default=0)
 
 
+def _triangle_support(graph, edge, normalized=False):
+    u, v = edge
+    if not graph.has_edge(u, v):
+        return None
+    value = len(set(graph[u]).intersection(graph[v]))
+    if _normalized(graph, dict(normalized=normalized)):
+        return value / (len(graph) - 2) if len(graph) > 2 else None
+    return value
+
+
+def _weighted_transitivity(graph, edge_fields=None):
+    # Opsahl and Panzarasa. A wedge carries the mean of its two strengths.
+    key = (edge_fields or {}).get('strength')
+    if not key:
+        return nx.transitivity(graph)
+    total = closed = 0.
+    for i in graph:
+        neighbors = [u for u in graph[i] if graph[i][u][key] > 0]
+        for u, v in combinations(neighbors, 2):
+            mass = graph[i][u][key] / 2 + graph[i][v][key] / 2
+            total += mass
+            if graph.has_edge(u, v) and graph[u][v][key] > 0:
+                closed += mass
+    return closed / total if total else None
+
+
+def _laplacian_connectivity(graph, edge_fields=None):
+    if len(graph) < 2:
+        return None
+    key = (edge_fields or {}).get('conductance')
+    return nx.algebraic_connectivity(graph, weight=key, normalized=True, seed=0)
+
+
 structural_scores = {
+    'triangle_support': _triangle_support,
+    'weighted_transitivity': _weighted_transitivity,
+    'normalized_laplacian_connectivity': _laplacian_connectivity,
     'binary_connectivity': lambda g: int(bool(g) and nx.is_connected(g)),
     'largest_component_fraction': lambda g: max(map(len, nx.connected_components(g))) / len(g) if g else 0.,
     'specified_pair_reachability': specified_pair_reachability,

@@ -297,7 +297,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     # Fixed-order edge edits share a divisor, so normalization preserves shortlist rankings.
     objective_options = (measure_options or {}).get(objective, {}) if isinstance(objective, str) else {}
     custom_options = measure_options and (len(measure_options) != 1 or not isinstance(objective_options, dict)
-                                           or set(objective_options) != {'normalized'})
+                                           or set(objective_options) - {'normalized', 'weight_bound', 'weight_unit'})
     if low_rank and (method != 'greedy' or scenarios is not None or custom_options
                      or backend != 'cpu' or disconnected != 'by_measure'
                      or action not in ['add_edge', 'remove_edge', 'rewire_edge']

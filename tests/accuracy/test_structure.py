@@ -41,7 +41,7 @@ def test_new_relays_can_route_but_do_not_enlarge_the_reference_population():
 
 def test_structural_scores_and_replay():
     graph = nx.cycle_graph(4)
-    options = dict(specified_pair_reachability=dict(pairs=[(0, 2)]),
+    options = dict(triangle_support=dict(edge=(0, 1)), specified_pair_reachability=dict(pairs=[(0, 2)]),
                    eccentricity=dict(node=0), vertex_score=dict(node=0, kind='degree'),
                    edge_score=dict(edge=(1, 0), kind='betweenness'),
                    alternative_betweenness=dict(node=0, k=2),
@@ -52,7 +52,8 @@ def test_structural_scores_and_replay():
     expected = dict(binary_connectivity=1, largest_component_fraction=1, specified_pair_reachability=1,
                     eccentricity=2, vertex_score=2/3, edge_score=1/3, alternative_betweenness=.5,
                     modularity=0, boundary_size=2, subgraph_size=4, disjoint_paths=2,
-                    fault_tolerant_routes=1, transitivity=0, conductance=.5)
+                    fault_tolerant_routes=1, transitivity=0, conductance=.5,
+                    triangle_support=0, weighted_transitivity=0, normalized_laplacian_connectivity=1)
     assert set(expected) == set(structural_scores)
     assert evaluate(graph, metrics=list(expected), measure_options=options)['scores'] == pytest.approx(expected)
     for name in expected:

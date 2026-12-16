@@ -51,6 +51,8 @@ def update_api(app, name, template, context, doctree):
             'simple': 'Collapse parallel links and record their count in multiplicity. Default False.',
             'trips': 'Optional (source, target, demand) triples for exact CPU Motter–Lai or Crucitti routing.',
             'edge_fields': 'Map roles such as distance or strength to edge attribute names.',
+            'weight_bound': 'Fixed positive upper bound on lengths, strengths or conductances for normalization.',
+            'ideal_efficiency': 'Positive mean reciprocal ideal distance over the same pairs.',
             'normalized': 'Scale a supported score before rounding. Default False. See the measure guide for divisors.',
             'edge_attributes': 'Supply a dictionary or a function of two endpoints for new links.'
         }

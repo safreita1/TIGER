@@ -194,6 +194,11 @@ Completed on `codex/correctness-remediation` for the 0.4.0 release candidate.
 
 ### Measure normalization follow-up for 0.9.0
 
+- MEA-02, MEA-05 through MEA-07, DOC-01, TST-01. Extend the first set of
+  divisors below to fixed weight bounds and explicit references. Verify
+  graph-order versus degree normalization, weight units, ideal distances,
+  unavailable service, and plan replay in tests/accuracy/test_measure_references.py.
+
 - MEA-02 through MEA-07, TST-01 and DOC-01 cover opt-in scaling for ten
   measures and log tree counts per node. Regression tests compare exact,
   sampled and truncated scores, weighted inputs, changing graph order,

@@ -5,8 +5,10 @@ Use ``run_measure`` with a key from the table to score one graph. For a comparis
 
 See :ref:`weighted-plans` for the shared ``edge_fields`` argument, supported
 roles and a worked example.
-See :ref:`measure-normalization` for the ten keys that accept
+See :ref:`measure-normalization` for the keys that accept
 ``normalized=True``, their divisors and restrictions on edge weights.
+Use ``weight_bound`` for bounded weights and ``ideal_efficiency`` for
+the reference mean inverse distance over the same pairs.
 
 .. raw:: html
 

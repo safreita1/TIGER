@@ -53,6 +53,7 @@ def test_normalized_measures():
                     average_distance=1., average_vertex_betweenness=1 / 3,
                     average_edge_betweenness=5 / 9, largest_connected_component=1.,
                     spectral_radius=largest / 3, effective_resistance=5 / 3,
+                    algebraic_connectivity=(2 - np.sqrt(2)) / 4,
                     natural_connectivity=natural / np.log((np.exp(3) + 3 / np.e) / 4))
     for name in get_measures():
         assert run_measure(graph, name, normalized=False) == run_measure(graph, name)

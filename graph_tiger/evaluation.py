@@ -17,7 +17,7 @@ from graph_tiger._parallel import ordered, workers
 from graph_tiger.attacks import get_attack_category, run_attack_method
 from graph_tiger.defenses import get_defense_category, run_defense_method
 from graph_tiger.edge_manipulation import _apply_edge_edit
-from graph_tiger.measures import measures, run_measure, _normalized
+from graph_tiger.measures import measures, run_measure, _normalized, _bound
 from graph_tiger.structure import structural_scores
 from graph_tiger.indices import cut_indices, _electrical, _resistance_decrease
 from graph_tiger.service import delivery, pair_service, _positive, _trips
@@ -246,6 +246,17 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
             if cuts is None:
                 cuts = cut_indices(graph, edge_fields=fields) if graph else {}
             value = cuts.get(name)
+            if name == 'vertex_integrity' and _normalized(graph, measure_options.get(name, {})) and graph:
+                value /= len(graph)
+        elif name == 'relative_spectral_gap':
+            radius = run_measure(graph, 'spectral_radius', raw=True, edge_fields=fields, backend=backend)
+            value = (run_measure(graph, 'spectral_gap', raw=True, edge_fields=fields, backend=backend)
+                     / radius if radius > 0 and len(graph) > 1 else None)
+        elif name == 'relative_conductance':
+            options = dict(measure_options.get(name, {}), normalized=True, edge_fields=fields)
+            _normalized(graph, options, 'conductance')
+            total = run_measure(graph, 'effective_resistance', raw=True, edge_fields=fields, backend=backend)
+            value = (len(graph) - 1) / total / _bound(options) if len(graph) > 1 and math.isfinite(total) else None
         elif name in ['pair_resistance', 'log_spanning_trees']:
             value = _electrical(graph, name, fields.get('conductance'), **measure_options.get(name, {}))
         elif name == 'resistance_decrease':
@@ -257,7 +268,8 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
                 raise ValueError('structural scores require the CPU')
             options = measure_options.get(name, {})
             if name in ['vertex_score', 'edge_score', 'alternative_betweenness', 'eccentricity',
-                        'modularity', 'boundary_size', 'conductance']:
+                        'modularity', 'boundary_size', 'conductance', 'weighted_transitivity',
+                        'normalized_laplacian_connectivity']:
                 options = dict(options, edge_fields=fields)
             if name in ['vertex_score', 'edge_score'] and options.get('kind') == 'betweenness':
                 options = dict(options, seed=seed)
@@ -291,6 +303,22 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
             value = _pairs(graph)
         elif name == 'component_count':
             value = nx.number_connected_components(graph)
+            if _normalized(graph, measure_options.get(name, {})):
+                value = (value - 1) / (len(graph) - 1) if len(graph) > 1 else None
+        elif name == 'operating_edge_fraction':
+            count = sum(graph.has_edge(u, v) for u, v in reference.edges())
+            value = count / reference.number_of_edges() if reference.number_of_edges() else None
+        elif name == 'available_capacity_fraction':
+            key = fields.get('capacity')
+            if not key:
+                raise ValueError('available_capacity_fraction requires a capacity field')
+            installed = available = 0.
+            for u, v, data in reference.edges(data=True):
+                capacity = data[key]
+                installed += capacity
+                if graph.has_edge(u, v):
+                    available += min(capacity, graph[u][v][key])
+            value = available / installed if installed else None
         elif name == 'operating_fraction':
             value = len(set(graph) & set(reference)) / len(reference) if reference else None
         elif not graph and name in ['node_connectivity', 'edge_connectivity']:
@@ -304,6 +332,9 @@ def _observations(graph, reference, metrics, disconnected, measure_options, seed
             value = min(max(row.values()) for _, row in paths)
         elif name in ['bridges', 'articulation_points']:
             value = sum(1 for _ in (nx.bridges(graph) if name == 'bridges' else nx.articulation_points(graph)))
+            if _normalized(graph, measure_options.get(name, {})):
+                population = graph.number_of_edges() if name == 'bridges' else len(graph)
+                value = value / population if population else None
         else:
             try:
                 value = run_measure(graph, name, raw=True, seed=seed, backend=backend, edge_fields=fields,
@@ -858,7 +889,10 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         if not isinstance(options, dict):
             raise ValueError('each measure requires a dictionary of options')
         if (options.get('normalized') and name not in measures
-                and name not in ['log_spanning_trees', 'alternative_betweenness']):
+                and name not in ['log_spanning_trees', 'alternative_betweenness', 'component_count',
+                                 'vertex_integrity', 'bridges', 'articulation_points', 'triangle_support']
+                and not (name == 'vertex_score' and options.get('kind') in ['strength', 'harmonic', 'betweenness'])
+                and not (name == 'edge_score' and options.get('kind') == 'betweenness')):
             raise ValueError('normalized=True is not supported for {}'.format(name))
         if 'n_jobs' in options:
             raise ValueError('supply n_jobs at the top level')
@@ -876,6 +910,8 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
                     'detour_fraction', 'detection_delay', 'edge_expansion', 'toughness', 'vertex_integrity',
                     'scattering_number', 'vertex_tenacity', 'pair_resistance', 'log_spanning_trees',
                     'resistance_decrease', 'radius', 'bridges', 'articulation_points'}
+        reserved.update(['relative_spectral_gap', 'relative_conductance'])
+        reserved.update(['operating_edge_fraction', 'available_capacity_fraction'])
         reserved.update(structural_scores)
         reserved.update(['reference_pair_fraction', 'reachable_pair_fraction', 'reference_efficiency_ratio'])
         if set(reducers).intersection(set(measures) | reserved):

@@ -181,7 +181,11 @@ def resistance_estimates(graph, edges, probes=30, seed=None, modes=0, edge_field
                 log_tree_gain=np.log1p(gain * resistance))
 
 
-def _electrical(graph, name, weight, source=None, target=None, normalized=False):
+def _electrical(graph, name, weight, source=None, target=None, normalized=False, weight_unit=None):
+    if weight_unit is not None:
+        if (name != 'log_spanning_trees' or not normalized or not weight or isinstance(weight_unit, bool)
+                or not isinstance(weight_unit, Real) or not math.isfinite(weight_unit) or weight_unit <= 0):
+            raise ValueError('weight_unit requires positive units and normalized weighted log_spanning_trees')
     if not isinstance(normalized, (bool, np.bool_)) or (normalized and name != 'log_spanning_trees'):
         raise ValueError('only log_spanning_trees accepts normalized=True here')
     if not graph:
@@ -201,6 +205,8 @@ def _electrical(graph, name, weight, source=None, target=None, normalized=False)
     factor = splu(matrix, permc_spec='MMD_AT_PLUS_A')
     if name == 'log_spanning_trees':
         value = float(np.log(np.abs(factor.U.diagonal())).sum())
+        if weight_unit is not None:
+            value -= (len(graph) - 1) * math.log(weight_unit)
         return value / len(graph) if normalized else value
     order = {v: i for i, v in enumerate(graph)}
     b = np.zeros(len(graph))

@@ -108,40 +108,115 @@ no additional scaling.
      - :math:`n`
      - Optional ``conductance``
    * - ``diameter``
-     - :math:`n-1`
-     - Hops only
+     - :math:`(n-1)b`
+     - Length bound
    * - ``average_distance``
-     - :math:`(n+1)/3`
-     - Hops only
+     - :math:`(n+1)b/3`
+     - Length bound
    * - ``spectral_radius``
-     - :math:`n-1`
-     - Unit strengths only
+     - :math:`(n-1)b`
+     - Strength bound
    * - ``natural_connectivity``
-     - Value for :math:`K_n`
-     - Unit strengths only
+     - Complete graph at strength :math:`b`
+     - Strength bound
+   * - ``algebraic_connectivity``
+     - :math:`nb`
+     - Conductance bound
+   * - ``average_inverse_distance``
+     - ``ideal_efficiency``
+     - Positive ideal mean for the same pairs
+   * - ``average_clustering_coefficient``
+     - Shared strength bound in each triangle
+     - Mapped strengths and ``weight_bound``
 
-The last four divisors use unweighted bounds. The path maximizes
-diameter and mean distance. The complete graph maximizes spectral
-radius and `natural connectivity <https://arxiv.org/pdf/0802.2564#page=3>`_.
-Its natural connectivity equals
-:math:`\log((e^{n-1}+(n-1)e^{-1})/n)`.
-Mapping ``distance`` blocks the two hop normalizations. Mapping
-``strength`` blocks the two adjacency normalizations. Other roles can
-still be present. TIGER raises ``ValueError`` for unsupported requests,
-including ``normalized=True`` on ``number_spanning_trees``.
+Choosing the reference
+~~~~~~~~~~~~~~~~~~~~~~
 
-The exact normalized scores are dimensionless and between zero and one
-where defined, with two exceptions.
+For hop counts and unit spectral weights use :math:`b=1` implicitly.
+When the corresponding role is mapped, supply ``weight_bound=b``,
+a positive finite ceiling on **every** edge of **every** candidate.
+A missing or exceeded bound raises ``ValueError``. A bound on strength
+does not apply to travel time. Changing a network's maximum weight can
+change candidate rankings if the scale is recalculated after each edit.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.measures import run_measure
+
+   graph = nx.path_graph(4)
+   nx.set_edge_attributes(graph, 2, "minutes")
+   score = run_measure(graph, "diameter", normalized=True, weight_bound=4,
+                       edge_fields={"distance": "minutes"}, raw=True)
+   assert score == 0.5  # Six minutes out of a possible twelve.
+
+The path maximizes hop diameter and
+`mean hop distance <https://dmtcs.episciences.org/articles/7533/download#page=2>`_.
+With an edge length ceiling, use at most that length per hop.
+For the adjacency spectrum, express dimensional strengths and their
+bound in a **common unit** before calling TIGER. The complete graph
+at strength :math:`b` maximizes
+`natural connectivity <https://arxiv.org/pdf/0802.2564#page=3>`_:
+each term in a closed-walk product is nonnegative and bounded by :math:`b`.
+Its eigenvalues give the divisor
+:math:`\log((e^{(n-1)b}+(n-1)e^{-b})/n)`. This applies to the
+full spectrum. Finite-rank estimates use the same divisor and can fall
+outside the exact range.
+
+The ``average_clustering_coefficient`` default uses each graph's own
+maximum for weighted triangles. With a supplied ceiling, normalized
+clustering uses the `same geometric mean <https://arxiv.org/abs/cond-mat/0408629>`_
+with the fixed scale. For ``average_inverse_distance``, supply
+``ideal_efficiency`` as the mean of reciprocal positive ideal lengths
+for the same pairs. The `ideal comparison <https://arxiv.org/abs/cond-mat/0204089>`_
+is bounded by one only if the supplied lengths are lower bounds.
+TIGER cannot infer that condition from an aggregate.
+
 `Mean resistance <https://www.nas.ewi.tudelft.nl/people/Piet/papers/EPJb2014_ImprovingRobustnessviaEffectiveGraphResistance.pdf#page=2>`_
-retains resistance units. The
-`log tree count per node <https://rdlyons.pages.iu.edu/pdf/est-published.pdf#page=2>`_,
-:math:`(\log \tau)/n`, can be negative for weighted graphs. Here
-:math:`\tau` sums the products of conductances over spanning trees, so
-use consistent units. Request this score through ``evaluate``
-or ``optimize`` with
-``measure_options={"log_spanning_trees": {"normalized": True}}``.
-A finite ``k`` still gives an approximation wherever sampling or
-truncation applies.
+retains resistance units. For ``log_spanning_trees`` through ``evaluate``
+or ``optimize``, ``normalized=True`` gives the
+`log tree count per node <https://rdlyons.pages.iu.edu/pdf/est-published.pdf#page=2>`_.
+Set ``weight_unit`` to a positive conductance unit :math:`w_0` to obtain
+:math:`(\log\tau_w-(n-1)\log w_0)/n`. This can be negative.
+The default unit is one. The count ``number_spanning_trees`` never takes
+a logarithm and does not accept normalization.
+
+Additional comparisons in evaluate and optimize
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Set ``measure_options`` per metric. The ``normalized`` option scales
+``component_count`` to :math:`(c-1)/(n-1)`, ``vertex_integrity`` by
+:math:`n`, ``bridges`` by the edge count, ``articulation_points`` by
+:math:`n` and ``triangle_support`` for a specified ``edge`` by :math:`n-2`.
+An empty denominator gives an undefined value for these comparisons.
+Use ``weighted_transitivity`` for the closed share of wedge weight
+with the arithmetic mean of the two positive incident strengths.
+
+For ``vertex_score``, use ``kind="strength"`` with ``normalized=True``
+and ``weight_bound`` for the share of maximum strength. The normalized
+harmonic score averages reciprocal distances over other nodes. Supply
+``ideal_efficiency`` for the corresponding mean ideal value from that node.
+For Katz and eigenvector scores, ``sum_one=True`` gives node shares.
+
+Three distinct objectives require their own names.
+
+* ``relative_spectral_gap`` divides the adjacency gap by a positive
+  spectral radius. Its range is zero to two.
+* ``normalized_laplacian_connectivity`` uses the second eigenvalue of the
+  `normalized Laplacian <https://networkx.org/documentation/stable/reference/generated/networkx.linalg.laplacianmatrix.normalized_laplacian_matrix.html>`_.
+  The range is zero to two. In contrast, ``algebraic_connectivity``
+  with ``normalized=True`` divides the ordinary value by :math:`nb`.
+  Only the latter always preserves rankings at fixed order and bound.
+* ``relative_conductance`` returns :math:`(n-1)/(b K_f)` for connected
+  graphs with at least two vertices. Specify ``weight_bound`` for mapped
+  conductance. A larger value means lower total resistance at fixed order.
+
+``operating_edge_fraction`` counts surviving original links.
+``available_capacity_fraction`` credits at most each link's original
+capacity and divides by the positive original total. Use
+``graph_tiger.service.service_over_time`` with interval amounts and
+a fraction target to compute duration-weighted availability, first
+observed recovery, recovery relative to a deadline and the unmet share.
 
 Disconnected graphs retain infinite resistance, negative infinite log
 tree count and undefined diameter and mean distance. With fewer than
