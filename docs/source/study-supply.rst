@@ -1,6 +1,10 @@
 Interdependent infrastructure
 =============================
 
+A temporary loss of supply need not interrupt service if a backup lasts
+until the repair is complete. Once that reserve runs out, even a
+successful repair can leave customers without service for several rounds.
+
 **How early must a repair crew arrive?**
 
 A pump can operate for one round after losing its electricity provider. A crew can repair up to two assets. Every schedule can restore the system by the end of round four.
@@ -38,9 +42,8 @@ at time one and the other at time two. There is no third repair for
 the pump. Count rounds without the pump–town link through time four.
 A working pump alone cannot deliver service to a closed town.
 
-How long can the crew afford to leave the supplier offline? Each
-entry counts rounds without water, so the smaller number in a row
-identifies the better repair order.
+The table compares rounds without water for the two repair orders. Backup
+power changes how long the crew can leave the supplier offline.
 
 .. list-table::
    :class: support-table

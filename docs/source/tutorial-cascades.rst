@@ -1,10 +1,14 @@
 Simulating cascading failures
 =============================
 
-A star has a central site, the hub, and three outer sites, the leaves.
-Each leaf connects only to the hub. When the hub fails, it divides
-three units of load equally among the leaves. Each starts with one
-unit and receives one more. Predict what happens if a leaf can handle 1.5 units, then repeat with capacity two.
+A **cascade** begins when a failure shifts enough load onto other sites to
+make them fail in turn. Whether it spreads depends on the extra load each
+site receives and the spare capacity it has.
+
+In a star, the central site (the hub) is the only neighbor of each outer
+site (a leaf). When the hub fails, the three leaves share its load. Each
+leaf starts with one unit of load. We compare capacities of 1.5 and 2
+units per leaf.
 
 .. rst-class:: lesson-start
 
@@ -54,10 +58,8 @@ after the initial failure. Both are at time zero. Compare these counts
 with the star’s largest connected component. An isolated site can still
 operate even if it cannot reach any of its neighbors.
 
-Read across each row to see when the two rules first disagree.
-The entries count operating sites. The trigger removes one site
-under either rule, so the first difference must come from the
-way its work moves.
+The two rules start with the same failure. Their operating site counts
+first diverge when the rerouted load exceeds the opposite site’s capacity.
 
 .. list-table::
    :class: support-table

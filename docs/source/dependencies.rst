@@ -1,9 +1,13 @@
 Interdependent networks
 =======================
 
-Two networks can be physically separate and still depend on one
-another. A water pump needs power. Water cannot reach a customer by
-traveling along a power line. Keep those relationships separate.
+A **dependency** means that a site needs another site’s service to keep
+operating. A dependency can transmit a failure between networks even when
+no traffic crosses between them.
+
+For example, a pump needs power, but water cannot travel along a power
+line. Represent the power supply separately from the pipes that carry
+water.
 
 .. _support-loss:
 
@@ -94,8 +98,9 @@ a domain solver with the appropriate physical equations and units.
 Keep callbacks deterministic for replay. Use a fixed horizon for coupled
 runs because support delays can change the next outcome on an unchanged graph.
 
-A delay creates time to respond. Which choices have to be made in
-advance, and which can :doc:`wait for an observation <decisions>`?
+A delay between a supply failure and a service outage gives a crew time to
+act. :doc:`Intervention planning <decisions>` distinguishes choices made
+in advance from those that can wait for an observation.
 
 .. rst-class:: practice
 

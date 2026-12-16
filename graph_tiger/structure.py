@@ -12,7 +12,6 @@ import numpy as np
 
 from graph_tiger._edge_fields import require_undirected, normalized_strength, validated_graph
 from graph_tiger._parallel import ordered, workers
-from graph_tiger.attacks import _eigenvector_centrality
 from graph_tiger.measures import _betweenness_samples, _edge_betweenness, _normalized, _bound, _positive_reference
 
 
@@ -182,24 +181,19 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
     :return: numeric score, or None for an absent vertex
     """
 
-    require_undirected(graph, 'vertex_score')
+    from graph_tiger._metrics import validate
+
     graph, fields = validated_graph(graph, edge_fields)
+    supplied = dict(options, node=node, kind=kind)
+    if kind == 'betweenness':
+        supplied.pop('seed', None)
+    validate(graph, 'vertex_score', supplied, fields, 'cpu')
     methods = {'degree': nx.degree_centrality, 'eigenvector': nx.eigenvector_centrality,
                'katz': nx.katz_centrality, 'pagerank': nx.pagerank,
                'harmonic': nx.harmonic_centrality, 'betweenness': nx.betweenness_centrality,
                'core': nx.core_number}
-    if 'weight' in options or 'distance' in options:
-        raise ValueError('use edge_fields for centrality')
-    if 'sum_one' in options and kind not in ['katz', 'eigenvector']:
-        raise ValueError('sum_one requires Katz or eigenvector centrality')
     sum_one = options.pop('sum_one', False)
-    if not isinstance(sum_one, (bool, np.bool_)):
-        raise ValueError('sum_one must be a boolean')
-    if kind == 'degree' and options:
-        raise ValueError('degree does not accept centrality options')
     if kind == 'strength':
-        if set(options) - {'normalized', 'weight_bound'}:
-            raise ValueError('strength accepts only normalized and weight_bound')
         scaled = _normalized(graph, dict(options, edge_fields=fields), 'strength')
         if node not in graph or (scaled and len(graph) < 2):
             return None
@@ -209,8 +203,6 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
                 return graph.degree(node) / (len(graph) - 1)
             return fsum(data[fields['strength']] / bound for data in graph[node].values()) / (len(graph) - 1)
         return graph.degree(node, weight=fields.get('strength'))
-    if kind not in methods:
-        raise ValueError('unknown vertex score')
     if node not in graph:
         return None
     if kind == 'betweenness' and options.get('k') is not None:
@@ -232,6 +224,7 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
     if kind == 'katz' and sum_one:
         options['normalized'] = False
     if kind == 'eigenvector' and not options:
+        from graph_tiger.attacks import _eigenvector_centrality
         values = _eigenvector_centrality(graph, 'cpu', None, fields)
     else:
         if kind in ['eigenvector', 'pagerank']:
@@ -259,8 +252,13 @@ def edge_score(graph, edge, kind, edge_fields=None, **options):
     :return: numeric score, or None for an absent edge
     """
 
-    require_undirected(graph, 'edge_score')
+    from graph_tiger._metrics import validate
+
     graph, fields = validated_graph(graph, edge_fields)
+    supplied = dict(options, edge=edge, kind=kind)
+    if kind == 'betweenness':
+        supplied.pop('seed', None)
+    validate(graph, 'edge_score', supplied, fields, 'cpu')
     u, v = edge
     if not graph.has_edge(u, v):
         return None

@@ -1,9 +1,13 @@
 Simulating information diffusion
 ================================
 
-A recommendation starts at one end of a five-person line. Compare
-two rules for passing it along. Then let people switch opinions or
-let two messages arrive together.
+An influence model specifies when a node adopts a message and whether it
+can later change its mind. A single contact may be enough, or adoption may
+require support from several neighbors.
+
+Start a recommendation at one end of a five-person line. Compare two
+adoption rules, then allow people to switch opinions or receive competing
+messages.
 
 .. rst-class:: lesson-start
 

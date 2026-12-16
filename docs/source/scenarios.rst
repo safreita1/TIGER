@@ -1,6 +1,11 @@
 Optimization under uncertainty
 ==============================
 
+A **scenario** describes one possible sequence of events. To choose a plan
+before the outcome is known, decide how to combine its scores across
+scenarios. The expected score gives more weight to likely events. The
+worst score shows what happens under the most damaging case for that plan.
+
 Four stations form a line, 0–1–2–3. A flood will hit either station 0
 or station 1. Station 0 is three times as likely to flood. If you
 can protect one station, should you protect the one most likely to
@@ -60,8 +65,10 @@ Use the same constraints and observation rules for every plan you compare.
 * Replay on the original graph with the same node order. Pass scenarios,
   metrics and reducers again. Reuse the same seed for matched comparisons.
   A selected plan fixes its edits. Named policies are recalculated.
-  Override ``measure_options`` explicitly when rescoring an approximate
-  plan exactly. A new worker count changes execution only.
+  To check a plan with full scores, pass ``measure_options={}`` to clear
+  the settings inherited from the plan. You can also :ref:`sample just
+  one measure <mixed-measure-options>`. A new worker count changes
+  execution only.
 
 With repeated trials TIGER computes each
 case mean before comparing cases. Check individual records for rare

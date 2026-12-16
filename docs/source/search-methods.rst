@@ -3,10 +3,10 @@
 Optimization methods
 ====================
 
-Two individually attractive links may bypass the same bottleneck.
-Ranked selection can pick both. Greedy selection can change its second
-choice after seeing the first. Joint selection can find a pair whose
-benefit emerges only when both links are present.
+When the benefit of one change depends on another, the best individual
+choices may make a poor combination. **Ranked selection** scores each
+candidate once. **Greedy selection** updates the scores after each choice.
+**Joint selection** scores whole sets of changes together.
 
 Consider the line **0–1–2–3–4–5–6**. Assume one trip per pair.
 We want to add two links to minimize **average distance**, the
@@ -61,10 +61,10 @@ budget. To compare individual links, use ``ranked`` or ``greedy``.
 To judge pairs together, use ``joint``. For a spectral objective,
 check whether ``miobi`` or ``edgerewire`` supports your proposed edit.
 
-What if scoring every link takes too long? A **screen** narrows the
-list of links to score in full. An **update** reuses a calculation
-from before the last edit. The last three rows show when you can use
-these shortcuts.
+Two techniques reduce the cost of scoring proposed edits. A **screen**
+narrows the list of links to score in full. An **update** reuses a
+calculation from before the last edit. The last three rows show which
+objectives support each technique.
 
 .. list-table:: Search combinations
    :name: search-combinations
@@ -100,8 +100,9 @@ these shortcuts.
    * - ``first_order`` screen
      - Greedy edge additions, removals or rewires for spectral radius,
        spectral gap, natural connectivity or algebraic connectivity
-     - Up to 2,000 nodes. Set positive ``keep``. Ambiguous eigenspaces
-       can lead to a full candidate scan.
+     - Up to 2,000 nodes. Set positive ``keep``. For the normalized gap,
+       the estimate accounts for changes in both the gap and the leading
+       eigenvalue. Ambiguous eigenspaces can lead to a full candidate scan.
    * - ``probes`` screen
      - Greedy edge additions on a connected CPU graph for effective
        resistance, spanning trees or log spanning trees

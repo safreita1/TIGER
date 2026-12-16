@@ -95,6 +95,7 @@ def test_simulation_resets_advance_reproducible_random_streams():
     assert second_attack_sample == repeated_second_attack_sample
     assert first_attack_sample != second_attack_sample
 
+    params = get_simulation_params()
     params.update({
         'model': 'SIS',
         'b': 0.1,

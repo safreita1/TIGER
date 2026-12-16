@@ -1,8 +1,10 @@
 Failure sampling API
 ====================
 
-Draw the outages once, then pass the same cases to each plan. For a
-worked example with mapped locations see :doc:`tutorial-exposure`.
+Failure sampling generates disruption scenarios under a specified
+probability model. Reusing the same scenarios isolates the effect of the
+plan from variation in the outages. For a worked example with mapped
+locations see :doc:`tutorial-exposure`.
 
 .. _failure-options:
 

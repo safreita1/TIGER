@@ -1,73 +1,14 @@
 Generating networks
 ===================
 
-The karate club has 34 members and 78 friendships. Pick a member and
-look at their friends. How many of those friends also know each other?
-The club's friendship map gives us an answer. To tell whether that
-answer is unusually high, we need other clubs to compare it with.
+A **generative model** specifies how nodes and links form. Generating
+many networks under the same rules lets us test which patterns those
+rules can explain and how much the results vary by chance.
 
-A **generative model** is a set of rules for building a network.
-One simple rule is to assign the 78 friendships to randomly chosen
-pairs of members. We can generate hundreds of clubs this way and see
-how often tight circles of friends arise by chance.
-
-What should stay the same?
---------------------------
-
-To measure how tightly a member's friends cluster, count the fraction
-of pairs among them who are also friends. This is the member's
-**clustering coefficient**. With three friends there are three possible
-pairs. If two of those pairs are friends, the score is 2/3. Members
-with fewer than two friends score zero.
-
-The club average is **0.57**. What we expect by chance depends on
-which features of the club we keep.
-
-* **Keep the number of friendships.** The ``GNM`` model picks 78 pairs
-  at random from all possible pairs of members. Anyone could end up
-  with many friends or just a few.
-* **Also keep each member's friend count.** One member has 17 friends
-  and another has just one. To see how much that variation matters,
-  ``SWAP`` exchanges partners between pairs of friendships. Each member
-  keeps the same number of friends, called their **degree**.
-
-Use ``graph_loader`` to generate 50 networks under each rule. Vary
-the random ``seed`` to get a new draw and reuse it to repeat that draw.
-For ``GNM``, take the number of members (``n``) and friendships (``m``)
-from the club.
-
-For ``SWAP``, start each time from the original club and allow up to
-1,000 attempts to complete 100 swaps. Swaps can disconnect the graph.
-Here we choose them at random. If the goal is to improve a score, you
-can :doc:`choose which links to swap <rewiring>`.
-
-We count every friendship equally, regardless of how often the members
-interact. That lets us leave new links unweighted with
-``edge_attributes={}``.
-
-.. code-block:: python
-
-   from statistics import mean
-   import networkx as nx
-   from graph_tiger.graphs import graph_loader
-
-   club = graph_loader("karate")
-   random_scores = []
-   swap_scores = []
-   for seed in range(50):
-       random_club = graph_loader("GNM", n=len(club), m=club.size(), seed=seed)
-       rewired = graph_loader("SWAP", graph=club, swaps=100, max_tries=1000,
-                              edge_attributes={}, seed=seed)
-       random_scores.append(nx.average_clustering(random_club))
-       swap_scores.append(nx.average_clustering(rewired))
-
-   print("Club", nx.average_clustering(club))
-   print("GNM", mean(random_scores), "SWAP", mean(swap_scores))
-
-Clustering averaged **0.14** with random pairs and **0.36** when we
-kept each member's degree. Preserving the friend counts closed about
-half the gap between 0.14 and the club's **0.57**. What else might
-bring friends together?
+Two networks with the same number of nodes and links can look quite
+different. In one, most nodes have about the same number of neighbors.
+In the other, a few nodes have many more neighbors than the rest.
+These highly connected nodes are called **hubs**.
 
 .. _network-inputs-generators:
 
@@ -80,66 +21,42 @@ bring friends together?
 Synthetic graph generators
 --------------------------
 
-A friend might introduce you to another friend. To explore that idea,
-grow two clubs to 100 members each. In the ``BA`` model, newcomers are
-more likely to meet popular members. In ``CSF``, a newcomer can also
-befriend a friend of someone they just met, forming a triangle.
-
-Compare those growth rules with two models that start with all 100
-members. In ``ER``, each pair has the same chance of meeting. In ``WS``,
-members start out linked to their neighbors on a ring, then some
-links move to random destinations.
+To compare networks of the same size, start with the fixed edge
+count model (``GNM``). It places ``m`` links among ``n`` nodes by choosing
+distinct pairs uniformly at random. Pass the model key and its
+parameters to ``graph_loader``.
 
 .. code-block:: python
 
-   import networkx as nx
    from graph_tiger.graphs import graph_loader
 
-   ER = graph_loader("ER", n=100, p=0.05, seed=17)
-   WS = graph_loader("WS", n=100, m=4, p=0.1, seed=17)
-   BA = graph_loader("BA", n=100, m=3, seed=17)
-   CSF = graph_loader("CSF", n=100, m=3, p=0.3, seed=17)
-   for name, graph in [("ER", ER), ("WS", WS), ("BA", BA), ("CSF", CSF)]:
-       score = nx.average_clustering(graph)
-       print(name, "edges", graph.size(), "clustering", round(score, 3))
+   graph = graph_loader("GNM", n=100, m=200, seed=17)
+   print(graph.number_of_nodes(), graph.number_of_edges())
 
-In this draw, clustering was **0.14** for ``BA`` and **0.21** for
-``CSF``. The clubs had nearly the same number of friendships, 291
-and 289. The ring model (``WS``) had even higher clustering, **0.365**
-with just 200 links. Random pairs (``ER``) gave **0.028** with 213 links.
-Neighbors on the ring already share friends before rewiring.
+Reuse the same ``seed`` to repeat a draw or change it to sample
+another network. Every draw has 100 nodes and 200 links, but each
+node’s **degree** (its number of neighbors) can differ across draws.
 
-Introductions and proximity can both produce tight circles. These
-four draws have different link counts, so repeat the comparison at
-:doc:`similar densities <tutorial-generate>` before attributing the
-difference to a particular rule.
+.. _what-should-stay-the-same:
 
 .. _choosing-a-generator:
 
 Choosing a generator
 --------------------
 
-Suppose the 100 members of our simulated club train in two classes
-of 50, one in the morning and one in the evening. People in the same
-class meet more often. Could that alone produce tight circles of friends?
+Choose a model according to what you want to hold fixed and what
+you want to explain.
 
-To explore this idea, use a **stochastic block model** (``SBM``).
-Each class is a group, or *block*. Give two members a 10% chance of
-becoming friends if they attend the same class and a 1% chance if
-they attend different classes. These are assumptions we can vary.
-If some members also make friends more easily than others in their
-class, try the degree-corrected model (``DCSBM``).
+* To study how the arrangement of links affects a network with
+  **known hubs**, use ``SWAP``. It exchanges link endpoints in a copy
+  of the network while preserving each node’s degree.
+* To study **how hubs form**, try preferential attachment (``BA``).
+  Each new node is more likely to connect to nodes that already
+  have many neighbors.
 
-For a comparison with an existing network, start with what you want
-to keep fixed, as we did with ``GNM`` and ``SWAP``. To test an explanation
-for a pattern, look for a rule that could produce it, such as growth,
-proximity or group membership.
-
-Use the abbreviation in parentheses as the key for ``graph_loader``.
-Pass the example arguments from the same row.
-Where a model takes ``n``, it specifies the number of nodes.
-For the two classes, the call is
-``graph_loader("SBM", sizes=[50, 50], p=[[.1, .01], [.01, .1]])``.
+The table lists the models available through ``graph_loader``.
+Use the key in parentheses with the arguments in the last column.
+The ``SWAP`` example uses ``graph`` from above.
 
 .. raw:: html
 
@@ -149,10 +66,10 @@ For the two classes, the call is
    <tbody>
    <tr><td>Fixed edge count (<code>GNM</code>)<br><a href="references.html#ref-erdos1959random">Erdős and Rényi (1959)</a></td>
    <td>Keep the <strong>number of links</strong> fixed. Choose exactly <code>m</code> pairs of nodes uniformly at random.</td>
-   <td><code>n=34</code>, <code>m=78</code></td></tr>
+   <td><code>n=100</code>, <code>m=200</code></td></tr>
    <tr><td>Degree-preserving swaps (<code>SWAP</code>)<br><a href="references.html#ref-maslov2002specificity">Maslov and Sneppen (2002)</a></td>
-   <td>Keep <strong>each node’s degree</strong> fixed. Swap link endpoints at random in a copy of <code>club</code> from the first example.</td>
-   <td><code>graph=club</code>, <code>swaps=100</code>, <code>max_tries=1000</code>, <code>edge_attributes={}</code></td></tr>
+   <td>Keep <strong>each node’s degree</strong> fixed. Swap link endpoints at random in a copy of the input graph.</td>
+   <td><code>graph=graph</code>, <code>swaps=30</code>, <code>max_tries=500</code></td></tr>
    <tr><td>Erdős–Rényi (<code>ER</code>)<br><a href="references.html#ref-gilbert1959random">Gilbert (1959)</a></td>
    <td>Give each pair the <strong>same chance</strong> <code>p</code> of connecting independently. The link count can vary.</td>
    <td><code>n=100</code>, <code>p=0.05</code></td></tr>
@@ -166,7 +83,7 @@ For the two classes, the call is
    <td>Study how <strong>hubs emerge</strong>. Each newcomer adds <code>m</code> links, favoring well-connected nodes.</td>
    <td><code>n=100</code>, <code>m=3</code></td></tr>
    <tr><td>Clustered scale-free (<code>CSF</code>)<br><a href="references.html#ref-holme2002growing">Holme and Kim (2002)</a></td>
-   <td>Model <strong>introductions through friends</strong>. Newcomers add <code>m</code> links and try to close triangles with probability <code>p</code>.</td>
+   <td>Model <strong>triangle formation during growth</strong>. Newcomers add <code>m</code> links and try to close triangles with probability <code>p</code>.</td>
    <td><code>n=100</code>, <code>m=3</code>, <code>p=0.3</code></td></tr>
    <tr><td>Small world (<code>WS</code>)<br><a href="references.html#ref-watts1998collective">Watts and Strogatz (1998)</a></td>
    <td>Test how <strong>shortcuts</strong> affect travel. Start with an even number <code>m</code> of neighbors per node on a ring. Rewire each link with probability <code>p</code>.</td>
@@ -182,10 +99,9 @@ For the two classes, the call is
    <td><code>sizes=[50, 50]</code>,<br><code>p=[[.1, .01], [.01, .1]]</code>,<br><code>theta=[.5, 1.5] * 50</code></td></tr>
    </tbody></table></div>
 
-Two draws can have similar clustering and still put the triangles in
-different places. A :doc:`network drawing <drawing-networks>` shows which
-sites share links and which ones stand apart.
+To see which nodes share neighbors and where hubs appear,
+:doc:`draw the network <drawing-networks>`.
 
 .. rst-class:: practice
 
-   **Practice**  :doc:`Generating networks <tutorial-generate>`
+   **Practice**  :doc:`Compare clustering and degrees across models <tutorial-generate>`

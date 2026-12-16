@@ -4,17 +4,10 @@ function initializeNavigation(){
  const storage='tiger-navigation:'+new URL(menu.querySelector('.intro-link').href).pathname;
  let expanded=new Set();
  try{expanded=new Set(JSON.parse(sessionStorage.getItem(storage)));}catch{}
- // Keep page headings on the current page. Installation and tutorial groups
- // also have section links that serve as their main navigation.
  for(const item of menu.querySelectorAll('li')){
   const link=item.querySelector(':scope > a'),list=item.querySelector(':scope > ul');
   if(!link||!list)continue;
   const key=link.pathname+link.hash;
-  if(!item.classList.contains('current')&&!link.pathname.endsWith('/installation.html')&&
-     !list.querySelector('a:not([href*="#"])')){
-   list.remove();
-   continue;
-  }
   const button=document.createElement('button');
   button.type='button';
   button.className='tree-toggle';
@@ -52,7 +45,7 @@ function initializeDocumentationControls(){
  const api=document.querySelector('#api-filter'),count=document.querySelector('#api-count');
  if(api){
   const entries=[...document.querySelectorAll('.api-entry')];
-  const names=entries.map(e=>[e.dataset.name,...e.querySelectorAll('.api-parameters td:first-child')]
+  const names=entries.map(e=>[e.dataset.name,...e.querySelectorAll('.api-parameters td:first-child, .measure-options li > code:first-child')]
    .map(item=>item.textContent||item).join(' ').toLowerCase());
   const filter=()=>{
    const query=api.value.trim().toLowerCase();
@@ -80,18 +73,26 @@ function initializeDocumentationControls(){
    const phrase=normalize(query),words=phrase.split(' ');
    const score=r=>{
     const title=normalize(r.title.split(' — ')[0]),name=title.split('.').pop();
-    if(name===phrase || title===phrase)return 7;
+    if(name===phrase || title===phrase || (r.alias&&normalize(r.alias)===phrase))return 7;
     if(title.startsWith(phrase+':') || (!r.url.includes('#')&&title.startsWith(phrase)))return 6;
     if(title.startsWith(phrase))return 5;
     if(title.includes(phrase))return 4;
     if(words.every(w=>name.includes(w)))return 3;
     const text=normalize(r.text);
     if(!words.every(w=>title.includes(w)||text.includes(w)))return -1;
-    if(text.slice(0,300).includes(phrase))return 2;
-    return text.includes(phrase)?1:0;
+    // Prefer whole words so "weighted graph" does not select "unweighted graph".
+    const offset=(' '+text.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').indexOf(' '+phrase+' ');
+    if(offset<0)return 0;
+    return offset<300?2:1;
    };
-   const matches=window.DOC_SEARCH.map(r=>({r,rank:score(r)})).filter(hit=>hit.rank>=0);
-   const found=matches.sort((a,b)=>b.rank-a.rank).slice(0,40);
+   // A function and several of its options can match the same query.
+   const best=new Map();
+   for(const r of window.DOC_SEARCH){
+    const rank=score(r);
+    if(rank>(best.get(r.url)?.rank??-1))best.set(r.url,{r,rank});
+   }
+   const matches=[...best.values()].sort((a,b)=>b.rank-a.rank);
+   const found=matches.slice(0,40);
    const info=document.createElement('p');
    info.textContent=found.length?'Showing '+found.length+' of '+matches.length+' results.':'No matching entries.';
    results.append(info);

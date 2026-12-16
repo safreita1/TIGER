@@ -1,10 +1,12 @@
 Strengthening a network
 =======================
 
-An extra link can remove a bottleneck even if neither endpoint is at
-risk. If the route already exists and has a queue, compare a capacity
-upgrade with new construction. A relay creates a new site. Include its
-incident links in the same action and add it before starting a process.
+Adding a link creates a route between previously separate groups or an
+alternative path within a group. If a route already exists but has too
+little capacity, compare the new link with an upgrade to an existing one.
+
+A relay adds a new site to the network. Include its incident links in the
+same action and add it before starting a process.
 
 .. _defenses-policies:
 
@@ -31,6 +33,51 @@ For example, pair ``edge_fields={'distance': 'minutes'}`` with
 Use a function of the endpoints when those times differ. See the
 :ref:`edge_fields options <edge-weight-roles>` and the
 :ref:`weighted plan example <weighted-plans>`.
+
+.. _defenses-defense-snapshots:
+
+.. raw:: html
+
+   <span id="defense-snapshots"></span>
+
+.. _see-the-defense-itself:
+
+.. _five-new-links-in-the-karate-club-network:
+
+Adding links between low-degree nodes
+-------------------------------------
+
+.. raw:: html
+
+   <div class="study-introduction" data-study="defense-network-results"><p>A site with one neighbor loses its only route to the network if that neighbor fails. Preferential addition gives such sites another route by favoring endpoints with few neighbors.</p><p>In the 34-member karate club network, the node at the far left represents member 11, the only person with a single neighbor. Give each friendship weight one and add five links with <code>add_edge_preferential</code>. Both drawings use the same positions. Gray lines show existing friendships and dashed orange lines show the additions.</p></div><details class="study-code" data-for-figure="defense-network-results"><summary>Draw the added connections — code</summary><pre><code>import networkx as nx
+   import matplotlib.pyplot as plt
+   from matplotlib.lines import Line2D
+   from graph_tiger.defenses import run_defense_method
+
+   G = nx.karate_club_graph()
+   nx.set_edge_attributes(G, 1.0, "weight")
+   pos = nx.spring_layout(G, seed=17, weight=None)
+   added = run_defense_method(G, "add_edge_preferential", k=5, seed=17)["added"]
+   H = G.copy()
+   H.add_edges_from(added)
+   for graph, title in [(G, "Before defense"), (H, "Five edges added")]:
+       fig, ax = plt.subplots(figsize=(8, 6.5))
+       nx.draw(graph, pos, ax=ax, node_color="#157a79", node_size=140,
+               edge_color="#b6c3c8", width=1.2, with_labels=False)
+       if graph is H:
+           nx.draw_networkx_edges(H, pos, ax=ax, edgelist=added,
+                                  edge_color="#cf6636", style="dashed", width=3)
+           ax.legend(handles=[Line2D([], [], color="#cf6636", linestyle="--",
+                                     label="Added edge")])
+       ax.set_title(title)
+       ax.set_aspect("equal")
+       path = "defense-before.png" if graph is G else "defense-after.png"
+       fig.savefig(path, dpi=180, bbox_inches="tight")
+       print("Saved", path)</code></pre></details><figure class="study-figure" id="defense-network-results"><a href="guide-results/defense-before.svg" target="_blank"><img src="guide-results/defense-before.svg" alt="Karate graph before preventive edge addition" loading="lazy"></a><a href="guide-results/defense-after.svg" target="_blank"><img src="guide-results/defense-after.svg" alt="Karate graph with five added edges highlighted" loading="lazy"></a><figcaption>One draw with seed 17, before any removals. <a href="guide-results/preventive-defense.csv">Attack outcomes across runs (CSV)</a> · <a href="guide-results/preventive-defense.json">Study parameters</a> · <a href="reproducibility.html#extended-rerun">Rerun this study</a>.</figcaption></figure><p class="study-interpretation">Two of the five links connect member 11 to members 9 and 12. Every member now has at least two neighbors. Losing one neighbor can no longer isolate anyone, though the network can still split into groups. The <a href="rewiring.html#preventive-results">comparison under a fixed attack</a> tests how many members stay connected after eight removals.</p>
+
+Preferential addition uses a local property, the number of neighbors.
+To choose links by their effect on the whole network, we can instead
+estimate how each link changes the adjacency spectrum.
 
 .. _defenses-netgel:
 

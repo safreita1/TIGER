@@ -1,6 +1,11 @@
 Extending TIGER
 ===============
 
+A **custom measure** is a function that scores the graph using a
+definition of service specific to your application. For example, access to
+one critical destination can matter more than the total number of
+connected pairs.
+
 Station 0 serves a hospital. If the station closes, even a large
 connected group elsewhere cannot reach the hospital by train. Count
 the stations that can reach station 0, including the station itself.
@@ -64,9 +69,8 @@ for a single trial. Use the former for access to the hospital now and
 the latter for hours without access. The :doc:`pump example <combinations>`
 shows how to multiply each interval by its service loss before summing.
 
-Events within a trial have to stay in order. If you repeat the
-experiment on many outages, :doc:`which trials can run at the same time
-<parallelism>`?
+Events within a trial must run in order. Independent trials can :doc:`run
+in parallel <parallelism>`, even when each trial uses the same callback.
 
 .. rst-class:: practice
 

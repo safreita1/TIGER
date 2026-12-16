@@ -1,11 +1,17 @@
 Epidemic spreading
 ==================
 
-Start with a single infection on a path. With transmission and recovery both certain, the source recovers as its neighbor becomes infected. At the next update SIS permits reinfection. SIR keeps the source immune.
+Recovery restores susceptibility in SIS and gives immunity in SIR. A
+deterministic example isolates the effect of that difference.
 
-Read the state after all contacts for a round have been considered.
-A person infected in that round first transmits in the following one.
-Use the timeline's ``infected_count`` for both models. The direct SIR
+Start with a single infection at one end of a path. With transmission and
+recovery both certain, the source recovers as its neighbor becomes
+infected. At the next update SIS permits reinfection. SIR keeps the source
+immune.
+
+The simulation updates all states after processing the contacts for a
+round. A person infected in that round first transmits in the following
+one. Use the timeline's ``infected_count`` for both models. The direct SIR
 curve counts recoveries, so testing it against an infected count would
 give a different answer even with the correct update.
 

@@ -21,7 +21,7 @@ cascading failures.
 
 ## Core features
 
-* [Measure vulnerability and robustness](https://graph-tiger.readthedocs.io/en/latest/measures.html) through connectivity, path lengths, redundancy and service.
+* [Measure vulnerability and robustness](https://graph-tiger.readthedocs.io/en/latest/robustness.html) through connectivity, path lengths, redundancy and service.
 * [Simulate epidemics](https://graph-tiger.readthedocs.io/en/latest/epidemics.html), [information diffusion](https://graph-tiger.readthedocs.io/en/latest/influence.html) and [cascading failures](https://graph-tiger.readthedocs.io/en/latest/cascades.html).
 * [Compare failures and attacks](https://graph-tiger.readthedocs.io/en/latest/disruptions.html) and [test defenses](https://graph-tiger.readthedocs.io/en/latest/defenses.html) under the same disruptions.
 * [Optimize network design](https://graph-tiger.readthedocs.io/en/latest/optimize-measures.html) by choosing links, rewiring a network or allocating a budget.
@@ -47,13 +47,19 @@ Four stations form a line, **0–1–2–3**. Counting each pair once gives
 ```python
 import networkx as nx
 from graph_tiger.evaluation import evaluate
+from graph_tiger.measures import run_measure
 
 rail = nx.path_graph(4)
+assert run_measure(rail, 'reachable_pairs') == 6
 result = evaluate(rail, metrics=['reachable_pairs', 'reachable_pair_retention'],
                   scenarios={'remove_nodes': [1]})
 print(result['scores'])
 assert result['scores']['reachable_pair_retention'] == 1 / 6
 ```
+
+Use the same measure names in `run_measure`, `evaluate` and `optimize`.
+The [measure API](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#measure-options)
+shows how to reuse options across plans and simulations.
 
 [See the network before and after the closure](https://graph-tiger.readthedocs.io/en/latest/first-analysis.html) or [follow the first two rounds of an outbreak](https://graph-tiger.readthedocs.io/en/latest/simulations.html).
 

@@ -124,7 +124,7 @@ def test_timing_tables():
 
 def test_shortlist_results():
     data = rows(extra / 'plan-results/probe-quality.csv')
-    text = page('tutorial-estimates')
+    text = page('research')
     for count, expected in [(30, 7), (100, 11)]:
         group = [r for r in data if int(r['probes']) == count]
         assert len({(r['model'], r['requested']) for r in group}) == len(group) == 19

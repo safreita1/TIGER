@@ -1,8 +1,9 @@
 Service and capacity API
 ========================
 
-Count trips with a route separately from passengers who can travel.
-See :doc:`tutorial-bottlenecks` for two demands sharing the same link.
+Reachability determines whether a trip has a route. Capacity limits how
+many passengers can use it. See :doc:`tutorial-bottlenecks` for two
+demands sharing the same link.
 
 .. _trip-service-options:
 
@@ -10,9 +11,16 @@ Trips, routes and detours
 -------------------------
 
 Each trip is a triple of origin, destination and requested amount.
-For ``evaluate`` or ``optimize``, set ``measure_options={'delivered': {'trips': trips}}``. The same
-options apply to ``delivery_fraction``, ``lost_demand`` and
-``reachable_demand`` unless a metric has its own options.
+Use ``run_measure(graph, "delivered", trips=trips)`` to calculate how
+much demand the network serves. For ``evaluate`` or ``optimize``, set
+``measure_options={"delivered": {"trips": trips}}``. The same options
+apply to ``requested``, ``delivery_fraction``, ``lost_demand`` and
+``reachable_demand`` unless a score has its own settings.
+
+For ``retained_efficiency``, ``detour_fraction`` or
+``reachable_pair_retention``, pass the original graph to ``run_measure``
+as ``reference``. Plans supply it automatically. Use ``delivery`` for
+the routes themselves and ``service_over_time`` for a series of observations.
 
 When calling ``delivery`` directly, pass the trip list as the second
 argument. On the line 0–1–2, five people want to travel from 0 to 2.
@@ -31,11 +39,6 @@ travel, so the delivered fraction is 2 / 5 = 0.4.
    assert result['delivered'] == 2
    assert result['delivery_fraction'] == 0.4
 
-If passengers also travel in the opposite direction, decide whether
-they share seats. See :ref:`sharing-capacity-by-direction` for a
-comparison on a directed graph. Use ``delivery`` directly for one-way
-links. All plans in ``evaluate`` and ``optimize`` require an undirected graph.
-
 Delivery quantities are in demand units between zero and ``requested``.
 ``delivery_fraction`` divides ``delivered`` by ``requested`` and lies in
 [0, 1] when demand is positive. ``reachable_pair_retention`` and
@@ -44,6 +47,41 @@ pairs as their denominator. The second counts only routes within
 ``stretch`` times the original distance. ``retained_efficiency`` is
 nonnegative and can exceed one when routes get shorter. All three
 ratios are undefined with no initially connected pair.
+
+.. _sharing-capacity-by-direction:
+
+Capacity in each direction
+--------------------------
+
+Directional capacity gives each direction its own limit. Shared
+capacity applies one limit to traffic in both directions combined.
+
+Four passengers want to travel from A to B and four from B to A. With a
+four-seat train in each direction, all eight can travel. If we have only
+four seats to allocate across both directions, each group gets two.
+
+Use one directed edge for each direction. Give both edges the same
+limit and set ``shared_capacity=True`` to share it. Use ``delivery``
+directly for :doc:`directed graphs <graph-support>`.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.service import delivery
+
+   line = nx.DiGraph()
+   line.add_edge("A", "B", capacity=4)
+   line.add_edge("B", "A", capacity=4)
+   trips = [("A", "B", 4), ("B", "A", 4)]
+   separate = delivery(line, trips)
+   shared = delivery(line, trips, shared_capacity=True)
+   print(separate["delivered"], shared["delivered"])
+   assert separate["delivered"] == 8 and shared["delivered"] == 4
+
+An undirected link always shares its capacity. Here ``delivery`` reads
+the attribute named ``capacity`` by default. For a different name,
+map it with :ref:`edge_fields <edge-weight-roles>` as in the first example.
+Plans in ``evaluate`` and ``optimize`` require an undirected graph.
 
 .. _service-history-example:
 

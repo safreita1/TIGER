@@ -1,20 +1,18 @@
 Running a simulation
 ====================
 
-An infection starts at one end of a three-person chain. Suppose every
-contact transmits and nobody recovers. At the first update only the
-middle person can catch it. The person at the other end becomes infected
-at the second update. If all three were infected after the first update,
-the model would be using new infections too soon.
+A **run** follows a process from an initial state through a sequence of
+updates. Each **step** applies the model’s update rule once. In a
+synchronous model, all changes in one step take effect together.
 
-A **step** updates the simulation once. Its duration depends on the model.
-A **susceptible** person is someone who can catch the infection.
-In each step, every infected person can transmit to each susceptible
-neighbor. A **run** follows the process from the initial
-state through all the requested steps. In the
-susceptible–infected–susceptible (SIS) model, a person can catch the infection again after
-recovering. Here, ``b=1`` makes transmission certain on each contact and
-``d=0`` prevents recovery.
+In the susceptible–infected–susceptible (SIS) model, a **susceptible**
+person can catch the infection from an infected neighbor. An infected
+person can recover and become susceptible again.
+
+To see how timing works, start an infection at one end of a three-person
+chain. Set ``b=1`` so transmission is certain on every contact and ``d=0``
+so nobody recovers. Only the middle person can catch the infection at the
+first update. The person at the other end becomes infected at the second.
 
 A **timeline** lists the events in order. Start with person 0 infected,
 then use ``advance`` to run two steps. Set ``trace=True`` to keep the
@@ -66,7 +64,8 @@ Both curves include the starting value. What that value counts
 depends on the model. In the next example, the same three people
 start with one infection and no recoveries.
 
-What does recovery change? :doc:`Compare reinfection with lasting immunity <epidemics>`.
+Whether a recovered person can become infected again determines
+:doc:`which epidemic model to use <epidemics>`.
 
 .. rst-class:: practice
 

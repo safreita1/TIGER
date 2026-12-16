@@ -5,6 +5,9 @@ Simulations API
 
 ``graph_tiger.simulations``
 
+A single run records one possible sequence of events. Averaging several
+runs estimates the typical outcome at each step.
+
 Call ``run_single_sim()`` to inspect one realization. Read its
 ``sim_info`` before resetting. Use ``run_simulation()`` for a mean curve.
 It resets the state after every run, including the last. See

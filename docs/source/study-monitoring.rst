@@ -1,9 +1,16 @@
 Network monitoring
 ==================
 
+Detection time depends on where an outbreak starts. A monitor that detects
+nearby outbreaks quickly may be slow to detect distant ones. Compare each
+location’s longest observed delay to see which offers the most protection
+against late detection.
+
 **Which monitor limits the longest wait?**
 
-With a possible source at either end of a line, a monitor near one end can report immediately or miss an outbreak entirely. A central monitor gives up the chance to report immediately.
+On a line with a possible source at either end, a monitor at an endpoint
+can report immediately or miss the outbreak entirely. A central monitor
+must wait for the infection to reach it from either direction.
 
 Comparison
 ----------

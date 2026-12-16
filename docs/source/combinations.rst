@@ -5,14 +5,19 @@
 Combining attacks, defenses and simulations
 ===========================================
 
-A power outage can stop a pump even when every pipe is intact. We can
-protect one site before the outage and repair two afterward. Does the
-town lose water? The final graph alone cannot tell us.
+A **timeline** lists events in the order they happen. The order matters
+because each action changes the conditions for the next event. Two plans
+can end with the same network after very different losses of service.
 
-A **timeline** lists events in the order they happen. Pass it to
-``optimize`` to choose a junction or to ``evaluate`` to test a particular
-choice. For a simulation with a built-in attack or defense schedule,
-the simulation class can return the average curve over several runs.
+For example, a power outage can stop a pump even when every pipe is
+intact. Suppose we can protect one site before the outage and repair two
+afterward. To find out whether the town loses water, track service
+throughout the outage.
+
+Pass the timeline to ``optimize`` to choose a junction or to ``evaluate``
+to test a particular choice. For a simulation with a built-in attack or
+defense schedule, the simulation class can return the average curve over
+several runs.
 
 .. contents:: On this page
    :local:
@@ -29,9 +34,9 @@ There are two physical links, grid–supply and pump–town. A support
 rule says the pump needs the supply after one round of backup. Protect
 the town against a direct closure. This leaves the supply exposed.
 
-Suppose the crew can inspect and repair both damaged sites at time
-four. Follow the pump through the outage. Which intervals should count
-as time without water?
+Suppose the crew inspects and repairs both damaged sites at time four.
+Downtime starts when the pump stops serving the town, which can be later
+than the power failure.
 
 .. list-table::
    :class: support-table
@@ -94,39 +99,12 @@ edge-count check to compare ``history[2:5]`` with ``[1, 1, 0]`` and
 the expected downtime to zero. Both pairs are still connected at the end. The :doc:`supply study <study-supply>`
 asks which repair should come first when the crew can do only one at a time.
 
-Choosing a call for a combined experiment
------------------------------------------
+.. _choosing-a-call-for-a-combined-experiment:
 
-The pump example tests a fixed choice. To choose the protected site
-from several candidates, put the same timeline inside a search.
-Use ``evaluate`` when you already know the actions and ``optimize`` when
-the choice is still open. If you just want a ranking or a curve,
-the simpler calls below can give that result directly.
-
-.. list-table:: Starting points
-   :class: support-table
-   :header-rows: 1
-   :widths: 32 36 32
-
-   * - Question
-     - Call
-     - Result
-   * - How connected is the current graph?
-     - ``run_measure`` for one classic measure, ``evaluate`` for several
-       metrics or additional objectives
-     - One value, or a report with ``scores`` and ``cases``
-   * - Which assets would a named policy select?
-     - ``run_attack_method`` or ``run_defense_method``
-     - Node or edge selections. An edge defense returns an edit dictionary.
-   * - Which edits best meet a goal under a budget?
-     - ``optimize`` with one scalar objective and a direction
-     - A plan with actions, costs, before and after scores and search metadata
-   * - How does a process respond to events?
-     - ``evaluate`` with a timeline and ``trace=True``
-     - Per-trial event histories, outcomes and stopping information
-   * - How does a state change at every step?
-     - ``run_single_sim`` or ``run_simulation`` on a configured simulation
-     - One trajectory or a mean trajectory including step zero
+Here we chose the protected site in advance and used ``evaluate`` to
+measure the outcome. When several sites are eligible, ``optimize``
+can compare the choices at the same decision point. The next example
+also varies the time between protection and an attack.
 
 .. _a-complete-example:
 
@@ -199,48 +177,8 @@ that start if the system depends on another service. The plan has one
 decision slot. Separate observations and policy events allow later
 responses. Use :doc:`timelines` for the event schema and model restrictions.
 
-.. _mixed-measure-options:
-
-Does sampling one measure affect the others?
---------------------------------------------
-
-Use the same plan, outage and random seed for both reports. In this
-wheel graph, site 0 connects to every other site. The degree attack
-tries to remove that hub, but protection blocks the attempt. All
-eight sites remain connected, so all 8 × 7 / 2 = 28 pairs can still
-communicate. Start an SIR outbreak at site 1. With ``b=1`` and ``d=1``,
-each infected site transmits to all susceptible neighbors and recovers
-at the end of the same round. Run two rounds. The three-source
-estimate applies only to vertex betweenness. All other scores use their
-defaults. Passing an empty options dictionary explicitly resets the settings
-inherited from a plan.
-
-.. code-block:: python
-
-   import networkx as nx
-   from graph_tiger.evaluation import evaluate
-
-   graph = nx.wheel_graph(8)
-   plan = {"actions": [{"protected_nodes": [0]}]}
-   case = {"timeline": [{"decision": "before"}, {"attack": "id_node"},
-                        {"start": "SIR", "infected": [1], "b": 1, "d": 1},
-                        {"advance": 2}]}
-   metric = "average_vertex_betweenness"
-   for options in [{metric: {"k": 3}}, {}]:
-       report = evaluate(graph, plan, metrics=[metric, "infected_count", "reachable_pairs"],
-                         scenarios=case, measure_options=options, seed=17, trace=True)
-       assert report["cases"][0]["trace"][1]["blocked"] == [0]
-       assert report["scores"]["reachable_pairs"] == 28
-       print("Sampled" if options else "Full", report["scores"])
-
-The full average betweenness is **1.75**, as in the
-:ref:`wheel calculation <plan-estimate>`. Sampling gives about **1.68**
-in this run. Both reports still show 28 reachable pairs and four
-infections. In round one, site 1 infects the hub and its two neighbors.
-In round two, the hub reaches the other four sites while all three
-first-round cases recover.
-
-Which of the intermediate changes would be easiest to see in :doc:`a network drawing <visualization>`?
+To see which sites failed and which remained open, compare
+:doc:`drawings of the network <visualization>` before and after the attack.
 
 .. rst-class:: practice
 

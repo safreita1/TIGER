@@ -24,7 +24,7 @@ def run(output):
             for family in ['barabasi_albert', 'watts_strogatz', 'erdos_renyi']:
                 for seed in range(3):
                     graph = build_graph(family, size, 8, seed)
-                    for measure, k in [('spectral_radius', 1), ('algebraic_connectivity', 2),
+                    for measure, k in [('spectral_radius', np.inf), ('algebraic_connectivity', np.inf),
                                        ('natural_connectivity', 30), ('effective_resistance', 30)]:
                         values, times = [], []
                         for backend in ['cpu', 'gpu']:

@@ -7,18 +7,18 @@
 Tutorials
 =========
 
-Start with four stations and work up to a repair decision across two
-networks. Each lesson builds on an earlier question. Each script creates
-its own graph, so you can start at any lesson.
+The tutorials build from describing a network to measuring the effects of
+a disruption and choosing a response. Each lesson introduces one
+comparison and gives you a script to test it. The scripts create their own
+graphs, so you can start at any lesson.
 
-With :doc:`TIGER 0.9.0 or later <installation>`,
-`download the tutorial scripts (ZIP) <tiger-tutorials.zip>`_,
-extract the files and run ``python explore.py`` in the extracted folder.
-From a source checkout, run ``python examples/explore.py``.
-The first script prints the result and saves ``stations.png``.
-Each script runs offline on a CPU. Run the original once before changing
-it. The assertions check that particular setup. When you try a different
-closure or budget, write down the new prediction and adjust the check.
+With :doc:`TIGER 0.9.0 or later <installation>`, `download the tutorial
+scripts (ZIP) <tiger-tutorials.zip>`_, extract the files and run ``python
+explore.py`` in the extracted folder. From a source checkout, run ``python
+examples/explore.py``. The first script prints the result and saves
+``stations.png``. Each script runs offline on a CPU. The assertions check
+the expected result for the supplied settings. If you change a closure or
+budget, update the expected values to match the new scenario.
 
 Each lesson links to the earlier skill it uses. If you already have a
 graph, start with :doc:`tutorial-measure`. For process models, start with

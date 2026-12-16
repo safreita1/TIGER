@@ -15,6 +15,7 @@ from graph_tiger.edge_manipulation import _verified_swaps, _trial_swap, _fiedler
 from graph_tiger.utils import _natural_connectivity, get_laplacian
 from graph_tiger.indices import resistance_estimates, _low_rank_scores
 from graph_tiger.measures import _validate_references, _normalized
+from graph_tiger._metrics import resolve as resolve_measure
 
 
 def _pool(graph, action, mode, candidates):
@@ -178,12 +179,17 @@ def _miobi(graph, pool, direction, keep, fields):
     return [move for move, _ in islice(_rank(estimates, sign), keep)]
 
 
-def _screen(graph, pool, objective, direction, keep, fields):
+def _screen(graph, pool, objective, direction, keep, fields, normalized=False):
     """Shortlist signed edits by first-order shifts of a simple eigenvalue."""
 
     laplacian = objective == 'algebraic_connectivity'
     key = fields.get('conductance' if laplacian else 'strength')
     matrix = nx.to_numpy_array(graph, weight=key)
+    if normalized and objective == 'spectral_gap' and key and matrix.size:
+        # A common change of units preserves both the eigenvectors and the ratio.
+        scale = matrix.max()
+        if scale > 0:
+            matrix /= scale
     if laplacian:
         matrix = np.diag(matrix.sum(axis=1)) - matrix
     values, vectors = np.linalg.eigh(matrix)
@@ -201,7 +207,10 @@ def _screen(graph, pool, objective, direction, keep, fields):
         q = vectors[:, -rank]
         kernel = np.outer(q, q)
         if objective == 'spectral_gap':
-            kernel = np.outer(vectors[:, -1], vectors[:, -1]) - kernel
+            # For 1 - lambda2/lambda1 the first-order ranking uses
+            # (lambda2/lambda1) d(lambda1) - d(lambda2), up to a positive factor.
+            factor = values[-2] / values[-1] if normalized else 1.
+            kernel = factor * np.outer(vectors[:, -1], vectors[:, -1]) - kernel
 
     order = {node: i for i, node in enumerate(graph)}
 
@@ -297,14 +306,22 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     numerics = _snapshot(numerics or {})
     screen = numerics.get('screen')
     low_rank = numerics.get('update') == 'low_rank'
-    # Fixed-order edge edits share a divisor, so normalization preserves shortlist rankings.
+    if measure_options is not None and not isinstance(measure_options, dict):
+        raise ValueError('measure_options must map names to option dictionaries')
     objective_options = (measure_options or {}).get(objective, {}) if isinstance(objective, str) else {}
-    custom_options = measure_options and (len(measure_options) != 1 or not isinstance(objective_options, dict)
-                                           or set(objective_options) - {'normalized', 'weight_bound', 'weight_unit'})
+    if not isinstance(objective_options, dict):
+        raise ValueError('each measure requires a dictionary of options')
+    kernel = objective
+    if isinstance(objective, str):
+        kernel, objective_options = resolve_measure(objective, objective_options)
+        if kernel == 'number_spanning_trees' and objective_options.get('log'):
+            kernel = 'log_spanning_trees'
+    custom_options = (len(measure_options or {}) > 1 or
+                      set(objective_options) - {'normalized', 'weight_bound', 'weight_unit', 'log'})
     if low_rank and (method != 'greedy' or scenarios is not None or custom_options
                      or backend != 'cpu' or disconnected != 'by_measure'
                      or action not in ['add_edge', 'remove_edge', 'rewire_edge']
-                     or objective not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']):
+                     or kernel not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']):
         raise ValueError('low_rank requires direct CPU tree or resistance edge search')
     if method == 'miobi':
         if (objective != 'natural_connectivity' or action not in ['add_edge', 'remove_edge']
@@ -316,7 +333,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
         raise ValueError('unsupported update or verification option')
     if screen is not None and screen.get('method') == 'probes':
         if (method != 'greedy' or scenarios is not None or action != 'add_edge'
-                or objective not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']
+                or kernel not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']
                 or set(screen) - {'method', 'keep', 'probes'} or not isinstance(screen.get('keep'), Integral)
                 or screen['keep'] < 1 or custom_options or backend != 'cpu'):
             raise ValueError('probe screening requires a direct CPU resistance or tree addition search')
@@ -324,7 +341,8 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
         if (set(screen) != {'method', 'keep'} or screen.get('method') != 'first_order'
                 or not isinstance(screen.get('keep'), Integral) or screen['keep'] < 1
                 or method != 'greedy' or scenarios is not None or action not in ['add_edge', 'remove_edge', 'rewire_edge']
-                or objective not in ['algebraic_connectivity', 'spectral_radius', 'spectral_gap', 'natural_connectivity']):
+                or objective_options.get('laplacian') == 'normalized'
+                or kernel not in ['algebraic_connectivity', 'spectral_radius', 'spectral_gap', 'natural_connectivity']):
             raise ValueError('unsupported first-order screen')
         if len(graph) > 2000:
             raise ValueError('dense screening is limited to 2000 nodes')
@@ -449,7 +467,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
 
     # A log determinant near zero can lose a few ulps per term to cancellation.
     abs_tol = 0.
-    if objective == 'log_spanning_trees':
+    if kernel == 'log_spanning_trees':
         abs_tol = 8 * np.finfo(float).eps * (1 if objective_options.get('normalized') else len(graph))
 
     def improves(value):
@@ -578,12 +596,13 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                     gains = -estimates['decrease'] if objective == 'effective_resistance' else estimates['log_tree_gain']
                     pool = [move for move, gain in islice(_rank(list(zip(pool, gains)), sign), screen['keep'])]
                 elif screen is not None and pool:
-                    pool = _screen(current, pool, objective, direction, screen['keep'], fields)
+                    pool = _screen(current, pool, kernel, direction, screen['keep'], fields,
+                                   normalized=objective_options.get('normalized') or objective_options.get('relative'))
 
                 ranking = None
                 if low_rank and pool:
                     try:
-                        updated = _low_rank_scores(current, pool, objective, best, fields,
+                        updated = _low_rank_scores(current, pool, kernel, best, fields,
                                                    normalized=objective_options.get('normalized', False))
                     except (np.linalg.LinAlgError, RuntimeError):
                         # LAPACK and SuperLU may reject a numerically singular update.

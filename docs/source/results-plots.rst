@@ -1,9 +1,10 @@
 Plotting experimental results
 =============================
 
-If half the runs break the network apart and half leave it connected,
-a line through the mean may describe no individual run. Show how much
-the trajectories differ at the same removal budget.
+The mean of repeated runs describes the average outcome. It can hide large
+differences between runs, especially when some networks split apart and
+others stay connected. Plot the spread of outcomes at each removal budget
+alongside the mean.
 
 Start with a connected six-by-six grid. In each of 40 runs, remove 16
 sites in random order. By default, ``Attack`` records the size of the
@@ -11,11 +12,11 @@ largest connected component before any removals and after each one.
 That gives 17 observations per run. Divide by the original 36 sites
 so the denominator stays fixed.
 
-Read the plot vertically at one removal count. Sort the 40 fractions
-and average the 20th and 21st to find the **median**. The shaded band runs from the 10th
-to the 90th percentile, leaving roughly one run in ten below and one
-in ten above. The array has one row per run, so ``axis=0`` compares
-the runs at the same removal count.
+Each position on the horizontal axis represents the same number of
+removals across all 40 runs. The **median** is the average of the 20th and
+21st fractions after sorting. The shaded band spans the 10th to the 90th
+percentile. Each row of the array represents one run, so ``axis=0``
+compares runs at the same removal count.
 
 .. code-block:: python
 

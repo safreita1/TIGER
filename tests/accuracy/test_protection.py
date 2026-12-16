@@ -56,8 +56,9 @@ def test_attack_and_defense_histories():
     graph = nx.barbell_graph(4, 3)
     for model in [Attack, Defense]:
         for defense in ['id_node', 'rewire_edge_random']:
-            sim = model(graph, attack='rd_node', defense=defense, k_a=2, k_d=2, steps=2,
-                        runs=1, seed=7, _prepare_plots=False)
+            options = {'k_a': 2} if model is Defense else {}
+            sim = model(graph, attack='rd_node', defense=defense, k_d=2, steps=2,
+                        runs=1, seed=7, _prepare_plots=False, **options)
             current = graph.copy()
             actions = sim.edge_changes if model is Attack else sim.protected
             protected = sim.protected if isinstance(sim.protected, list) else []

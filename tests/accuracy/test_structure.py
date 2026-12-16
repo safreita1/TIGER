@@ -96,7 +96,7 @@ def test_local_scores_and_regions():
     ('vertex_score', dict(node=0, kind='unknown')), ('edge_score', dict(edge=(1, 2), kind='unknown')),
     ('eccentricity', {})])
 def test_reject_invalid_options(name, options):
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError if name == 'eccentricity' else ValueError):
         score(nx.path_graph(4), name, **options)
 
 

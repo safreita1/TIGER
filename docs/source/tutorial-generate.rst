@@ -1,9 +1,10 @@
 Generating networks
 ===================
 
-Two networks can have the same number of sites and links, yet one
-has tightly connected neighborhoods and the other has a few hubs
-with many neighbors. Can the way links form explain the difference?
+The rule that generates a network influences which patterns tend to
+appear. At the same size and density, one rule may produce tightly
+connected neighborhoods while another favors a few hubs with many
+neighbors.
 
 Compare three rules for placing links. Generate five networks under
 each rule so you can see how much the results vary even when the
@@ -49,15 +50,14 @@ Run ``python ensembles.py`` from the :doc:`tutorial folder <plans>` after extrac
 Checking the result
 -------------------
 
-Open ``ensembles.png``. Across five draws, the mean degrees are 4,
-4 and 3.92 for GNM, WS and BA. The mean clustering coefficients in
-the recorded run are 0.045, 0.408 and 0.141. The rewired ring has the
-most clustering even though the growth model has the largest hub.
-The highest degrees across the five draws are 10 for ``GNM``, 6 for
-``WS`` and 31 for ``BA``.
-Why is the BA mean a little lower than four? TIGER starts with
-three sites and two links. Adding 97 sites with two new links each
-gives 196 links, so the mean degree is 2 × 196 / 100 = 3.92.
+Across the five draws in ``ensembles.png``, the mean degrees are 4, 4 and
+3.92 for GNM, WS and BA. The mean clustering coefficients in the recorded
+run are 0.045, 0.408 and 0.141. The rewired ring has the most clustering
+even though the growth model has the largest hub. The highest degrees
+across the five draws are 10 for ``GNM``, 6 for ``WS`` and 31 for ``BA``.
+Why is the BA mean a little lower than four? TIGER starts with three sites
+and two links. Adding 97 sites with two new links each gives 196 links, so
+the mean degree is 2 × 196 / 100 = 3.92.
 
 
 .. figure:: _static/lessons/ensembles.png
@@ -73,7 +73,7 @@ in this draw. Who connects to whom matters too.
 
 **Try it.** Repeat the swap on fresh copies of the same BA graph with seeds 0 through 4. Keep the degrees fixed and record the five changes in clustering. A degree check should always pass even if the changes differ in sign.
 
-**In the guide**  :doc:`generating-networks` · :doc:`communities`
+**In the guide**  :doc:`generating-networks` · `Communities and cohesive subgraphs <measures.html#communities-and-cohesive-subgraphs>`__
 
 **Applications**  :doc:`study-social`
 

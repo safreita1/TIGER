@@ -7,6 +7,10 @@ scenarios, so you can compare the selected plan with the original graph.
 The `rail example <optimize-measures.html#choosing-two-rail-links>`_ compares six
 possible plans. See :doc:`combinations` for changes during a simulation.
 
+Use the same graph measure keys as ``run_measure``. Pass
+:ref:`measure-specific options <measure-options>` under each key.
+The starting graph supplies the reference for comparison scores.
+
 Pass ``n_jobs`` at the top level to :ref:`parallelize a search or replay <parallel-experiments>`. Each call
 chooses its own worker count. Replaying a parallel search defaults to one
 worker. Use ``backend='cpu'`` for multiple workers and keep ``n_jobs=1``
@@ -293,23 +297,11 @@ outages before replay.
 Reference indices and screening
 --------------------------------
 
-Use exact values on small graphs to check whether a cheaper estimate would lead to the same decision. The :ref:`approximation study <approx-quality>` shows how to measure the loss from screening.
-
-Use ``pair_resistance`` with ``source`` and ``target`` in its measure
-options. It returns the resistance between those two sites in
-reciprocal conductance units. A site has zero resistance to itself.
-A missing or unreachable endpoint gives infinity on a nonempty graph.
-An empty graph gives ``None``.
-
-``log_spanning_trees`` uses a grounded determinant and is negative
-infinity for a disconnected graph. With ``normalized=True`` it divides the
-logarithm by the observed vertex count. For a connected unweighted graph
-of order n ≥ 2 the log count lies in [0, (n − 2) log n] and the scaled
-value in [0, (n − 2) log n / n]. Both give zero for a singleton and
-``None`` for an empty graph. Weighted values can be negative. With mapped
-conductances, set ``weight_unit`` to express each conductance in the same
-positive unit before calculating the normalized logarithm. See
-:ref:`the normalization formulas <measure-normalization>`.
+For spectral objectives, the `effective resistance entry
+<api-measures.html#api-measures-effective_resistance>`__ covers individual
+pairs and changes in the network's score. The `spanning tree entry
+<api-measures.html#api-measures-num_spanning_trees>`__ covers the tree count
+and its logarithm.
 
 Checking proposed links
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -317,6 +309,8 @@ Checking proposed links
 For a large pool of possible additions, first decide whether you can
 afford to score every link. If you shortlist candidates, check how much
 gain you lose on a smaller pool where you can score them all.
+The :ref:`approximation study <approx-quality>` shows how to measure
+this loss.
 
 For additions, ``numerics={'screen': {'method': 'probes', 'probes': 30,
 'keep': 5}}`` uses common signs to rank candidates. Direct verification
@@ -325,7 +319,7 @@ have been left out. To compare all eligible additions for effective
 resistance, omit the screen and use ``numerics={'update': 'low_rank'}``.
 This checks the winning score directly at each greedy step.
 
-A short spectrum can also miss much of the total resistance. On a
+Using too few eigenvalues can underestimate effective resistance. On a
 connected graph with unit or positive conductances, use
 ``resistance_bounds(graph, k=16, rtol=0.01)`` from ``graph_tiger.indices``
 for an interval whose width is at most 1% of its lower endpoint.
@@ -335,13 +329,10 @@ dense solve. For natural connectivity, use ``natural_bounds(graph, k)``.
 When two candidates' intervals overlap, increase the rank or compare
 their full scores before ruling either one out.
 
-Maximize ``resistance_decrease`` to compare the total resistance before
-and after a small set of link changes. The baseline score is zero. A
-positive result is a reduction in the Kirchhoff index. The signed update
-uses a sparse grounded factorization and one dense column per changed
-link. This CPU metric supports up to 128 signed edge changes on a fixed set
-of sites. It is undefined if either graph is disconnected or the set of
-sites changes. See :ref:`how to score replacements <plan-12>`.
+See :ref:`how to score replacements <plan-12>` for a comparison
+using the change in effective resistance.
+
+.. _cut-index-definitions:
 
 Measuring the damage from a cut
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -374,6 +365,13 @@ The direct ``cut_indices`` call returns the five unscaled values. In
 ``evaluate`` and ``optimize``, set
 ``measure_options={'vertex_integrity': {'normalized': True}}``
 to divide vertex integrity by n. The scaled value lies in [1/n, 1].
+
+Cut scores and spectral bounds
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use ``cut_indices`` for exact cut scores on small graphs. For spectral
+objectives, the bounds below give an interval for the full score.
+The probe estimates let you compare candidate additions.
 
 .. py:module:: graph_tiger.indices
 

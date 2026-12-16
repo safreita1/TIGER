@@ -3,10 +3,9 @@
 Measuring network damage
 ========================
 
-Two storms each close one station on a five-stop line. One hits
-the middle station and the other hits an endpoint. The number
-of closures is the same. How many more trips does the first
-storm interrupt?
+The damage from a disruption depends on which nodes or edges fail and how
+the network connects the survivors. To isolate the effect of location,
+compare disruptions of equal size against the same intact network.
 
 Reading a damage curve
 ----------------------
@@ -40,6 +39,9 @@ interrupts **eight trips** and the endpoint closure interrupts
 
 What belongs on the horizontal axis?
 -------------------------------------
+
+Counting attempts measures what a defense prevents. Counting actual
+closures compares damage after the same number of losses.
 
 Suppose a barrier prevents one of three attempted closures. At three
 **attempts**, the protected line has lost two stations and the

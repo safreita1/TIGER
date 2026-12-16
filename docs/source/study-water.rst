@@ -1,9 +1,13 @@
 Water distribution
 ==================
 
+Protection keeps a selected junction open. A bypass provides another route
+if the junction closes. Their relative value depends on which junctions
+fail and whether the alternative route survives.
+
 **Protect a junction or build a bypass?**
 
-The KY-2 network has 809 sites. A connection around the main target can help if that target fails. Protection helps only if the selected site is actually targeted.
+Compare the two strategies on the 809-site KY-2 water network.
 
 .. contents:: On this page
    :local:
@@ -53,15 +57,15 @@ Does it pay to wait for the damage report?
 
 Keep the two advance plans from the training attack. Test them against
 eight losses selected by initial degree, then by exact initial
-betweenness. Give the response crew one new link after each outage.
-If any endpoints are allowed, joining components of sizes *a* and *b*
-restores *a × b* pairs. The two largest components maximize that product.
-The crew never needs to guess which junction failed.
+betweenness. Give the response crew one new link after each outage. If any
+endpoints are allowed, joining components of sizes *a* and *b* restores *a
+× b* pairs. The two largest components maximize that product. This gives
+the response crew an information advantage over the planners who chose
+sites before the outage.
 
-Read across each row to compare the share of original junction pairs
-that can still reach each other after all actions. The first two
-columns of results use the advance plans. The last uses the response
-chosen after the damage is known.
+The table reports the percentage of original junction pairs that remain
+connected. Each row compares advance protection, advance construction and
+reconnection after the same attack.
 
 .. list-table::
    :class: support-table
@@ -86,27 +90,17 @@ Waiting also gives the crew a wider set of endpoints. Treat the response
 as a best case for one unrestricted link. Construction time, cost
 and pipe capacity could change the choice.
 
-Recreating the comparison
--------------------------
+.. raw:: html
 
-Extract the `study bundle <tiger-studies.zip>`_ as described in :doc:`case-studies`. Run the command from the extracted folder.
+   <span id="earlier-experiments"></span>
 
-.. code-block:: console
+Damage and repair after 30 removals
+-----------------------------------
 
-   python studies.py results --full --study water
-
-`Observations <study-results/water.csv>`_ · `Figure <study-results/water.svg>`_ · `Follow-up data <study-results/reconnect.csv>`_ · `Follow-up figure <study-results/reconnect.svg>`_ · `Settings <study-results/settings.json>`_ · `Sources <study-results/sources.txt>`_
-
-**Related tutorials**  :doc:`tutorial-measure` · :doc:`tutorial-importance` · :doc:`tutorial-removals` · :doc:`tutorial-protection` · :doc:`tutorial-choose` · :doc:`tutorial-investments`
-
-Earlier experiments
--------------------
-
-The comparison above gives each policy eight targets. To see how
-damage accumulates over a longer attack, follow the same network
-through 30 removals and then try to reconnect the surviving junctions.
-To reproduce the maps and curves, use the :ref:`study settings <core-rerun>`
-for the same graph and attack seeds.
+The first comparison gave each policy eight targets. A longer attack
+can split the network in several places, so a single bypass may no
+longer reconnect the survivors. Follow the same network through 30
+removals, then compare ways to reconnect the remaining junctions.
 
 .. _attacks-road-snapshots:
 
@@ -126,7 +120,7 @@ require a model of flow and pressure.
 
 .. raw:: html
 
-   <div class="study-introduction" data-study="network-results"><p>The earlier comparison counted connected pairs. These maps track the largest group instead. Remove 0, 10 and 30 junctions by recalculated degree (RD), choosing the next target on the remaining graph.</p><p>The code reads the dataset’s node positions once, computes the attack order once, and removes progressively longer prefixes from fresh graph copies. It then identifies the largest connected component in each copy. Teal marks that component, amber marks other surviving components, and red crosses mark removed junctions. Pale original links provide context; darker links belong to the surviving graph. Keeping positions fixed lets you follow the same junction across all three views.</p></div><details class="study-code" data-for-figure="network-results"><summary>Draw the water-network snapshots — code</summary><pre><code>import networkx as nx
+   <div class="study-introduction" data-study="network-results"><p>The first comparison counted reachable pairs. Here we follow the largest connected group as junctions close. Recalculated degree (RD) closes a junction with the most remaining neighbors at each step.</p><p>Compare the intact network with the maps after 10 and 30 closures. Both attacks begin with the same ten closures. Teal marks the largest group, amber marks other surviving groups and red crosses mark removed junctions. Dark links remain in service. Pale links show where connections were lost. Keeping positions fixed lets you follow the same junction across all three views.</p></div><details class="study-code" data-for-figure="network-results"><summary>Draw the water-network snapshots — code</summary><pre><code>import networkx as nx
    import matplotlib.pyplot as plt
    from graph_tiger.graphs import graph_loader
    from graph_tiger.attacks import run_attack_method
@@ -238,4 +232,21 @@ same repair problem.
    plt.legend(fontsize=8)
    plt.tight_layout()
    plt.savefig("ky2-repair.png", dpi=180)
-   print("Saved ky2-repair.png")</code></pre></details><figure class="study-figure" id="edge-defense-results"><a href="guide-results/defenses-edge.svg" target="_blank"><img src="guide-results/defenses-edge.svg" alt="Five edge repair policies compared against the unchanged damaged KY-2 network" loading="lazy"></a><figcaption>Every policy starts from the same KY-2 graph after 30 RB node removals (attack seed 17). Ten defense seeds, 0–9; mean and 10th–90th percentile range. The dashed line is no repair. One addition increases edge count; one rewiring replaces an edge. These are action budgets, not equal construction costs. <a href="guide-results/defenses-edge.csv">Run data (CSV)</a> · <a href="guide-results/defenses-edge.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Core study script</a> · <a href="reproducibility.html#core-rerun">Run instructions</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">An upward jump means a new connection has joined previously separate components. A flat segment may still change paths within a component, but that change is invisible to the selected connectivity measure. The plot evaluates topological reconnection, not geographic feasibility or engineering cost.</p><p>The common damaged baseline retains 26.7% of the original nodes. Adding links between low-degree sites brings that share to 96.3% after 30 repairs. Why does the curve stop below 100%? All 779 surviving sites are now connected. The 30 removed sites remain closed, so the largest possible share is 779/809.</p><p>Random-neighbor rewiring reaches 93.9% on average. Replacing a link can join two groups, but removing the old link can also split one.</p>
+   print("Saved ky2-repair.png")</code></pre></details><figure class="study-figure" id="edge-defense-results"><a href="guide-results/defenses-edge.svg" target="_blank"><img src="guide-results/defenses-edge.svg" alt="Five edge repair policies compared against the unchanged damaged KY-2 network" loading="lazy"></a><figcaption>Every policy starts from the same KY-2 graph after 30 RB node removals (attack seed 17). Ten defense seeds, 0–9; mean and 10th–90th percentile range. The dashed line is no repair. One addition increases edge count; one rewiring replaces an edge. These are action budgets, not equal construction costs. <a href="guide-results/defenses-edge.csv">Run data (CSV)</a> · <a href="guide-results/defenses-edge.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Core study script</a> · <a href="reproducibility.html#core-rerun">Run instructions</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">An upward jump means a new connection has joined previously separate components. A flat segment may still change paths within a component, but that change is invisible to the selected connectivity measure. The plot evaluates topological reconnection, not geographic feasibility or engineering cost.</p><p>The common damaged baseline retains 26.7% of the original nodes. Adding links between low-degree sites brings that share to 96.3% after 30 repairs. That is the maximum possible recovery under this policy. All 779 surviving sites are connected, but the 30 removed sites remain closed. The denominator is still the original 809 sites.</p><p>Random-neighbor rewiring reaches 93.9% on average. Replacing a link can join two groups, but removing the old link can also split one.</p>
+
+Recreating the comparison
+-------------------------
+
+The command below reproduces the eight-target comparison and the
+timing of the bypass. For the 30-removal experiments, use the
+:ref:`scripts and settings for the attack and repair curves <core-rerun>`.
+
+Extract the `study bundle <tiger-studies.zip>`_ as described in :doc:`case-studies`. Run the command from the extracted folder.
+
+.. code-block:: console
+
+   python studies.py results --full --study water
+
+`Observations <study-results/water.csv>`_ · `Figure <study-results/water.svg>`_ · `Follow-up data <study-results/reconnect.csv>`_ · `Follow-up figure <study-results/reconnect.svg>`_ · `Settings <study-results/settings.json>`_ · `Sources <study-results/sources.txt>`_
+
+**Related tutorials**  :doc:`tutorial-measure` · :doc:`tutorial-importance` · :doc:`tutorial-removals` · :doc:`tutorial-protection` · :doc:`tutorial-choose` · :doc:`tutorial-investments`

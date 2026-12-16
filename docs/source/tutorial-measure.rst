@@ -1,7 +1,12 @@
 Measuring network performance
 =============================
 
-A passenger whose station closed has lost service even if all remaining trains run on time. Calculate one score on the remaining network and another relative to the original network.
+The denominator determines whose service a score describes. A fraction
+based on surviving nodes excludes everyone who lost access at a closed
+node. A fraction based on the original network keeps those losses in the
+comparison.
+
+Calculate both fractions after the same station closure.
 
 .. rst-class:: lesson-start
 
@@ -37,14 +42,14 @@ Both results have a numerator of one, for different reasons. The trip
 from 2 to 3 has length one, so its inverse distance is one. Retention
 counts it as one reachable pair regardless of how long the trip takes.
 
-What changes if station 0 closes instead? Two trips take one hop and
-the third takes two. Average inverse distance becomes (1 + 1 + ½) / 3,
-while retention becomes 3 / 6. Update both assertions if you run this
-variation, then restore the original closure.
+Closing station 0 leaves all three other stations connected. Two trips
+take one hop and the third takes two. Average inverse distance becomes (1
++ 1 + ½) / 3, while retention becomes 3 / 6. Update both assertions if you
+run this variation, then restore the original closure.
 
 **Try it.** Add an isolated station 4 before closing station 1. The four survivors have six possible pairs, so the average inverse distance becomes 1/6. Update the first assertion to match. The isolated site never had a route, so the initial six reachable pairs and their 1/6 retention stay unchanged.
 
-**In the guide**  :doc:`first-analysis` · :doc:`measures` · :doc:`reachability`
+**In the guide**  :doc:`first-analysis` · `Connectivity and reachability <measures.html#connectivity-and-reachability>`__ · `Service between node pairs <service.html#pair-service>`__
 
 **Applications**  :doc:`study-roads` · :doc:`study-water`
 

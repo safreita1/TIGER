@@ -1,6 +1,10 @@
 Modeling network dependencies
 =============================
 
+A **dependency** lets an outage in one network interrupt service in
+another. Backup capacity gives a repair crew time to intervene before the
+outage spreads.
+
 A pump has one round of backup power. Record the missing sites before a crew acts and pay for up to two repairs. Compare a crew arriving at round 1 with one arriving at round 4.
 
 .. rst-class:: lesson-start

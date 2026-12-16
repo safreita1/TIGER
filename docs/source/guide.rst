@@ -1,10 +1,9 @@
 User guide
 ==========
 
-A closed station can leave most routes intact while doubling the journey
-for a few passengers. If travel time matters, a count of connected stations
-will miss that loss. The guide follows this choice of outcome through
-measurement, simulation and intervention.
+A network’s structure shapes how a failure affects service and how changes
+spread from one site to another. The guide shows how to measure those
+effects, simulate how they unfold and compare ways to reduce the damage.
 
 Start with :doc:`a four-station line <first-analysis>` or use the questions
 below to choose a topic. Each chapter links to :doc:`tutorials <plans>`

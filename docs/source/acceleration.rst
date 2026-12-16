@@ -1,19 +1,18 @@
 Accelerating optimization
 =========================
 
-Suppose a town has 100 proposals for one new link. Computing all
-the eigenvalues for each proposal may take longer than the town can
-wait. Can we check just five links in detail? Could we check all
-100 without repeating most of the calculation?
+Optimization often spends most of its time scoring similar versions of the
+same graph. You can reduce the number of candidates scored in full or
+reuse calculations that the candidates share.
 
 Screening and low-rank updates
 ------------------------------
 
-A **screen** ranks all 100 proposals by an estimate and keeps
-the five most promising. Verifying those five gives accurate scores
-for the finalists. The best link could still be among the 95 set aside.
-In :ref:`a smaller example <plan-07>`, keeping three of ten proposals
-drops the best link.
+A **screen** uses an estimate to select candidates for closer study. For
+example, rank 100 proposed links and keep the five most promising.
+Recomputing their scores exactly can tell us which of those five is best.
+A better link could still be among the 95 set aside. In :ref:`a smaller
+example <plan-07>`, keeping three of ten proposals drops the best link.
 
 A **low-rank update** changes how we calculate each score. Adding
 one link changes just four entries in the graph Laplacian, two
@@ -47,11 +46,12 @@ See :doc:`approximation` for comparisons with full scores.
 Checking an update against a full calculation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Suppose three links are available on a six-site line. Which one
-reduces total effective resistance the most? Run the same search
-twice, first with direct scores and then with a low-rank update.
-Keeping the three candidates fixed lets us check the calculation
-independently of any screening rule.
+To check a low-rank update, compare it with direct scoring on exactly the
+same candidates. This isolates the numerical calculation from any
+screening rule.
+
+Consider three proposed links on a six-site line. Which one reduces
+effective resistance the most? Run the search once with each method.
 
 .. code-block:: python
 
@@ -92,32 +92,29 @@ screening and verifies the winner in the requested units.
 
 .. _accuracy-and-historical-comparisons:
 
-Comparisons with published results
-----------------------------------
+.. _comparisons-with-published-results:
 
-Two algorithms can give the same score to a link but choose different
-links to test. To reproduce a published result, check how the authors
-selected candidates, built the graph and calculated the score.
+Screening additions, removals and swaps
+---------------------------------------
 
-To optimize natural connectivity by adding or removing edges, the ``miobi`` method uses a variant of the
-`MIOBI study <https://www.andrew.cmu.edu/user/lakoglu/pubs/14-sdm-miobi.pdf>`_.
-For each proposed addition or removal, it estimates the new eigenvalues,
-ranks the proposals by their log-sum-exp, checks up to five directly and
-refreshes all modes at each decision. Use the separate experiment scripts
-to compare the historical retained-mode statistic. The full score in
-TIGER uses the graph order in its normalization. See the
-:ref:`MIOBI comparison <miobi-reproduction>` for the differences from the released code
-and the unresolved discrepancy in Table 3.
+The objective determines which spectral information helps to rank
+edits. Natural connectivity depends on every adjacency eigenvalue.
+Algebraic connectivity depends on one Laplacian eigenvalue.
 
-The verified ``edgerewire`` search adapts
-`Chan and Akoglu's ordering <https://www.andrew.cmu.edu/user/lakoglu/pubs/16-DAMI-PKDD-rewiring.pdf>`_.
-Its degree-preserving swaps aim to raise algebraic connectivity.
-The search ranks proposals using a Fiedler vector, an eigenvector for
-the second-smallest Laplacian eigenvalue. If that eigenvalue is
-repeated, the direction is ambiguous. Start with a simple eigenvalue
-or use direct greedy search. If an accepted swap produces a repeated
-eigenvalue, TIGER keeps the swap and reports ``repeated_fiedler``
-when budget remains.
+* **Natural connectivity.** For a single link addition or removal,
+  ``method='miobi'`` estimates the change in every adjacency eigenvalue.
+  It ranks edits by the resulting natural connectivity, checks up to
+  five directly and refreshes the spectrum after each decision. See
+  :ref:`how TIGER differs from the published MIOBI experiments
+  <miobi-reproduction>`, including the unresolved Oregon-I result.
+* **Algebraic connectivity.** For degree-preserving swaps,
+  ``method='edgerewire'`` uses a Fiedler vector, an eigenvector for
+  the second-smallest Laplacian eigenvalue. If that eigenvalue is
+  repeated, the ranking depends on the choice of vector. Use direct
+  greedy search in that case. If an accepted swap produces a repeated
+  eigenvalue, TIGER keeps the swap and reports ``repeated_fiedler``
+  when budget remains. See the :doc:`EdgeRewire comparison
+  <research-edgerewire>` for the selection rule and its validation.
 
 Even when a ranking avoids scoring every swap, the number of pairs
 it examines can still grow with the square of the number of links. Dense
@@ -125,8 +122,8 @@ screening and the MIOBI variant support up to 2,000 sites. For larger
 searches, :doc:`restrict the candidates <search-methods>` before raising
 the default limit of 100,000 evaluations.
 
-A faster search can leave more time to respond after a disruption.
-How long does it take to :doc:`detect the disruption <monitoring>` in the first place?
+When a response depends on detecting a disruption, :doc:`monitor placement
+<monitoring>` affects how much time remains to act.
 
 .. rst-class:: practice
 

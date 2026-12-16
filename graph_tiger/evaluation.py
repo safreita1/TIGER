@@ -17,10 +17,14 @@ from graph_tiger._parallel import ordered, workers
 from graph_tiger.attacks import get_attack_category, run_attack_method
 from graph_tiger.defenses import get_defense_category, run_defense_method
 from graph_tiger.edge_manipulation import _apply_edge_edit
-from graph_tiger.measures import measures, run_measure, _normalized, _in_bound_units, _validate_references
-from graph_tiger.structure import structural_scores
-from graph_tiger.indices import cut_indices, _electrical, _resistance_decrease
-from graph_tiger.service import delivery, pair_service, _positive, _trips
+from graph_tiger.measures import _run_score
+from graph_tiger._metrics import DEMAND, ROUTES, names, prepare
+from graph_tiger.service import _positive, _trips
+
+
+_PROCESS_OUTPUTS = {'infected_count', 'peak_infected', 'prevalence', 'recovered_count', 'lost_load',
+                    'served_load', 'pending_load', 'network_efficiency', 'original_pair_efficiency',
+                    'active_count', 'detected_at'}
 
 
 class _Infeasible(ValueError):
@@ -176,170 +180,42 @@ def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=Non
                 raise _Infeasible('the decision separates previously connected survivors')
 
 
-def _pairs(graph):
-    return sum(len(c) * (len(c) - 1) // 2 for c in nx.connected_components(graph))
-
-
-def _observations(graph, reference, metrics, disconnected, measure_options, seed, backend, outcomes,
+def _observations(graph, reference, metrics, disconnected, prepared, seed, backend, outcomes,
                   fields):
-    if disconnected not in ['by_measure', 'raise', 'largest_component']:
-        raise ValueError('unknown disconnected graph rule')
     if disconnected == 'raise' and (not graph or not nx.is_connected(graph)):
         raise ValueError('measurement requires a connected graph')
     if disconnected == 'largest_component' and graph:
         graph = graph.subgraph(max(nx.connected_components(graph), key=len)).copy()
 
     scores, status = {}, {}
-    service = cuts = None
-    deliveries = {}
+    cache = {}
     for metric in metrics:
         name = _metric_name(metric)
-        if name in scores:
-            raise ValueError('metric names must be unique')
         if name in outcomes and not callable(metric):
             value = outcomes[name]
         elif callable(metric):
             value = metric(_callback_copy(graph, graph))
-        elif name == 'reachable_pair_retention':
-            total = _pairs(reference)
-            base = {v: i for i, component in enumerate(nx.connected_components(reference)) for v in component}
-            connected = 0
-            for component in nx.connected_components(graph):
-                counts = {}
-                for v in component:
-                    if v in base:
-                        connected += counts.get(base[v], 0)
-                        counts[base[v]] = counts.get(base[v], 0) + 1
-            value = connected / total if total else None
-        elif name in ['delivered', 'lost_demand', 'reachable_demand', 'delivery_fraction']:
-            key = name if name in measure_options else 'delivered'
-            if key not in deliveries:
-                options = measure_options.get(key, {})
-                if 'trips' not in options:
-                    raise ValueError("supply trips in measure_options['delivered'] or the metric's own options")
-                deliveries[key] = delivery(graph, edge_fields=fields, **options)
-            value = deliveries[key][name]
-        elif name in ['retained_efficiency', 'detour_fraction']:
-            if service is None:
-                base, current, routes = reference, graph, fields
-                if 'original_pair_efficiency' in outcomes:
-                    from graph_tiger.cascading import Cascading
-
-                    if 'efficiency' in fields:
-                        base = Cascading.get_efficiency_graph(reference, fields)
-                    else:
-                        base = reference.copy()
-                        nx.set_edge_attributes(base, 1., 'distance')
-                    key = Cascading._efficiency_field(fields)
-                    current = Cascading.get_efficiency_graph(graph, {'efficiency': key})
-                    routes = {'distance': 'distance'}
-                service = pair_service(base, current, routes, **measure_options.get('detour_fraction', {}))
-            value = service[name]
         elif name == 'detection_delay':
-            miss = measure_options.get(name, {}).get('miss')
-            if not isinstance(miss, Real) or not math.isfinite(miss) or miss < 0:
-                raise ValueError('specify a finite nonnegative miss penalty')
             value = outcomes.get('detected_at')
             if value is None:
-                value = miss
-        elif name in ['edge_expansion', 'toughness', 'vertex_integrity', 'scattering_number', 'vertex_tenacity']:
-            if cuts is None:
-                cuts = cut_indices(graph, edge_fields=fields) if graph else {}
-            value = cuts.get(name)
-            if name == 'vertex_integrity' and _normalized(graph, measure_options.get(name, {})) and graph:
-                value /= len(graph)
-        elif name == 'relative_spectral_gap':
-            radius = run_measure(graph, 'spectral_radius', raw=True, edge_fields=fields, backend=backend)
-            value = (run_measure(graph, 'spectral_gap', raw=True, edge_fields=fields, backend=backend)
-                     / radius if radius > 0 and len(graph) > 1 else None)
-        elif name == 'relative_conductance':
-            options = dict(measure_options.get(name, {}), normalized=True, edge_fields=fields)
-            _normalized(graph, options, 'conductance')
-            scaled, roles = _in_bound_units(graph, options, 'conductance')
-            total = run_measure(scaled, 'effective_resistance', raw=True, edge_fields=roles, backend=backend)
-            value = (len(graph) - 1) / total if len(graph) > 1 and math.isfinite(total) else None
-        elif name in ['pair_resistance', 'log_spanning_trees']:
-            value = _electrical(graph, name, fields.get('conductance'), **measure_options.get(name, {}))
-        elif name == 'resistance_decrease':
-            if backend == 'gpu':
-                raise ValueError('resistance_decrease requires the CPU')
-            value = _resistance_decrease(reference, graph, fields)
-        elif name in structural_scores:
-            if backend == 'gpu':
-                raise ValueError('structural scores require the CPU')
-            options = measure_options.get(name, {})
-            if name in ['vertex_score', 'edge_score', 'alternative_betweenness', 'eccentricity',
-                        'modularity', 'boundary_size', 'conductance', 'weighted_transitivity',
-                        'normalized_laplacian_connectivity']:
-                options = dict(options, edge_fields=fields)
-            if name in ['vertex_score', 'edge_score'] and options.get('kind') == 'betweenness':
-                options = dict(options, seed=seed)
-            if name == 'alternative_betweenness':
-                if options.get('node') is None and options.get('edge') is None:
-                    raise ValueError('alternative_betweenness requires a node or edge for scalar evaluation')
-                options = dict(options, seed=seed)
-            try:
-                value = structural_scores[name](graph, **options)
-            except TypeError as exc:
-                raise ValueError('check measure_options for {}'.format(name)) from exc
-        elif name in ['reachable_pair_fraction', 'reference_pair_fraction']:
-            nodes = reference if name == 'reference_pair_fraction' else graph
-            total = len(nodes) * (len(nodes) - 1) // 2
-            reached = 0
-            for component in nx.connected_components(graph):
-                count = sum(v in nodes for v in component)
-                reached += count * (count - 1) // 2
-            value = reached / total if total else 0.
-        elif name == 'reference_efficiency_ratio':
-            if backend == 'gpu':
-                raise ValueError('reference efficiency requires the CPU')
-            def efficiency_sum(network):
-                return sum(1 / d for u in reference if u in network
-                           for v, d in nx.single_source_dijkstra_path_length(network, u, weight=fields.get('distance')).items()
-                           if d and v in reference)
-
-            original = efficiency_sum(reference)
-            value = efficiency_sum(graph) / original if original else None
-        elif name == 'reachable_pairs':
-            value = _pairs(graph)
-        elif name == 'component_count':
-            value = nx.number_connected_components(graph)
-            if _normalized(graph, measure_options.get(name, {})):
-                value = (value - 1) / (len(graph) - 1) if len(graph) > 1 else None
-        elif name == 'operating_edge_fraction':
-            count = sum(graph.has_edge(u, v) for u, v in reference.edges())
-            value = count / reference.number_of_edges() if reference.number_of_edges() else None
-        elif name == 'available_capacity_fraction':
-            key = fields.get('capacity')
-            if not key:
-                raise ValueError('available_capacity_fraction requires a capacity field')
-            scale = max((data[key] for _, _, data in reference.edges(data=True)), default=0)
-            value = None
-            if scale:
-                installed = math.fsum(data[key] / scale for _, _, data in reference.edges(data=True))
-                available = math.fsum(min(data[key], graph[u][v][key]) / scale
-                                      for u, v, data in reference.edges(data=True) if graph.has_edge(u, v))
-                value = available / installed
-        elif name == 'operating_fraction':
-            value = len(set(graph) & set(reference)) / len(reference) if reference else None
-        elif not graph and name in ['node_connectivity', 'edge_connectivity']:
-            value = 0 if _normalized(graph, measure_options.get(name, {})) else None
-        elif name in ['diameter', 'average_distance', 'radius'] and (not graph or not nx.is_connected(graph)):
-            # Validate the requested scale even when no finite distance exists.
-            _normalized(graph, dict(measure_options.get(name, {}), edge_fields=fields), 'distance')
-            value = None
-        elif name == 'radius':
-            paths = nx.all_pairs_dijkstra_path_length(graph, weight=fields.get('distance'))
-            value = min(max(row.values()) for _, row in paths)
-        elif name in ['bridges', 'articulation_points']:
-            value = sum(1 for _ in (nx.bridges(graph) if name == 'bridges' else nx.articulation_points(graph)))
-            if _normalized(graph, measure_options.get(name, {})):
-                population = graph.number_of_edges() if name == 'bridges' else len(graph)
-                value = value / population if population else None
+                value = prepared[name]
         else:
+            if name not in prepared:
+                raise ValueError(f"no process output for '{name}'")
+            key, options, timeout = prepared[name]
+            base, current, roles = reference, graph, fields
+            if key in ROUTES and 'original_pair_efficiency' in outcomes:
+                from graph_tiger.cascading import Cascading
+
+                if 'efficiency' in fields:
+                    base = Cascading.get_efficiency_graph(reference, fields)
+                else:
+                    base = reference.copy()
+                    nx.set_edge_attributes(base, 1., 'distance')
+                current = Cascading.get_efficiency_graph(graph, {'efficiency': Cascading._efficiency_field(fields)})
+                roles = {'distance': 'distance'}
             try:
-                value = run_measure(graph, name, raw=True, seed=seed, backend=backend, edge_fields=fields,
-                                    **measure_options.get(name, {}))
+                value = _run_score(current, key, options, roles, backend, seed, True, base, cache, timeout)
             except (FutureTimeoutError, TimeoutError):
                 status[name] = 'timeout'
                 value = None
@@ -892,39 +768,44 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     metrics = list(metrics)
     if not isinstance(measure_options, dict):
         raise ValueError('measure_options must map names to option dictionaries')
-    for name, options in measure_options.items():
-        if not isinstance(options, dict):
-            raise ValueError('each measure requires a dictionary of options')
-        role = _validate_references(name, options)
-        if role and name in metrics:
-            _normalized(graph, dict(options, normalized=True, edge_fields=fields), role)
-        if (options.get('normalized') and name not in measures
-                and name not in ['log_spanning_trees', 'alternative_betweenness', 'component_count',
-                                 'vertex_integrity', 'bridges', 'articulation_points', 'triangle_support']
-                and not (name == 'vertex_score' and options.get('kind') in ['strength', 'harmonic', 'betweenness'])
-                and not (name == 'edge_score' and options.get('kind') == 'betweenness')):
-            raise ValueError('normalized=True is not supported for {}'.format(name))
-        if 'n_jobs' in options:
-            raise ValueError('supply n_jobs at the top level')
-        if set(options).intersection({'raw', 'backend', 'use_gpu', 'seed'}):
-            raise ValueError('evaluate uses raw scores. Supply backend and seed at the top level')
-        if name in measures and set(options) - {'normalized', 'weight_bound', 'ideal_efficiency', 'k',
-                                                'timeout', 'distance_block_size', 'min_gpu_nodes'}:
-            raise ValueError(f'unknown measure option for {name}')
     if connectivity not in ['allow', 'preserve', 'require']:
         raise ValueError('unknown connectivity rule')
-    if reducers:
-        reserved = {'reachable_pair_retention', 'reachable_pairs', 'operating_fraction', 'component_count',
-                    'delivered', 'lost_demand', 'reachable_demand', 'delivery_fraction', 'retained_efficiency',
-                    'detour_fraction', 'detection_delay', 'edge_expansion', 'toughness', 'vertex_integrity',
-                    'scattering_number', 'vertex_tenacity', 'pair_resistance', 'log_spanning_trees',
-                    'resistance_decrease', 'radius', 'bridges', 'articulation_points'}
-        reserved.update(['relative_spectral_gap', 'relative_conductance'])
-        reserved.update(['operating_edge_fraction', 'available_capacity_fraction'])
-        reserved.update(structural_scores)
-        reserved.update(['reference_pair_fraction', 'reachable_pair_fraction', 'reference_efficiency_ratio'])
-        if set(reducers).intersection(set(measures) | reserved):
-            raise ValueError('a reducer cannot override a registered measure')
+    if disconnected not in ['by_measure', 'raise', 'largest_component']:
+        raise ValueError('unknown disconnected graph rule')
+    registered = names() | {'detection_delay'}
+    if reducers and set(reducers).intersection(registered):
+        raise ValueError('a reducer cannot override a registered measure')
+    prepared = {}
+    selected = [_metric_name(metric) for metric in metrics]
+    if len(set(selected)) != len(selected):
+        raise ValueError('metric names must be unique')
+    for name in dict.fromkeys([*measure_options, *(m for m in metrics if isinstance(m, str))]):
+        options = measure_options.get(name, {})
+        if not isinstance(options, dict):
+            raise ValueError('each measure requires a dictionary of options')
+        if name not in registered:
+            if name in measure_options:
+                raise ValueError(f'unknown measure_options key {name!r}')
+            if name in (reducers or {}) or name.startswith('solver_') or name in _PROCESS_OUTPUTS:
+                continue
+            raise ValueError(f"measure '{name}' is not implemented")
+        if name == 'detection_delay':
+            miss = options.get('miss')
+            if set(options) - {'miss'}:
+                raise TypeError('detection_delay accepts only miss')
+            if isinstance(miss, bool) or not isinstance(miss, Real) or not math.isfinite(miss) or miss < 0:
+                raise ValueError('specify a finite nonnegative miss penalty')
+            prepared[name] = miss
+            continue
+        if name in DEMAND and name not in measure_options:
+            options = measure_options.get('delivered', {})
+        if set(options).intersection({'n_jobs', 'raw', 'backend', 'use_gpu', 'seed'}):
+            raise ValueError('evaluate uses raw scores. Supply backend, n_jobs and seed at the top level')
+        timeout = options.get('timeout')
+        if 'timeout' in options:
+            options = {key: value for key, value in options.items() if key != 'timeout'}
+        key, settings = prepare(graph, name, options, fields, backend, graph, timeout)
+        prepared[name] = key, settings, timeout
     if not metrics:
         raise ValueError('supply at least one metric')
     cases = [{}] if scenarios is None else scenarios
@@ -941,7 +822,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     if any(not _positive(case.get('weight', 1)) for case in cases):
         raise ValueError('scenario weights must be positive and finite')
     if len(cases) == trials == 1 and jobs > 1 and 'alternative_betweenness' in metrics:
-        measure_options.setdefault('alternative_betweenness', {})['n_jobs'] = jobs
+        prepared['alternative_betweenness'][1]['n_jobs'] = jobs
 
     def trial(item):
         case, child = item
@@ -952,7 +833,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
                 raise ValueError('a reducer cannot replace a process output')
             outcomes[name] = reducer(_callback_copy(history, graph))
         values, status, count = _observations(current, graph, metrics, disconnected,
-                                              measure_options or {}, child, backend, outcomes, fields)
+                                              prepared, child, backend, outcomes, fields)
         return {'scores': values, 'status': status, 'seed': child,
                 'observed_nodes': count, 'reference_nodes': len(graph), 'trace': history if trace else [],
                 'termination': termination, 'period': period}

@@ -1,10 +1,13 @@
 Optimizing under constraints
 ============================
 
-You can protect one link before you learn which link will fail.
-Choose the protection that limits the worst loss. Then apply the same
-idea to a construction budget, where every acceptable plan must serve
-a minimum number of passengers.
+A **worst-case objective** ranks each plan by its performance under the
+most damaging scenario for that plan. This is useful when a minimum level
+of service must hold across all the scenarios you consider.
+
+First choose one link to protect before you know which link will fail.
+Then compare construction plans that must serve a minimum number of
+passengers within a fixed budget.
 
 .. rst-class:: lesson-start
 
@@ -51,9 +54,10 @@ all six pairs connected.
 Compare travel time and capacity on two routes
 ----------------------------------------------
 
-The first example limited the number of links you could protect.
-What if projects have different costs? With three credits, you can
-buy two seat upgrades or one bypass. Which serves more people?
+When projects have different costs, a single budget can buy different
+combinations of improvements. Here three credits buy either two seat
+upgrades or one bypass. The objective is to serve as many passengers as
+possible.
 
 Give each link two weights. The ``distance`` role reads ``minutes`` to choose routes.
 The ``capacity`` role reads ``seats`` to limit the passengers who can travel.
@@ -67,10 +71,9 @@ and two on 1–2 cost two credits. The three-credit bypass takes one
 minute and carries four people directly from 0 to 2. A plan must serve at least four passengers to qualify.
 
 Start with exact enumeration, which checks all affordable combinations.
-Then try beam search, which saves work by retaining only two partial
-plans at each stage. Compare their selections, then test two changes.
-Would passengers still take a slower bypass? How many could travel
-if link 2–3 closed after construction?
+Then try beam search, which saves work by retaining only two partial plans
+at each stage. The script tests the chosen plan under two changes, a
+slower bypass and a closure of link 2–3 after construction.
 
 Run ``python 10_portfolio.py`` in the same folder.
 

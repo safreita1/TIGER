@@ -1,11 +1,13 @@
 Evaluating plans
 ================
 
-Compare a proposal with doing nothing before searching for alternatives.
-A plan lists actions in order. All edits in a single action must work
-together. On the line 0–1–2–3–4, station 2 will close. Compare doing
-nothing (``None``) with adding link 1–3 before the closure. Set
-``trace=True`` to record the order of events.
+**Evaluation** compares a proposed intervention with a baseline under the
+same conditions. A **plan** lists actions in order. All edits in a single
+action must work together.
+
+On the line 0–1–2–3–4, station 2 will close. Compare doing nothing
+(``None``) with adding link 1–3 before the closure. Set ``trace=True`` to
+record the order of events.
 
 .. code-block:: python
 
@@ -32,11 +34,10 @@ closes. Both networks then lose the two links incident to that station.
 Reading a result
 ----------------
 
-Look at the first line of output. The diameter in ``scores`` is
-``None``. In ``cases[0]['status']`` its entry is ``'undefined'``
-because there is no route between 0 and 4. The pair count still
-has status ``'ok'``. A missing value for one measure need not
-invalidate the other.
+A disruption can leave one measure undefined while others still have valid
+scores. Here the closure breaks the route between 0 and 4. The diameter is
+``None`` in ``scores`` and has status ``'undefined'`` in
+``cases[0]['status']``. The pair count still has status ``'ok'``.
 
 With several scenarios, ``scores`` combines their results and
 ``cases`` lets you inspect them separately. With repeated trials,
@@ -53,8 +54,9 @@ If the replay differs, compare the first event where the ``failed``
 or ``blocked`` lists diverge. A node label identifies a site even
 when its current rank has changed.
 
-Replay tells you what one proposed link would change. If you can
-build two, :doc:`how should you compare the possible pairs <search-methods>`?
+Two new links can serve the same trips. To account for that overlap,
+:doc:`compare pairs of links <search-methods>` as well as individual
+proposals.
 
 .. rst-class:: practice
 

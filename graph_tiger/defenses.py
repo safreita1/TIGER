@@ -687,7 +687,7 @@ class Defense(Simulation):
             'min_gpu_nodes': None,
         })
 
-        self.prm.update(kwargs)
+        self._set_options(kwargs)
         if self.prm['backend'] not in ['auto', 'cpu', 'gpu']:
             raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
         if (self.prm['min_gpu_nodes'] is not None

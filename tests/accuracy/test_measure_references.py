@@ -40,11 +40,12 @@ def test_reference_and_relative_scores():
     graph = nx.complete_graph(4)
     nx.set_edge_attributes(graph, 2, 'x')
     fields = dict(distance='x', strength='x', conductance='x')
-    options = dict(average_inverse_distance=dict(normalized=True, ideal_efficiency=1),
+    options = dict(spectral_gap=dict(normalized=True),
+                   average_inverse_distance=dict(normalized=True, ideal_efficiency=1),
                    average_clustering_coefficient=dict(normalized=True, weight_bound=4),
                    log_spanning_trees=dict(normalized=True, weight_unit=2),
                    relative_conductance=dict(weight_bound=4))
-    expected = dict(average_inverse_distance=0.5, average_clustering_coefficient=0.5,
+    expected = dict(spectral_gap=1, average_inverse_distance=0.5, average_clustering_coefficient=0.5,
                     log_spanning_trees=math.log(16) / 4, relative_spectral_gap=4 / 3,
                     relative_conductance=0.5, normalized_laplacian_connectivity=4 / 3)
     scores = evaluate(graph, metrics=list(expected), measure_options=options, edge_fields=fields)['scores']
@@ -53,6 +54,73 @@ def test_reference_and_relative_scores():
     assert evaluate(nx.empty_graph(3), metrics='relative_spectral_gap')['scores']['relative_spectral_gap'] is None
     with np.testing.assert_raises(ValueError):
         run_measure(graph, 'average_inverse_distance', normalized=True, ideal_efficiency=0)
+
+
+def test_normalized_spectral_gap():
+    from graph_tiger.measures import spectral_gap
+
+    name = 'spectral_gap'
+    options = dict(normalized=True, raw=True)
+    for graph, expected in [(nx.complete_graph(2), 1), (nx.complete_graph(4), 1),
+                            (nx.cycle_graph(4), 3 / 4), (nx.star_graph(4), 4 / 5),
+                            (nx.disjoint_union(nx.path_graph(2), nx.path_graph(2)), 0)]:
+        assert math.isclose(spectral_gap(graph, **options), expected, abs_tol=1e-14)
+        assert math.isclose(run_measure(graph, name, **options), expected, abs_tol=1e-14)
+
+    for n in (0, 1, 5):
+        graph = nx.empty_graph(n)
+        assert run_measure(graph, name, **options) is None
+        assert run_measure(graph, name) == 0
+    graph = nx.path_graph(3)
+    nx.set_edge_attributes(graph, 0., 's')
+    assert spectral_gap(graph, edge_fields={'strength': 's'}, **options) is None
+    for invalid in (nx.DiGraph(graph), nx.MultiGraph(graph), nx.Graph([(0, 0)])):
+        with np.testing.assert_raises(ValueError):
+            spectral_gap(invalid, **options)
+    with np.testing.assert_raises(ValueError):
+        run_measure(graph, name, edge_fields={'strength': 's'}, weight_bound=1, **options)
+
+    graph = nx.complete_graph(4)
+    nx.set_edge_attributes(graph, 1e308, 's')
+    scores = evaluate(graph, metrics=[name, 'relative_spectral_gap'], edge_fields={'strength': 's'},
+                      measure_options={name: dict(normalized=True)})['scores']
+    assert math.isclose(scores[name], 1)
+    assert math.isclose(scores['relative_spectral_gap'], 4 / 3)
+
+    for n in (5, 99, 100, 101):
+        graph = nx.path_graph(n)
+        weights = {(u, v): 1 + u % 3 for u, v in graph.edges()}
+        nx.set_edge_attributes(graph, weights, 's')
+        second, first = np.linalg.eigvalsh(nx.to_numpy_array(graph, weight='s'))[-2:]
+        expected = (n - 1) / n * (1 - second / first)
+        for scale in (1e-12, 1., 1e12):
+            scaled = {e: w * scale for e, w in weights.items()}
+            nx.set_edge_attributes(graph, scaled, 's')
+            result = run_measure(graph, name, edge_fields={'strength': 's'}, **options)
+            assert 0 <= result <= 1 and math.isclose(result, expected, abs_tol=1e-12)
+            assert nx.get_edge_attributes(graph, 's') == scaled
+
+
+def test_normalized_gap_screen_and_replay():
+    graph = nx.complete_bipartite_graph(2, 4)
+    graph.remove_edge(0, 2)
+    name = 'spectral_gap'
+    options = {name: dict(normalized=True)}
+    screen = dict(screen=dict(method='first_order', keep=1))
+    # The raw gap favors the link between the two hubs. Normalization favors restoring K2,4.
+    raw = optimize(graph, 'add_edge', 1, name, 'maximize', numerics=screen)
+    assert raw['actions'][0]['added'] == [(0, 1)]
+    for numerics in [None, screen]:
+        plan = optimize(graph, 'add_edge', 1, name, 'maximize', numerics=numerics, measure_options=options)
+        assert plan['actions'][0]['added'] == [(0, 2)]
+        assert math.isclose(plan['after'], 5 / 6)
+        assert math.isclose(evaluate(graph, plan, metrics=name)['scores'][name], 5 / 6)
+    for scale in [1e-300, 1e308]:
+        nx.set_edge_attributes(graph, scale, 's')
+        plan = optimize(graph, 'add_edge', 1, name, 'maximize', numerics=screen, measure_options=options,
+                        edge_fields={'strength': 's'}, edge_attributes={'s': scale})
+        assert plan['actions'][0]['added'] == [(0, 2)]
+        assert math.isclose(plan['after'], 5 / 6)
 
 
 def test_normalized_profiles():
@@ -168,7 +236,8 @@ def test_score_scale_and_option_validation():
     assert evaluate(graph, metrics='vertex_score', measure_options={'vertex_score': zero})['scores']['vertex_score'] is None
     for options in [dict(kind='eigenvector', sum_one='False'), dict(kind='strength', weight_bound=-1),
                     dict(kind='degree', weight='x'), dict(kind='strength', sum_one=True)]:
-        with np.testing.assert_raises(ValueError):
+        error = TypeError if options.get('sum_one') == 'False' else ValueError
+        with np.testing.assert_raises(error):
             evaluate(graph, metrics='vertex_score', measure_options={'vertex_score': dict(options, node=0)},
                      edge_fields=fields)
     for graph in [nx.path_graph(3), nx.empty_graph(3), nx.Graph()]:
@@ -281,6 +350,8 @@ def main():
     test_rankings_depend_on_comparator()
     test_fixed_weight_bounds()
     test_reference_and_relative_scores()
+    test_normalized_spectral_gap()
+    test_normalized_gap_screen_and_replay()
     test_normalized_profiles()
     test_weighted_normalized_replay()
 

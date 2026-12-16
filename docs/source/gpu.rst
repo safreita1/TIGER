@@ -25,10 +25,9 @@ Follow the :ref:`GPU installation steps <install-gpu>` to check your driver
 and select the CUDA 12 or CUDA 13 extra. Use the same environment for
 installation and for the timing comparison.
 
-Install only one CuPy variant per environment. CuPy 14 requires Python 3.10
-or later. For NetworkX acceleration with nx-cugraph 26.12, use Python
-3.12–3.14 on Linux or WSL2. On Python 3.11, pip may select an older
-compatible release. Native Windows supports TIGER's CuPy implementations.
+Install only one CuPy variant per environment. If you use nx-cugraph,
+check the Python and operating system requirements in the installation
+guide. On Python 3.11, pip may select an older compatible release.
 
 NVIDIA has `deprecated nx-cugraph
 <https://github.com/rapidsai/nx-cugraph/blob/main/README.md>`_ and identifies
@@ -93,9 +92,8 @@ Once the device checks pass, choose whether the experiment requires a GPU or can
        stay on CPU. Spectral calls also require the estimated eigensolver
        working set to fit within half of currently free device memory.
 
-How closely do the three answers agree? Compare the spectral radius
-of the same graph on each backend. Use ``raw=True`` so that rounding
-does not hide small numerical differences.
+To check agreement across backends, compare the spectral radius on the
+same graph. Use ``raw=True`` to preserve small numerical differences.
 
 .. code-block:: python
 
@@ -115,9 +113,9 @@ does not hide small numerical differences.
 Similar answers cannot tell you which device ran the automatic call.
 The next section shows how to check that choice.
 
-On functions that support it, the earlier ``use_gpu`` Boolean remains accepted for compatibility. New code
-should use ``backend`` because it distinguishes required GPU execution from
-automatic selection.
+The earlier ``use_gpu`` flag still works and emits a ``FutureWarning``.
+Use ``backend="gpu"`` to require a GPU, ``backend="cpu"`` to stay on
+the CPU, or ``backend="auto"`` to let TIGER choose.
 
 .. _auto-devices:
 
@@ -210,11 +208,10 @@ then with a threshold of 5,000. Require the GPU for the last call.
 On this graph the three calls should give the same average distance.
 The first two allow a CPU fallback. The last requires a GPU.
 
-Why might two calculations on the same 5,000-node graph run on
-different devices? With automatic selection and no override, average
-distance clears its 250-node threshold. Spectral radius needs 20,000
-nodes before TIGER considers the GPU. Find the operation and the
-accuracy setting in the table before comparing graph sizes.
+The threshold depends on the operation. With the default settings, a
+5,000-node graph clears the 250-node threshold for average distance.
+Spectral radius requires 20,000 nodes before TIGER considers the GPU. The
+table lists thresholds by operation and accuracy setting.
 
 .. list-table::
    :header-rows: 1
@@ -304,8 +301,11 @@ path is useful for parity testing, but automatic selection keeps it on the CPU
 to avoid transferring the entire graph for a single traversal.
 
 In ``run_measure``, mapped path lengths, weighted betweenness and weighted
-clustering use the CPU. Spectral measures can use mapped strengths or conductances
-on either device.
+clustering use the CPU. The default spectral measures can use mapped
+strengths or conductances on either device. The exact log tree count,
+pair resistance and degree-normalized Laplacian use CPU solvers.
+Explicitly selecting ``backend="gpu"`` for a CPU-only calculation
+raises ``ValueError``. Use ``backend="auto"`` to allow CPU fallback.
 
 For measures that expose it, a finite ``k`` has one of two meanings: retain
 ``k`` eigenpairs for a partial-spectrum measure, or sample ``k`` sources for a

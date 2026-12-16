@@ -1,9 +1,12 @@
 Epidemiological networks
 ========================
 
-**Does vaccinating the most connected people reduce persistence?**
+**Prevalence** is the fraction of people infected at a given time. When
+recovery makes reinfection possible, measuring prevalence near the end of
+a run helps distinguish a brief outbreak from persistent circulation.
+Counting everyone ever infected can obscure that difference.
 
-When recovery restores susceptibility, counting everyone ever infected hides the difference between a brief outbreak and persistent circulation. Compare the fraction infected late in the run.
+**Does vaccinating the most connected people reduce persistence?**
 
 .. contents:: On this page
    :local:
@@ -63,11 +66,10 @@ five. Start each trial with ten infected sites. Reuse those starts for
 both schedules and for both processes. This is a separate 60-round
 experiment with twenty seeds per setting.
 
-The first row uses the household study’s original probabilities.
-Read the two numbers in each model column as the mean peak number
-infected with immediate blocking, then with a five-round delay.
-The second row raises transmission. The third doubles recovery
-relative to the first row.
+Each pair of values gives the mean peak number infected with immediate
+blocking and with a five-round delay, in that order. The first row uses
+the household study’s original probabilities. The next two rows vary
+transmission and recovery separately.
 
 .. list-table::
    :class: support-table
@@ -90,10 +92,10 @@ relative to the first row.
      - 15.95 / 15.65
      - 13.85 / 13.75
 
-With the original probabilities, delaying the block lowers the
-sample mean peak by 1.20 people in SIS and 0.85 in SIR. A peak
-describes the busiest round. How many people are still infected
-or have ever been infected by the end?
+With the original probabilities, delaying the block lowers the sample mean
+peak by 1.20 people in SIS and 0.85 in SIR. The peak measures the busiest
+round. The final infection count and the number of people ever infected
+capture different aspects of the outbreak.
 
 At the first setting SIS ends with 17.45 and 16.00 infections on
 average. In SIR, 31.8 and 30.6 people have been infected by round
@@ -105,28 +107,22 @@ starts do not force identical later transmissions on different
 contact graphs. Inspect the paired runs and repeat on fresh starts
 before drawing a conclusion about timing.
 
-Recreating the comparison
--------------------------
+.. raw:: html
 
-Extract the `study bundle <tiger-studies.zip>`_ as described in :doc:`case-studies`. Run the command from the extracted folder.
+   <span id="earlier-experiments"></span>
 
-.. code-block:: console
+How contacts and immunity affect an outbreak
+--------------------------------------------
 
-   python studies.py results --full --study households
+The household study used one observed contact network. To isolate
+the effect of adding contacts, compare the same group before and
+after adding links. To study reinfection, distinguish the people
+infected at one instant from those infected at any point.
 
-`Observations <study-results/households.csv>`_ · `Figure <study-results/households.svg>`_ · `Follow-up data <study-results/timing.csv>`_ · `Follow-up figure <study-results/timing.svg>`_ · `Settings <study-results/settings.json>`_ · `Sources <study-results/sources.txt>`_
-
-**Related tutorials**  :doc:`tutorial-weights` · :doc:`tutorial-spectra` · :doc:`tutorial-epidemic` · :doc:`tutorial-protection` · :doc:`tutorial-investments`
-
-Earlier experiments
--------------------
-
-How much can the choice of contacts change an outbreak? The next
-experiments use a generated network and the karate club graph. They
-compare two ways of choosing whom to vaccinate, then ask what
-happens when people make new contacts.
-
-To repeat these experiments, match the :ref:`study settings <core-rerun>`.
+The following comparisons use smaller networks so we can follow
+individual contacts. Start with vaccination and new contacts under
+SIS, then examine how lasting immunity changes the interpretation
+of an SIR outbreak.
 
 .. _epidemics-sis-studies:
 
@@ -181,7 +177,7 @@ Node vaccination at different transmission probabilities
        plt.legend()
        path = f"sis-{method or 'baseline'}.png"
        plt.savefig(path, dpi=180, bbox_inches="tight")
-       print("Saved", path)</code></pre></details><figure class="study-figure" id="epidemic-results"><a href="guide-results/epidemics-none.svg" target="_blank"><img src="guide-results/epidemics-none.svg" alt="SIS prevalence without vaccination for three transmission probabilities" loading="lazy"></a><a href="guide-results/epidemics-rnd_node.svg" target="_blank"><img src="guide-results/epidemics-rnd_node.svg" alt="SIS prevalence with five randomly vaccinated nodes" loading="lazy"></a><a href="guide-results/epidemics-ns_node.svg" target="_blank"><img src="guide-results/epidemics-ns_node.svg" alt="SIS prevalence with five NetShield vaccinated nodes" loading="lazy"></a><figcaption>Means and 10th–90th percentile ranges across seeds 0–19; b=0.02, 0.04, 0.08, d=0.2, c=0.1. All panels share the same axes. Vaccinated initial infections are removed rather than replaced, so vaccination can change both initial prevalence and subsequent transmission. <a href="guide-results/epidemics.csv">Run data (CSV)</a> · <a href="guide-results/epidemics.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Core study script</a> · <a href="reproducibility.html#core-rerun">Run instructions</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">At b=0.04, mean prevalence at step 150 was 14.25% without vaccination, 10.20% with random vaccination and 0% with NetShield.</p><p>All 20 NetShield runs ended with no infections at this transmission rate. Try the higher rate before drawing a conclusion about persistence.</p><details><summary>Optional larger AS-733 benchmark</summary><p>Here every site starts infected before vaccination (<code>c=1</code>). The recovery probability per round is 1% and <code>b</code> varies from 0 to 0.004 per contact. Start with two runs of 100 steps. To run the full experiment, set <code>runs, steps = 10, 5000</code>. That setting takes several minutes and uses more memory. The figures above use the smaller network described there.</p><pre><code>import numpy as np
+       print("Saved", path)</code></pre></details><figure class="study-figure" id="epidemic-results"><a href="guide-results/epidemics-none.svg" target="_blank"><img src="guide-results/epidemics-none.svg" alt="SIS prevalence without vaccination for three transmission probabilities" loading="lazy"></a><a href="guide-results/epidemics-rnd_node.svg" target="_blank"><img src="guide-results/epidemics-rnd_node.svg" alt="SIS prevalence with five randomly vaccinated nodes" loading="lazy"></a><a href="guide-results/epidemics-ns_node.svg" target="_blank"><img src="guide-results/epidemics-ns_node.svg" alt="SIS prevalence with five NetShield vaccinated nodes" loading="lazy"></a><figcaption>Means and 10th–90th percentile ranges across seeds 0–19; b=0.02, 0.04, 0.08, d=0.2, c=0.1. All panels share the same axes. Vaccinated initial infections are removed rather than replaced, so vaccination can change both initial prevalence and subsequent transmission. <a href="guide-results/epidemics.csv">Run data (CSV)</a> · <a href="guide-results/epidemics.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Core study script</a> · <a href="reproducibility.html#core-rerun">Run instructions</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">At b=0.04, mean prevalence at step 150 was 14.25% without vaccination, 10.20% with random vaccination and 0% with NetShield.</p><p>All 20 NetShield runs ended with no infections at this transmission rate. The higher transmission rate tests whether the same protection still prevents persistent infection.</p><details><summary>Optional larger AS-733 benchmark</summary><p>Here every site starts infected before vaccination (<code>c=1</code>). The recovery probability per round is 1% and <code>b</code> varies from 0 to 0.004 per contact. Start with two runs of 100 steps. To run the full experiment, set <code>runs, steps = 10, 5000</code>. That setting takes several minutes and uses more memory. The figures above use the smaller network described there.</p><pre><code>import numpy as np
    import matplotlib.pyplot as plt
    from graph_tiger.graphs import graph_loader
    from graph_tiger.diffusion import Diffusion
@@ -354,3 +350,20 @@ Infections and recoveries by node
    print("Saved four snapshots as sir-state-*.png")</code></pre></details><figure class="study-figure" id="epidemic-state-results"><a href="guide-results/sir-state-0.svg" target="_blank"><img src="guide-results/sir-state-0.svg" alt="SIR node states at step 0" loading="lazy"></a><a href="guide-results/sir-state-3.svg" target="_blank"><img src="guide-results/sir-state-3.svg" alt="SIR node states at step 3" loading="lazy"></a><a href="guide-results/sir-state-10.svg" target="_blank"><img src="guide-results/sir-state-10.svg" alt="SIR node states at step 10" loading="lazy"></a><a href="guide-results/sir-state-30.svg" target="_blank"><img src="guide-results/sir-state-30.svg" alt="SIR node states at step 30" loading="lazy"></a><figcaption>Graph seed 17, simulation seed 17; b=0.15, d=0.08, c=0.1. This is a separate illustration, not the karate outbreak-size study. <a href="guide-results/sir-snapshots.csv">Data (CSV)</a> · <a href="guide-results/sir-snapshots.json">Parameters</a> · <a href="reproducibility.html#extended-rerun">Rerun this study</a>.</figcaption></figure><p class="study-interpretation">At steps 0, 3, 10 and 30, the snapshots show 6, 21, 33 and 12 people infected and 0, 1, 22 and 48 recovered.</p><p>At step 30, all 60 people have been infected. Only 12 are still orange because the other 48 have already recovered.</p><p><a href="visualization.html#plotting-options">Shared plotting and export options</a>.</p>
 
 To compare interventions at different times, see :ref:`the timed epidemic example <plan-06>`. For reversible opinions or competing messages, use :doc:`influence`.
+
+Recreating the comparison
+-------------------------
+
+The command below reproduces the household vaccination and timing
+comparisons. For the smaller networks, use the scripts linked below
+each figure.
+
+Extract the `study bundle <tiger-studies.zip>`_ as described in :doc:`case-studies`. Run the command from the extracted folder.
+
+.. code-block:: console
+
+   python studies.py results --full --study households
+
+`Observations <study-results/households.csv>`_ · `Figure <study-results/households.svg>`_ · `Follow-up data <study-results/timing.csv>`_ · `Follow-up figure <study-results/timing.svg>`_ · `Settings <study-results/settings.json>`_ · `Sources <study-results/sources.txt>`_
+
+**Related tutorials**  :doc:`tutorial-weights` · :doc:`tutorial-spectra` · :doc:`tutorial-epidemic` · :doc:`tutorial-protection` · :doc:`tutorial-investments`

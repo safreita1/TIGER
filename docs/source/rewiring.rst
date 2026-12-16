@@ -1,9 +1,9 @@
 Rewiring a network
 ==================
 
-Suppose every new connection must replace an existing one. Decide
-whether a site can lose its last connection or gain a new neighbor
-before choosing how to search.
+**Rewiring** changes which nodes are connected while keeping the number of
+edges fixed. The choice of rule determines which endpoints can move and
+whether individual nodes can gain or lose neighbors.
 
 Start each proposal from the line **0–1–2–3–4**. Keep four links
 and compare what each rule lets us change.
@@ -80,7 +80,7 @@ Adding and rewiring links before an attack
                curve.append(run_measure(H, &quot;largest_connected_component&quot;) / len(G))
            trials.append(curve)
        results[policy or &quot;none&quot;] = trials
-       print(policy or "none", "mean final fraction", sum(curve[-1] for curve in trials) / len(trials))</code></pre></details><figure class="study-figure" id="preventive-results"><a href="guide-results/preventive-defense.svg" target="_blank"><img src="guide-results/preventive-defense.svg" alt="Connectivity under a fixed node attack after preventive edge interventions" loading="lazy"></a><figcaption>Results from 20 seeds per policy. Lines show means and bands span the 10th to 90th percentiles. The baseline has no defense. <a href="guide-results/preventive-defense.csv">Data (CSV)</a> · <a href="guide-results/preventive-defense.json">Parameters</a> · <a href="reproducibility.html#extended-rerun">Rerun this study</a>.</figcaption></figure><p class="study-interpretation">After eight removals, the largest group retained 14.7% of the original members without a defense. It retained 20.4% with random additions, 17.6% with preferential additions and 22.1% with random rewiring.</p><p>Would rewiring still lead if the attacker could see the new links and choose different targets? Compare the <a href="tutorial-protection.html#defense-snapshots">before and after views</a> of one five-link intervention.</p><p>The complete runner plots the stored <code>results</code>. A realistic design study should also filter infeasible links and evaluate several plausible attack realizations.</p>
+       print(policy or "none", "mean final fraction", sum(curve[-1] for curve in trials) / len(trials))</code></pre></details><figure class="study-figure" id="preventive-results"><a href="guide-results/preventive-defense.svg" target="_blank"><img src="guide-results/preventive-defense.svg" alt="Connectivity under a fixed node attack after preventive edge interventions" loading="lazy"></a><figcaption>Results from 20 seeds per policy. Lines show means and bands span the 10th to 90th percentiles. The baseline has no defense. <a href="guide-results/preventive-defense.csv">Data (CSV)</a> · <a href="guide-results/preventive-defense.json">Parameters</a> · <a href="reproducibility.html#extended-rerun">Rerun this study</a>.</figcaption></figure><p class="study-interpretation">After eight removals, the largest group retained 14.7% of the original members without a defense. It retained 20.4% with random additions, 17.6% with preferential additions and 22.1% with random rewiring.</p><p>The <a href="additions.html#defense-snapshots">five added links</a> give some members more routes, but those routes can disappear as their endpoints fail. Holding the removal order fixed isolates the effect of each defense. To study an attacker who can see the changes, recalculate the targets on each modified network.</p>
 
 For a random control that preserves each degree, use ``graph_loader('SWAP', ...)`` on the original
 graph for each draw. Compare the degree dictionaries and check the

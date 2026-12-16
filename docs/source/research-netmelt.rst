@@ -10,7 +10,7 @@ addition and subtracts it for a deletion. A batch reuses the same
 original vector, even when an edit would change it. Recompute the
 eigenvalue of the entire edited graph to measure the error.
 
-On the :doc:`four-site ring <adjacency>` the spectral radius is 2
+On the :doc:`four-site ring <tutorial-spectra>` the spectral radius is 2
 and all four entries of the unit leading eigenvector are 1/2.
 Removing one link gives a predicted drop of 2 × 1/2 × 1/2 = **0.5**.
 The remaining line has radius about 1.618, an actual drop of

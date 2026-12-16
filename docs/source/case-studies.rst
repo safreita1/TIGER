@@ -1,10 +1,14 @@
 Case studies
 ============
 
-A road may still connect two junctions after a closure but require a
-long detour. A pump can be working by the end of a shift after hours
-without service. Each study chooses an outcome that distinguishes the
-alternatives, then compares them on the same inputs.
+A case study tests whether a choice of model or intervention changes an
+outcome that matters for a particular network. Each study defines that
+outcome, compares alternatives on the same inputs and explains what the
+results can establish.
+
+For example, a road can stay open despite a long detour. A pump can be
+working at the end of a shift after hours without service. The studies
+measure travel time and time without service to capture those differences.
 
 :doc:`study-roads`
    How many trips become impractical when roads close?

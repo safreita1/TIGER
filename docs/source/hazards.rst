@@ -1,11 +1,14 @@
 Correlated and geographic failures
 ==================================
 
-Suppose each pair of sites shares a power supply. Losing a supply
-takes down both sites together. Model each pair as a group and count
-the number of groups that fail. A storm can instead raise the risk
-for every site without forcing any pair to fail together. Model that
-by drawing one failure probability for the whole network.
+Failures are **correlated** when learning that one site failed changes the
+probability that another failed. A shared cause can make a whole group
+fail together or raise the risk at many sites at once.
+
+For sites that share a power supply, model the sites as a group that fails
+when the supply fails. For a storm that raises risk across the network,
+draw a common failure probability and then sample each site under those
+conditions.
 
 Each pair in ``regimes`` gives the chance of those conditions and the
 chance a site fails under them. Assume an 80% chance of mild weather

@@ -3,31 +3,38 @@
 Vulnerability and robustness
 ============================
 
-If the train stops running, does a replacement bus restore service?
-A **measure** turns one part of that question into a number.
-For example, **reachability** asks whether there is a route between
-two stations. On a four-station line all six pairs can travel again
-once the bus arrives. How much longer do the trips take? Measure
-**distance** in minutes and compare the fastest routes before and
-after the change.
+**Robustness** is the ability of a network to maintain its function
+when nodes or links fail. **Vulnerability** describes the loss of
+function a disruption can cause. The same network can be robust to
+random failures and vulnerable to the loss of a few critical nodes.
 
-Start with those two questions. Then look at which stations carry the
-most trips, where the network could split and how much traffic the
-remaining routes can handle. The last example uses a measure to
-decide where to build two new rail links.
+TIGER groups robustness measures into four families.
+
+* :doc:`Structural measures <measures>` describe connectivity, distances and
+  the importance of individual nodes and links.
+* :doc:`Adjacency spectral measures <adjacency>` describe how the pattern
+  of connections amplifies or limits activity as it spreads.
+* :doc:`Laplacian spectral measures <laplacian>` reveal weak connections
+  between groups and the redundancy of routes across the network.
+* :doc:`Service measures <service>` track how much demand the network
+  meets during a disruption and how long recovery takes.
+
+Each table links to the API and lists the :ref:`edge weight
+<edge-weight-roles>` each measure uses. A dash indicates that the measure
+uses no edge weights. The :ref:`normalization rules <measure-normalization>`
+explain how to compare networks of different sizes.
+
+:doc:`Approximation <approximation>` reduces the cost of computing scores
+on large networks. :doc:`Optimization <optimize-measures>` uses those scores
+to select the most effective changes within a budget.
 
 .. toctree::
    :maxdepth: 1
+   :hidden:
 
    measures
-   reachability
-   distances
-   centrality
-   communities
-   fragmentation
    adjacency
    laplacian
    service
    approximation
-   compare-measures
    optimize-measures

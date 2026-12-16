@@ -1,6 +1,7 @@
 import importlib.util
 import shutil
 import subprocess
+import warnings
 from functools import lru_cache
 
 import numpy as np
@@ -398,8 +399,11 @@ def select_backend(
 def _legacy_backend(backend, use_gpu):
     if use_gpu is None:
         return backend
+    if not isinstance(use_gpu, (bool, np.bool_)):
+        raise TypeError('use_gpu must be a boolean')
     if backend != 'cpu':
         raise ValueError('specify backend or use_gpu, not both')
+    warnings.warn("use_gpu is deprecated. Use backend='cpu' or backend='gpu'.", FutureWarning, stacklevel=3)
     return 'gpu' if use_gpu else 'cpu'
 
 
@@ -693,7 +697,7 @@ def get_adjacency_spectrum(
     :param which: sparse eigenpair selection. LA selects the largest algebraic values, LM the largest magnitudes.
     :param backend: cpu, gpu, or auto
     :param min_gpu_nodes: auto-selection threshold
-    :param use_gpu: backward-compatible Boolean alias for backend
+    :param use_gpu: deprecated Boolean alias. Use backend instead.
     :param operation: measure name used by the automatic backend policy
     :return: NumPy eigenvalue vector or (values, vectors) with one column per eigenvalue, in graph
         order. Dense solves can return all n modes.
@@ -755,7 +759,7 @@ def get_laplacian_spectrum(
     :param eigvals_only: return eigenvalues without eigenvectors
     :param backend: cpu, gpu, or auto
     :param min_gpu_nodes: auto-selection threshold
-    :param use_gpu: backward-compatible Boolean alias for backend
+    :param use_gpu: deprecated Boolean alias. Use backend instead.
     :param operation: measure name used by the automatic backend policy
     :return: NumPy eigenvalue vector or (values, vectors) with one column per eigenvalue, in graph
         order. Dense solves can return all n modes.

@@ -9,10 +9,9 @@
 Experimental comparisons
 ========================
 
-A town can protect one junction. If the crew always tests its choice
-against the same closures it used to select the junction, it may
-overestimate how well the plan will work next time. Decide which
-disruptions to use for selection and which to use for evaluation.
+A plan can perform unusually well on the disruptions used to choose it. To
+estimate how well it will work on new disruptions, reserve a separate set
+of cases for evaluation.
 
 Selecting and testing a plan
 ----------------------------
@@ -91,7 +90,7 @@ for a fair comparison.
        Repeat across graph realizations using a
        :ref:`generator suited to the question <choosing-a-generator>`.
    * - Can an approximation change a decision?
-     - :ref:`Screening loss <plan-07>` and :ref:`large candidate pools <plan-12>`
+     - :ref:`Screening loss <plan-07>` and :ref:`search time and missed improvement <running-a-study>`
      - Rescore a shortlist with the exact objective. On a small graph,
        compare the winner with exhaustive search.
    * - How much do changes to several edges help together?
@@ -119,41 +118,10 @@ for a fair comparison.
      - Compare unrounded values and selected actions before measuring speed.
        Check approximation error separately against a direct reference.
 
-.. _running-a-study:
-
-Running experiments from the command line
------------------------------------------
-
-From a :doc:`source checkout with test dependencies <testing>`, use
-``tests/experiments/`` for network studies and ``tests/reproduction/``
-for comparisons with published results. To repeat the policy, planning
-and worker comparisons across twelve network profiles, run
-
-.. code-block:: console
-
-   python -m tests.experiments.scenarios.profiles
-
-To compare the time taken by three search methods, run the next command on five
-seeded graphs. Choose a new file name for each run.
-
-.. code-block:: console
-
-   python -m tests.performance.search_cost search-cost.csv
-
-Here **regret** measures the fraction of the best possible improvement
-that the selected link missed. If resistance starts at 100, the best
-link lowers it to 80 and the chosen link lowers it to 85, the search
-missed 5 of the 20 available units. Its regret is 5/20 = **0.25**.
-The CSV
-includes the chosen candidate, exact evaluation count, regret,
-elapsed time and peak traced allocation. Compare times on the same hardware.
-The :download:`test and experiment guide <../../tests/README.md>`
-lists the other comparisons and their inputs. See :doc:`combinations`
-for event order and :doc:`parallelism` for running trials in parallel.
-
-Counting reachable pairs gives every pair equal importance. What if
-the trip to a hospital matters more? You can :doc:`define a measure
-for that destination <callbacks>`.
+Protecting station 2 saved trips in the training cases and none in the
+test cases. In both comparisons we counted every reachable pair equally.
+If access to a hospital takes priority, :doc:`define a measure for that
+destination <callbacks>`.
 
 .. rst-class:: practice
 

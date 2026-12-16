@@ -1,12 +1,12 @@
 NetShield
 =========
 
-Two well-connected sites can owe much of their importance to the
-same link. How much should the second one count after the first has
-already been chosen?
+**NetShield** estimates the drop in the largest adjacency eigenvalue when
+a set of nodes is removed. Adding individual scores can count a shared
+edge twice, so the score for a set includes a correction for edges within
+that set.
 
-NetShield estimates how far the leading adjacency eigenvalue will fall
-when a set of sites is removed. For an undirected unweighted graph, let
+For an undirected unweighted graph, let
 :math:`\lambda` be that eigenvalue and :math:`u` its unit eigenvector.
 For the selected sites :math:`S`, let :math:`E(S)` be the edges with
 both endpoints in :math:`S`. Count each of these edges once. The

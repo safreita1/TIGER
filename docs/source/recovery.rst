@@ -1,9 +1,13 @@
 Repair and recovery
 ===================
 
-Two crews finish by round four. One arrives while the pump is still
-running on backup power. The other has to restart the pump. Both
-finish with all sites working, yet the second loses two rounds of service.
+**Recovery** describes how service returns after a disruption. The time
+spent without service depends on when repairs take effect, even if every
+repair plan eventually restores the same network.
+
+Consider two crews that both finish by round four. One arrives while the
+pump is still running on backup power. The other has to restart the pump,
+leaving customers without service for two rounds.
 
 Returning failed assets to service
 ----------------------------------

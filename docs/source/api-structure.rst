@@ -10,17 +10,15 @@ ranking with the number of trips lost when it closes.
 Structural and reference scores
 -------------------------------
 
-Request any key below in ``evaluate`` or as an ``optimize`` objective.
-The structural registry uses simple graphs. Pass arguments under the
-metric name in ``measure_options``. For example, to count routes from
-0 to 3 with no shared intermediate sites, use ``metrics='disjoint_paths'``
-and ``measure_options={'disjoint_paths': {'source': 0, 'target': 3}}``.
+Pass each key to ``run_measure``, ``evaluate`` or ``optimize``.
+For example, ``run_measure(graph, "disjoint_paths", source=0, target=3)``
+counts routes from 0 to 3 with no shared intermediate nodes. For
+a plan, use ``measure_options={"disjoint_paths": {"source": 0, "target": 3}}``.
 On the line 0–1–2–3, only one route connects the endpoints. Add
 the direct link 0–3 and the score rises to two. The original route
 and the new one share only their endpoints.
 
-See :ref:`structural-scores` for the difference between surviving
-and original populations.
+See :ref:`how the choice of population affects a score <structural-scores>`.
 
 .. list-table:: Structural score options
    :name: structural-keys
@@ -77,17 +75,10 @@ and original populations.
 Helper functions
 ~~~~~~~~~~~~~~~~
 
-The following functions can also be called directly. For a missing target,
-vertex and edge scores return ``None``. Use ``degree``, ``strength``, ``eigenvector``,
-``katz``, ``pagerank``, ``harmonic``, ``betweenness`` or ``core`` for a
-vertex. For an edge use ``degree`` (the other incident links at both endpoints,
-counted or summed by strength), ``product``,
-``sum``, ``min``, ``max`` or ``betweenness``. For subgraphs choose ``core``,
-``shell``, ``truss``, ``vertex`` or ``edge``.
-
-Harmonic centrality sums reciprocal shortest distances. Betweenness
-counts how often shortest routes pass through a node or edge. Both use
-the ``distance`` role for path lengths.
+Call these functions directly to examine a node, edge or group.
+For ``vertex_score``, ``edge_score``, ``disjoint_paths`` and ``subgraph_size``,
+choose a ``kind`` from the function’s entry below. A missing target
+gives ``None`` for vertex and edge scores.
 
 Score ranges
 ^^^^^^^^^^^^
@@ -159,26 +150,31 @@ edges. A missing target gives ``None``. For the centralities below,
    graph_tiger.structure.subgraph_size
    graph_tiger.structure.fault_tolerant_routes
 
+.. _structural-scores:
+.. _choosing-a-population-and-a-structural-score:
 .. _additional-evaluator-keys:
+.. _additional-scores-for-evaluate:
 
-Additional scores for evaluate
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Choosing a reference population
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Removing a node changes the denominator for some scores. Use :ref:`the four-node example <plan-01>` to decide which population should count.
+Removing a node changes the denominator for some scores. The
+:ref:`four-node example <plan-01>` compares the surviving population
+with the original population.
 
-* ``reachable_pair_fraction`` divides connected pairs by all possible
-  pairs among observed sites. ``reference_pair_fraction`` divides the
-  original pairs still connected by all possible original pairs.
-  Both return zero if the denominator is zero. ``reachable_pair_retention``
-  uses only pairs connected initially and is undefined if there were none.
-* ``reference_efficiency_ratio`` uses reciprocal shortest distances between
-  original sites, allowing routes through new relays. It is undefined
-  when the original efficiency sum is zero.
-* ``radius`` is the minimum eccentricity on a connected graph.
-  ``articulation_points`` and ``bridges`` return counts. The five
-  :ref:`exact cut indices <index-options>` accept up to 16 sites in
-  ``evaluate``. If no site survives, each returns ``None`` with status
-  ``undefined``. Calling ``cut_indices`` directly requires a nonempty graph.
+* `Component scores <api-measures.html#api-measures-largest_connected_component>`__
+  use the nodes observed after the disruption.
+* `Pair counts and fractions <api-structure.html#graph_tiger.structure.specified_pair_reachability>`__
+  can use either the current or the original population. The
+  `pair service measures <api-service.html#graph_tiger.service.pair_service>`__
+  follow only pairs that had a route at the start.
+* `Global efficiency <api-measures.html#api-measures-avg_inverse_distance>`__
+  can also be compared on the original population. This comparison
+  credits new routes between previously disconnected sites.
+* The :ref:`exact cut indices <cut-index-definitions>` accept up to 16
+  sites by default. If no site survives, each returns ``None`` with
+  status ``undefined``. Calling ``cut_indices`` directly requires a
+  nonempty graph.
 
 .. _alternative-score-api:
 

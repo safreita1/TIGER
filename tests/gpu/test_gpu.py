@@ -289,12 +289,12 @@ def test_legacy_use_gpu_false_matches_cpu_backend():
 
 @pytest.mark.skipif(not gpu_available(), reason='CUDA device unavailable')
 @pytest.mark.parametrize('measure,k', [
-    ('spectral_radius', 1),
-    ('spectral_gap', 2),
+    ('spectral_radius', np.inf),
+    ('spectral_gap', np.inf),
     ('natural_connectivity', 30),
     ('spectral_scaling', 30),
     ('generalized_robustness_index', 30),
-    ('algebraic_connectivity', 2),
+    ('algebraic_connectivity', np.inf),
     ('number_spanning_trees', 30),
     ('effective_resistance', 30)
 ])
@@ -307,7 +307,7 @@ def test_cpu_gpu_measure_parity(measure, k):
     assert np.isfinite(cpu) and np.isfinite(gpu)
     assert gpu == pytest.approx(cpu, rel=1e-3, abs=1e-7)
 
-    if measure in ['spectral_radius', 'natural_connectivity', 'effective_resistance']:
+    if measure in ['spectral_radius', 'spectral_gap', 'natural_connectivity', 'effective_resistance']:
         cpu = run_measure(graph, measure, k=k, backend='cpu', raw=True, normalized=True)
         gpu = run_measure(graph, measure, k=k, backend='gpu', raw=True, normalized=True)
         assert gpu == pytest.approx(cpu, rel=1e-3, abs=1e-7)

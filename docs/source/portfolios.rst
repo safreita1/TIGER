@@ -3,9 +3,13 @@
 Budget-constrained optimization
 ===============================
 
-A new bypass can shorten a trip without giving everyone a seat.
-First check how many passengers would benefit from one new link.
-Then compare the bypass with other projects that fit the same budget.
+A **portfolio** combines interventions under a common budget. The value of
+one project can depend on which others are funded, so compare the service
+each feasible combination delivers.
+
+Start with a single new link. A bypass can shorten a journey without
+providing enough seats for everyone. Then compare the bypass with other
+projects under the same budget.
 
 .. _weighted-plans:
 
@@ -16,9 +20,11 @@ Then compare the bypass with other projects that fit the same budget.
 Adding a link to carry more passengers
 --------------------------------------
 
-Six passengers want to travel from A to C. The train from A to B takes
-two minutes and has three seats. From B to C it takes three minutes and
-has five seats. Would a one-minute direct train with five seats help?
+Six passengers want to travel from A to C. The train from A to B takes two
+minutes and has three seats. From B to C it takes three minutes and has
+five seats. The proposed direct train takes one minute and has five seats.
+It changes both the fastest route and the number of passengers that route
+can carry.
 
 Use separate traffic counts as interaction strengths. Assume eight
 passengers on A–B, four on B–C and six on the proposed A–C link over
@@ -78,6 +84,10 @@ the plan. Use the same scenarios when comparing the plans.
 Comparing projects with different costs
 ----------------------------------------
 
+When actions have different costs, a fixed budget can buy different
+numbers of changes. Compare combinations by their total cost and the
+service they deliver.
+
 Suppose a bypass costs three units and two upgrades cost one and
 two units respectively. With a budget of three you can build the
 bypass or buy both upgrades. Compare the passengers served by each
@@ -94,9 +104,9 @@ map the cost attribute. Check ``spent`` and ``remaining``. If you require
 exact spending, distinguish an infeasible budget from a search that
 stopped before it checked all the possibilities.
 
-If ten sites could each receive one of several upgrades, checking
-every affordable combination becomes expensive. Which evaluations
-can you :doc:`avoid or speed up <acceleration>`?
+The number of affordable combinations can grow rapidly as more sites
+become eligible for upgrades. :doc:`Screening and low-rank updates
+<acceleration>` can reduce the cost of comparing proposed links.
 
 .. rst-class:: practice
 

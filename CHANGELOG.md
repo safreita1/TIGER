@@ -7,6 +7,21 @@ actions within a budget. The existing attack, defense and simulation entry
 points remain available. Review the sampling, ordering and numerical changes
 below before comparing results with 0.8.0.
 
+### Measure API
+
+- `run_measure`, plan evaluation, optimization and graph observations in
+  simulations share scalar scores and validation. Use
+  `get_measures(include_options=True)` for the full list.
+- Select `log=True` for spanning tree counts, `source` and `target` for
+  pair resistance, `relative=True` for the relative adjacency gap and
+  `laplacian="normalized"` for degree normalization. Prior keys still work.
+- Unknown keywords, missing arguments and incorrect option types raise
+  `TypeError`. Unsupported combinations and invalid values raise
+  `ValueError`, including on graphs where the score would be undefined.
+- Replace the deprecated `use_gpu` Boolean with `backend`. The Boolean
+  continues to work and emits a `FutureWarning`. The older measure keys
+  remain supported.
+
 ### Reproducing the guide
 
 - Rebuild the guide figures and case studies with TIGER 0.9.0 using the
@@ -21,6 +36,12 @@ below before comparing results with 0.8.0.
 - The [graph support guide](docs/source/graph-support.rst) distinguishes route direction, the seven weight roles and outcomes after a split. The source test suite can export the full CPU matrix.
 
 ### Optional measure normalization
+
+- Use `spectral_gap` with `normalized=True` for the adjacency gap on
+  [0, 1]. The score multiplies the relative gap by (n − 1)/n and needs
+  no strength bound. It returns `None` without a positive radius or
+  at least two nodes. The default gap and `relative_spectral_gap`
+  retain their previous scales.
 
 - Apply the selected scale throughout simulation curves, including repeated
   runs and plots. Counts default to their original units. Use `normalized=True`

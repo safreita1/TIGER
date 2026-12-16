@@ -1,12 +1,15 @@
 Degradation and partial service
 ===============================
 
-A train that loses half its seats still connects the same stations.
-A connectivity score will miss the change. Use a retained fraction to
-reduce capacity and report the service that remains. Both ``degrade``
-and ``delivered`` look for an edge attribute named ``capacity`` by default.
-Eight passengers need to travel along 0–1–2. Both links start with ten
-seats. The event ``(0, 1, .5)`` leaves link 0–1 with half its seats.
+**Degradation** reduces how much service a link can provide while the link
+remains in the network. A connectivity score can stay unchanged even as
+the amount of traffic the network can carry falls.
+
+Specify the fraction of capacity that remains. Both ``degrade`` and
+``delivered`` look for an edge attribute named ``capacity`` by default.
+
+Suppose eight passengers need to travel along 0–1–2. Both links start with
+ten seats. The event ``(0, 1, .5)`` leaves link 0–1 with half its seats.
 
 .. code-block:: python
 
@@ -33,11 +36,12 @@ To evaluate a single class, pass ``blocked_nodes`` and ``blocked_edges``
 in the delivery options. Each call allocates capacity among its own trips.
 Separate calls do not coordinate competition between classes.
 
-Six trucks need to travel from 0 to 2 around a ring, 0–1–2–3–0.
-Each link takes one minute and each site can handle ten trucks at once.
-The bridge at 1–2 is closed to trucks. A delay raises travel time on
-0–1 to eight minutes, and only four berths remain at site 3. The delay
-is on the blocked route. Which change actually limits deliveries?
+Six trucks need to travel from 0 to 2 around a ring, 0–1–2–3–0. Each link
+takes one minute and each site can handle ten trucks at once. The bridge
+at 1–2 is closed to trucks. A delay raises travel time on 0–1 to eight
+minutes, and only four berths remain at site 3. The delay affects a route
+the trucks can no longer use. The limit at site 3 applies to the remaining
+route.
 
 .. code-block:: python
 
@@ -84,7 +88,8 @@ explicit attempt to remove an asset. A lower capacity on a surviving
 link can still limit delivery, and a protected node can still overload.
 Inspect both the blocked attempts and the later load history.
 
-What if someone deliberately chooses which sites to disable? Compare :doc:`targeted attacks <attacks>` with matched random outages.
+To measure the effect of deliberately targeting critical sites, compare
+:doc:`targeted attacks <attacks>` with random outages of the same size.
 
 .. rst-class:: practice
 

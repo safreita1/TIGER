@@ -3,9 +3,10 @@
 Visualization
 =============
 
-Where did the network split, and for how long? Draw the outage with fixed node
-positions, follow the loss of service over time and compare repeated runs on a
-common scale. Save the observations alongside the figures.
+A network drawing shows where a change occurs. A time series shows when it
+occurs and how long it lasts. To compare several runs, keep node positions
+fixed across drawings and use a common scale for the time series. Save the
+observations alongside the figures.
 
 .. toctree::
    :maxdepth: 1

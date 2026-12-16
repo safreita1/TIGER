@@ -5,8 +5,13 @@ Robustness measures API
 
 ``graph_tiger.measures``
 
-Use ``run_measure(graph, "diameter")`` to find the longest shortest path.
-For a different score, choose a key under :ref:`measure-functions-table`. To compare several scenarios, see :ref:`evaluation-entry`. The :doc:`measure guide <measures>` explains which population, weights and accuracy settings each score uses.
+Use ``run_measure`` to calculate a score on one graph. Use the same
+name in :ref:`evaluate <evaluation-entry>` to compare scenarios or in
+:doc:`optimize <api-plans>` to choose a plan. A score that depends on a
+process history, such as peak infections, requires a simulation.
+
+The guide covers :doc:`the four measure families <robustness>` and
+:doc:`how approximations affect accuracy <approximation>`.
 
 Map :ref:`edge attributes <edge-weight-roles>` according to the quantity
 being measured. Shortest paths use ``distance``, the adjacency matrix uses
@@ -72,6 +77,9 @@ requirements of individual scores, simulations and plan searches.
 
 On the CPU, directed inputs to ``run_measure`` support ``spectral_radius``,
 ``diameter``, ``average_distance`` and ``average_inverse_distance``.
+The structural keys ``specified_pair_reachability``, ``disjoint_paths``
+and ``modularity`` also support directed graphs, as do the scalar
+fields of ``delivery``. Plans require simple undirected graphs.
 
 The spectral radius is the maximum eigenvalue modulus. Its computation uses the
 strong components of the positive-strength graph. The normalized radius
@@ -91,10 +99,11 @@ Inverse distance gives unreachable pairs zero.
 Measure functions
 -----------------
 
-Use the left column for the key passed to ``run_measure``. Follow the
-function link to check the inputs, scale and behavior on disconnected
-graphs. For example, ``average_distance`` requires a route between every
-pair, while ``average_inverse_distance`` gives unreachable pairs zero.
+The table lists the keys returned by ``get_measures()``. Each works
+without measure-specific arguments. For the full list, including
+:doc:`structural scores <api-structure>`, :doc:`service scores <api-service>`
+and compatibility names, use ``get_measures(include_options=True)``.
+Each function entry explains its options and related scores.
 
 .. raw:: html
 
@@ -125,19 +134,78 @@ pair, while ``average_inverse_distance`` gives unreachable pairs zero.
    measures.num_spanning_trees
    measures.effective_resistance
 
+.. _measure-options:
+
+Using a measure across experiments
+----------------------------------
+
+Pass options directly to ``run_measure``. For a plan or a simulation,
+group those options by measure name in ``measure_options``. This lets
+several scores use different settings in one experiment.
+
+A spanning tree connects every node without a cycle. A four-node
+ring has four spanning trees, one for each link we can leave out.
+For large networks the count can overflow, so ``log=True`` computes
+its natural logarithm directly.
+
+.. code-block:: python
+
+   import math
+   import networkx as nx
+   from graph_tiger.measures import run_measure
+   from graph_tiger.evaluation import evaluate
+   from graph_tiger.optimization import optimize
+
+   graph = nx.cycle_graph(4)
+   name = "number_spanning_trees"
+   options = {name: {"log": True}}
+   initial = run_measure(graph, name, log=True, raw=True)
+   assert math.isclose(initial, math.log(4))
+
+   plan = optimize(graph, "add_edge", 1, name, "maximize", measure_options=options)
+   result = evaluate(graph, plan, metrics=name)
+   assert math.isclose(result["scores"][name], math.log(8))
+
+Either diagonal doubles the count. Replay inherits the plan's options.
+To record this score after each change in an attack, defense or
+overload simulation, pass ``robust_measure=name, measure_options=options,
+raw=True``. The original key ``log_spanning_trees`` still works, including
+when requesting the count and its logarithm as separate results.
+
+Comparisons such as ``resistance_decrease`` need the original graph.
+Use ``run_measure(current, "resistance_decrease", reference=original)``.
+Plans and simulations use their starting graph as the reference.
+Pass shared settings such as ``edge_fields``, ``backend`` and ``seed``
+at the top level. A measure reads only the roles it needs.
+
+Invalid options
+~~~~~~~~~~~~~~~
+
+A misspelled keyword, a missing required argument or an incorrect
+argument type raises ``TypeError``. An invalid value or an incompatible
+combination raises ``ValueError``. For example, ``log=True`` applies to
+tree counts, and passing it to ``diameter`` raises ``ValueError``.
+These errors propagate even when ``raw=False``. A mathematically
+undefined score can still return ``None``.
+
+A partial Laplacian spectrum includes the zero eigenvalue. Setting
+``k=1`` for effective resistance or a tree count leaves no nonzero terms.
+TIGER issues a ``UserWarning`` for this choice on a connected graph with
+more than one node. Omit ``k`` for the full spectrum.
+
 .. _measure-normalization:
 
 Normalization rules
 -------------------
 
 Normalization changes the question a score answers. For example,
-:doc:`effective resistance <laplacian>` adds the resistance of every
-pair. A smaller network can have a lower total even when every
-remaining pair is worse off.
+TIGER computes `effective resistance <laplacian.html#effective-resistance>`__
+by summing the resistance between each pair of nodes. The sum can fall
+when a node is removed even if resistance rises for every remaining pair.
 
 Give every link in a complete five-node network a resistance of one
-ohm. All ten pairs are equivalent, so the total resistance of 4 ohms
-gives 4 / 10 = 0.4 ohms per pair. Remove any node and the total falls
+ohm. The network's effective resistance is 4 ohms across ten equivalent
+pairs, or 4 / 10 = 0.4 ohms per pair. Remove any node and the sum falls
 to 3 ohms across six pairs, or 3 / 6 = 0.5 ohms per pair.
 
 Use ``normalized=True`` for this mean. By default, ``optimize`` can
@@ -204,9 +272,6 @@ you compare.
    * - ``effective_resistance``
      - :math:`n(n-1)/2`
      - Optional ``conductance``
-   * - ``log_spanning_trees``
-     - :math:`n`
-     - Optional ``conductance``
    * - ``diameter``
      - :math:`(n-1)b`
      - Length bound
@@ -216,12 +281,18 @@ you compare.
    * - ``spectral_radius``
      - :math:`(n-1)b`
      - Strength bound
+   * - ``spectral_gap``
+     - :math:`n/(n-1)` times the spectral radius
+     - Optional ``strength``
    * - ``natural_connectivity``
      - Complete graph at strength :math:`b`
      - Strength bound
    * - ``algebraic_connectivity``
      - :math:`nb`
      - Conductance bound
+   * - ``number_spanning_trees`` with ``log=True``
+     - :math:`n`
+     - Optional ``weight_unit`` for mapped conductances
    * - ``average_inverse_distance``
      - ``ideal_efficiency``
      - Positive ideal mean for the same pairs
@@ -229,11 +300,49 @@ you compare.
      - Shared strength bound in each triangle
      - Mapped strengths and ``weight_bound``
 
+Normalizing the adjacency gap
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A change of strength units can change the raw gap without changing the
+network. For a unit-independent comparison, use ``spectral_gap`` with
+``normalized=True`` on a simple undirected graph. With the two largest
+adjacency eigenvalues in algebraic order, TIGER uses the convention
+in Section 11.2, Equation (11.5).
+
+.. math::
+
+   \Delta\lambda_{\mathrm{norm}}
+   = \frac{n-1}{n}\left(1-\frac{\lambda_2}{\lambda_1}\right).
+
+Dividing the gap by the positive leading eigenvalue gives the relative
+gap. Since the `eigenvalues of a loopless adjacency matrix sum to zero
+<https://aeb.win.tue.nl/2WF02/easyspectra.pdf>`_, the relative gap
+is at most :math:`n/(n-1)`. Dividing by that maximum gives a score in
+[0, 1]. The normalized score is undefined for fewer than two nodes or
+no positive-strength edge.
+
+.. code-block:: python
+
+   import networkx as nx
+
+   from graph_tiger.evaluation import evaluate
+   from graph_tiger.measures import run_measure
+
+   graph = nx.complete_graph(4)
+   print(run_measure(graph, 'spectral_gap'))                   # 4.0
+   print(run_measure(graph, 'spectral_gap', normalized=True))  # 1.0
+   scores = evaluate(graph, metrics='relative_spectral_gap')['scores']
+   print(round(scores['relative_spectral_gap'], 4))             # 1.3333
+
+At fixed order the normalized and relative gaps rank graphs identically.
+The raw gap can favor a different edit because the leading eigenvalue
+can change. The normalized Laplacian uses a different matrix.
+
 Choosing the reference
 ~~~~~~~~~~~~~~~~~~~~~~
 
 For hop counts and unit spectral weights use :math:`b=1` implicitly.
-When the corresponding role is mapped, supply ``weight_bound=b``,
+For rows that use a bound and a mapped edge role, supply ``weight_bound=b``,
 a positive finite ceiling on the intact graph and every scored graph.
 Search checks proposed links before screening, including candidates
 that never reach the shortlist.
@@ -280,17 +389,15 @@ is bounded by one only if the supplied lengths are lower bounds.
 TIGER cannot infer that condition from an aggregate.
 
 `Mean resistance <https://www.nas.ewi.tudelft.nl/people/Piet/papers/EPJb2014_ImprovingRobustnessviaEffectiveGraphResistance.pdf#page=2>`_
-retains resistance units. For ``log_spanning_trees`` through ``evaluate``
-or ``optimize``, ``normalized=True`` gives the
-`log tree count per node <https://rdlyons.pages.iu.edu/pdf/est-published.pdf#page=2>`_.
-Here :math:`\tau_w` is the weighted tree count.
-Set ``weight_unit`` to a positive conductance unit :math:`w_0` to obtain
-:math:`(\log\tau_w-(n-1)\log w_0)/n`. This can be negative.
-The default unit is one. The count ``number_spanning_trees`` never takes
-a logarithm and does not accept normalization.
+retains resistance units. The `spanning tree entry
+<api-measures.html#api-measures-num_spanning_trees>`__ covers the
+`log tree count per node <https://rdlyons.pages.iu.edu/pdf/est-published.pdf#page=2>`_
+available with ``log=True, normalized=True``.
 
-Additional comparisons in evaluate and optimize
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.. _additional-comparisons-in-evaluate-and-optimize:
+
+Additional comparisons
+~~~~~~~~~~~~~~~~~~~~~~
 
 **How fragmented is the network?** Two pieces could mean two
 isolated stations or two groups of a hundred stations each. The
@@ -326,7 +433,7 @@ With three possible neighbors and strength at most two per link,
 the maximum is six. For ``vertex_score``, use ``kind="strength"``,
 ``normalized=True`` and ``weight_bound=2`` to obtain **4/6**.
 
-Other :doc:`centrality scores <centrality>` use different divisors.
+Other `centrality scores <measures.html#node-and-edge-importance>`__ use different divisors.
 The normalized harmonic score averages reciprocal distances over
 other nodes. Supply
 ``ideal_efficiency`` for the corresponding mean ideal value from that node.
@@ -336,30 +443,6 @@ produce negative shares or shares above one. Uniformly changing strength
 units preserves the eigenvector shares. For Katz, account for the change
 in units when choosing the attenuation parameter.
 
-**Which spectral scale do you need?** Consider the
-:doc:`four-site ring <laplacian>` with unit links. Its adjacency
-eigenvalues are 2, 0, 0 and −2. Its Laplacian eigenvalues are
-0, 2, 2 and 4. Use the same ring to compare the following scores,
-with :math:`b=1` as the upper bound on each link weight.
-
-* ``relative_spectral_gap`` divides the adjacency gap by a positive
-  spectral radius. Here the ratio is (2 − 0) / 2 = **1**.
-  Its range is zero to two.
-* ``normalized_laplacian_connectivity`` uses the second eigenvalue of the
-  `normalized Laplacian <https://networkx.org/documentation/stable/reference/generated/networkx.linalg.laplacianmatrix.normalized_laplacian_matrix.html>`_.
-  The range is zero to two. Every site on the ring has degree two,
-  so dividing the Laplacian by two gives eigenvalues 0, 1, 1 and 2.
-  The second is **1**. Calling ``algebraic_connectivity`` with
-  ``normalized=True`` divides the ordinary value by :math:`nb`,
-  giving **2/4 = 0.5**. This fixed divisor preserves the ranking
-  across graphs of the same order and bound.
-* ``relative_conductance`` returns :math:`(n-1)/(b K_f)` for connected
-  graphs with at least two vertices. Here :math:`K_f` is the total effective
-  resistance. Specify ``weight_bound`` for mapped
-  conductance. The ring has total resistance five, giving
-  **3/5 = 0.6**. At fixed order and bound a larger score means
-  lower total resistance.
-
 Service retained after failures
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -368,6 +451,8 @@ losses apart, consider two links with two and eight seats. If the
 eight-seat link closes, **1/2** of the links remain but only **2/10**
 of the seats are available.
 
+``operating_fraction`` is the share of original nodes still present.
+It is undefined for an empty reference graph.
 ``operating_edge_fraction`` divides the number of surviving original
 links by the original link count. It is undefined if there were no links.
 ``available_capacity_fraction`` credits at most each link's original
@@ -378,13 +463,18 @@ At a target of one, the full requested amount must be served. Boolean
 observations are invalid. Rescale the inputs if the absolute unmet amount
 or recovery time exceeds the floating-point range.
 
-Disconnected and very small graphs
+.. _disconnected-and-very-small-graphs:
+.. _components-and-singletons:
+
+Disconnected graphs and singletons
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Check the graph left after each removal. Disconnected graphs retain infinite resistance, negative infinite log
-tree count and undefined diameter and mean distance. With fewer than
-two nodes, mean resistance is undefined. The empty graph has undefined
+In disconnected networks, effective resistance is infinite and the log
+spanning tree count is negative infinity. Diameter and mean distance
+are undefined. With fewer than two nodes, mean resistance is undefined.
+The empty graph has undefined
 log tree count and distances, and its largest component has size zero.
 A singleton has log tree count zero and component fraction one.
-Connectivity counts, betweenness and adjacency scores with zero
-divisors return zero.
+Connectivity counts and betweenness with zero divisors return zero.
+The raw adjacency gap is zero for fewer than two nodes. The relative
+and normalized gaps return ``None`` whenever the spectral radius is zero.

@@ -182,10 +182,13 @@ can both count on the same spare capacity.
 Allocating spare capacity with maximum flow
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Suppose two sites fail together and both plan to use the last five
-spaces at the same neighbor. A joint allocation can send one site’s
-work elsewhere. Maximum flow finds how much work can fit across all
-the available neighbors before any overflow.
+When several sites fail together, their neighbors may have to absorb load
+from more than one source. **Maximum flow** finds how much work can fit
+across the available neighbors without exceeding their spare capacity.
+
+For example, two failed sites might each try to use the last five spaces
+at the same neighbor. A joint allocation can send one site’s work
+elsewhere if another eligible neighbor has room.
 
 Each failed node :math:`i` supplies its load :math:`d_i` to a flow
 network. The arc into that node and each arc from it to an eligible
@@ -476,12 +479,12 @@ round sends all six units through site 3, overloading it.
    report = evaluate(graph, scenarios=dict(timeline=events), trace=True)
    assert report['cases'][0]['trace'][-1]['failed'] == [3]
 
-What would change under Crucitti? Site 3 carries six units against
-a capacity of 3.6, just as above. It stays open. Links 0–3 and 3–2
-each have efficiency 0.6, so the two-link trip has efficiency 0.3.
-The mean over the three surviving pairs is (0.6 + 0.6 + 0.3) / 3
-= **0.5**. The three pairs involving site 1 are unreachable.
-Counting all six original pairs reduces the mean to **0.25**.
+Under Crucitti, site 3 still carries six units against a capacity of 3.6.
+It stays open, but traffic slows on its incident links. Links 0–3 and 3–2
+each have efficiency 0.6, so the two-link trip has efficiency 0.3. The
+mean over the three surviving pairs is (0.6 + 0.6 + 0.3) / 3 = **0.5**.
+The three pairs involving site 1 are unreachable. Counting all six
+original pairs reduces the mean to **0.25**.
 
 .. code-block:: python
 

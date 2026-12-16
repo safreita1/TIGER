@@ -1,16 +1,20 @@
 """Exercise the built guide in a headless browser without external services."""
 
 import argparse
+import json
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from zipfile import ZipFile
 
+from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 
 
 root = Path(__file__).resolve().parents[2]
+redirects = json.loads((root / 'docs/source/redirects.json').read_text(encoding='utf8'))
+retired = {name: links for name, links in redirects.items() if '' in links}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -32,16 +36,21 @@ def check_search(page, url):
         'study-roads': ['Seattle'],
         'study-monitoring': ['network monitoring'],
         'api-visualization': ['plot_timeline'],
-        'network-inputs': ['edge weights', 'edge_fields', 'weighted edges', 'read csv', 'file input'],
+        'network-inputs': ['edge weights', 'weighted graph', 'using edge weights', 'edge_fields', 'weighted edges', 'read csv', 'file input'],
         'tutorial-investments': ['travel time'],
-        'tutorial-measure': ['reachable pairs'],
+        'tutorial-measure': ['count reachable pairs'],
         'tutorial-swaps': ['degree preserving', 'edge rewiring'],
         'research-edgerewire': ['EdgeRewire'],
         'monitoring': ['monitoring'],
         'plans': ['tutorials'],
         'search-methods': ['beam search'],
-        'tutorial-response': ['detection delay'],
-        'measures': ['disconnected graphs', 'singletons', 'weighted graph'],
+        'tutorial-response': ['detection delay', 'reduce detection delay'],
+        'measures': ['global efficiency', 'node centrality'],
+        'api-structure': ['reachable pairs', 'node betweenness'],
+        'adjacency': ['spectral radius'],
+        'laplacian': ['laplacian spectral measures'],
+        'service': ['demand delivery', 'service between node pairs'],
+        'api-service': ['detour fraction', 'service over time'],
         'study-households': ['node vaccination'],
         'epidemics': ['SIR', 'SIR prevalence'],
         'influence': ['independent cascade', 'competitive cascade', 'voter'],
@@ -55,7 +64,9 @@ def check_search(page, url):
         'research-miobi': ['MIOBI'],
         'research-netshield': ['NetShield'],
         'api-graphs': ['load graph'],
-        'api-measures': ['effective resistance'],
+        'api-measures': ['effective resistance', 'normalization', 'disconnected networks',
+                         'log spanning tree count', 'normalized Laplacian connectivity', 'available capacity fraction',
+                         'disconnected graphs', 'singletons'],
         'api-attacks': ['NetMelt'],
         'api-defenses': ['NetGel', 'edge rewire', 'add edge'],
         'api-failures': ['sample_failures'],
@@ -68,6 +79,25 @@ def check_search(page, url):
             page.locator('#doc-search').fill(query)
             link = first.get_attribute('href')
             assert link.split('#')[0] == name + '.html', (query, link)
+    page.locator('#doc-search').fill('effective resistance')
+    guide = page.locator('#search-results a[href="laplacian.html#effective-resistance"]')
+    assert guide.inner_text().split(' — ')[0] == 'Effective resistance'
+    page.locator('#doc-search').fill('edge weights')
+    assert first.get_attribute('href') == 'network-inputs.html#using-edge-weights'
+    page.locator('#doc-search').fill('global efficiency')
+    assert first.get_attribute('href') == 'measures.html#average-inverse-distance'
+    first.click()
+    page.locator('tr:target a').click()
+    assert page.locator('#api-measures-avg_inverse_distance[open]').is_visible()
+    page.goto(url + 'search.html')
+    page.locator('#doc-search').fill('log_spanning_trees')
+    assert first.get_attribute('href') == 'api-measures.html#api-measures-num_spanning_trees'
+    assert page.locator('#search-results a[href="api-measures.html#api-measures-num_spanning_trees"]').count() == 1
+    first.click()
+    page.locator('#api-filter').fill('log_spanning_trees')
+    option = page.locator('details.api-entry:target[open] .measure-options')
+    assert option.is_visible() and 'log_spanning_trees' in option.inner_text()
+    page.goto(url + 'search.html')
     page.locator('#doc-search').fill('get_node_ns')
     first.focus()
     page.keyboard.press('Enter')
@@ -84,7 +114,7 @@ def check_installation(page, url):
 
 
 def check_navigation(page, url):
-    page.goto(url + 'index.html')
+    source = BeautifulSoup(page.goto(url + 'index.html').body(), 'html.parser')
     note = page.locator('.lead + p')
     body = page.locator('#getting-started p').first
     font_size = 'element => getComputedStyle(element).fontSize'
@@ -96,12 +126,29 @@ def check_navigation(page, url):
     menu = page.locator('.wy-menu-vertical')
     controls = menu.locator('.toctree-l1 > .tree-toggle')
     assert controls.all_inner_texts() == ['+'] * 6
+    # Every branch in the original sidebar should be expandable before visiting its page.
+    branches = source.select('.wy-menu-vertical li > a:has(+ ul)')
+    toggles = menu.locator('.tree-toggle')
+    assert toggles.all_text_contents() == ['+'] * len(branches)
+    assert toggles.evaluate_all('buttons => buttons.map(b => b.nextElementSibling.getAttribute("href"))') == [
+        link['href'] for link in branches]
     assert not menu.locator('.toctree-expand:visible').count()
     guide = menu.get_by_role('button', name='Toggle User guide')
     guide.focus()
     page.keyboard.press('Enter')
     menu.get_by_role('button', name='Toggle Working with networks').click()
     assert menu.locator('a[href="first-analysis.html"]').is_visible()
+    menu.get_by_role('button', name='Toggle Vulnerability and robustness').click()
+    assert menu.locator('.tree-toggle:visible').evaluate_all("""buttons => buttons.every(button => {
+        const control = button.getBoundingClientRect(), link = button.nextElementSibling.getBoundingClientRect();
+        return control.top >= link.top && control.bottom <= link.bottom;
+    })""")
+    measure = menu.get_by_role('button', name='Toggle Approximating robustness measures')
+    section = menu.locator('a[href="approximation.html#approximate-and-exact-betweenness"]')
+    measure.click()
+    assert measure.inner_text() == '−' and section.is_visible()
+    measure.click()
+    assert measure.inner_text() == '+' and not section.is_visible()
     menu.get_by_role('button', name='Toggle Installation').click()
     assert menu.locator('a[href="installation.html#checking-the-installation"]').is_visible()
     assert guide.get_attribute('aria-expanded') == 'true'
@@ -117,7 +164,9 @@ def check_navigation(page, url):
     menu.locator('a[href="api-measures.html"]').click()
     page.locator('#api-filter').fill('normalized')
     assert page.locator('#api-measures-effective_resistance').is_visible()
-    assert not page.locator('#api-measures-spectral_gap').is_visible()
+    assert page.locator('#api-measures-spectral_gap').is_visible()
+    assert page.locator('#api-measures-num_spanning_trees').is_visible()
+    assert not page.locator('#api-measures-spectral_scaling').is_visible()
 
     for bookmark, target in [('plans.html#plan-01', 'tutorial-measure.html#plan-01'),
                              ('api-plans.html#graph_tiger.failures.sample_failures',
@@ -125,11 +174,22 @@ def check_navigation(page, url):
                              ('api-simulations.html#graph_tiger.simulations.plot_timeline',
                               'api-visualization.html#graph_tiger.simulations.plot_timeline'),
                              ('combinations.html#edge-weight-roles', 'network-inputs.html#edge-weight-roles'),
+                             ('measures.html#when-a-link-closes', 'api-measures.html#disconnected-graphs-and-singletons'),
+                             ('measures.html#measuring-delays-on-a-weighted-graph', 'network-inputs.html#one-weight-per-edge'),
                              ('measures.html#measure-normalization', 'api-measures.html#measure-normalization'),
+                             ('laplacian.html#log-spanning-trees', 'api-measures.html#api-measures-num_spanning_trees'),
+                             ('measures.html#vertex-score-degree', 'api-structure.html#graph_tiger.structure.vertex_score'),
+                             ('service.html#detour-fraction', 'api-service.html#graph_tiger.service.pair_service'),
                              ('plans.html#migration-and-compatibility', 'configuration.html#migration-and-compatibility'),
                              ('visualization.html#visualization-export', 'export.html#visualization-export')]:
         page.goto(url + bookmark)
         page.wait_for_url(url + target)
+
+    for name, links in retired.items():
+        for anchor, target in links.items():
+            page.goto(url + name + '.html' + ('#' + anchor if anchor else ''))
+            page.wait_for_url(url + target)
+            assert page.locator(':target').count() == 1, (name, anchor)
 
     # A 1280-pixel display at double browser zoom has a 640 CSS-pixel viewport.
     page.set_viewport_size({'width': 640, 'height': 450})
@@ -175,6 +235,10 @@ def check_page(page, url, name, widths):
     page.goto(url + name + '.html')
     article = page.locator('[itemprop="articleBody"]')
     assert article.locator('h1').is_visible(), name
+    if name in ('measures', 'adjacency', 'laplacian', 'service'):
+        assert article.locator('table.measure-table').count() == 1, name
+        assert not article.locator('h2, pre, figure').count(), name
+        assert article.locator('table.measure-table tr[data-key]').first.is_visible()
     missing = article.locator('img').evaluate_all("""async images => {
         for (const image of images) image.loading = 'eager';
         await Promise.allSettled(images.map(image => image.decode()));
@@ -256,7 +320,7 @@ def main():
             check_installation(page, url)
             check_navigation(page, url)
             check_downloads(page, url)
-            pages = sorted(args.html.glob('*.html'))
+            pages = sorted(p for p in args.html.glob('*.html') if p.stem not in retired)
             for path in pages:
                 check_page(page, url, path.stem, widths)
             assert not errors, errors

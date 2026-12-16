@@ -1,10 +1,13 @@
 Cascading failures
 ==================
 
-When one side of a diamond fails, the other side can still carry
-traffic. Can it handle the extra load?
+A redistribution model determines where traffic goes after a failure. An
+overload rule determines what happens when the new traffic exceeds
+capacity. Testing each rule separately helps explain why two cascade
+models produce different outcomes.
 
-For a single trip with two equal branches, each intermediate site
+Consider a diamond with two equally short routes between opposite
+corners. For one trip between those corners, each intermediate site
 starts with half a unit of through load. A reserve of 20% gives each
 capacity 0.6. Losing one branch sends a full unit to the other. In
 Motter–Lai that site fails on the next update. In Crucitti the site

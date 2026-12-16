@@ -1,9 +1,13 @@
 Exploring a network
 ===================
 
-Four stations form a line, 0–1–2–3. Closing an end removes one link.
-Closing an interior station removes two. How many separate pieces
-will remain when station 1 closes?
+A **path** connects two nodes through a sequence of links. Closing a node
+removes all its links, so even nodes that stay open can lose their only
+path to one another.
+
+On the line 0–1–2–3, closing an endpoint leaves the other stations
+connected. Closing station 1 separates station 0 from stations 2 and 3.
+The example measures how that split affects the number of possible trips.
 
 .. rst-class:: lesson-start
 

@@ -202,6 +202,12 @@ human understanding or set a performance target.
 
 ### Browser and guide checks
 
+When reviewing a page or section, read the opening without its example.
+It should explain the concept, why it matters and how it works. Introduce
+the example once that intuition is clear. State what the example illustrates,
+explain its assumptions and connect the result back to the concept. Apply
+the same order to tutorials and case studies.
+
 Playwright is only needed for browser checks. In a Python 3.11 environment
 with the test setup above, build the guide and run the same commands as PR CI.
 

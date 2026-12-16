@@ -89,7 +89,7 @@ class Diffusion(Simulation):
             'min_gpu_nodes': None
         })
 
-        self.prm.update(kwargs)
+        self._set_options(kwargs)
         self.validate_parameters()
 
         self.vaccinated = set()

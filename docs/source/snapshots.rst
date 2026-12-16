@@ -3,9 +3,9 @@
 Network snapshots
 =================
 
-A repair can reconnect a neighborhood without adding any sites. Keep
-the original positions and include the same sites in each panel so the
-new path is easy to trace.
+A **snapshot** records the network at one point in time. Keeping sites in
+the same positions across panels lets you trace how routes change when a
+link opens or closes.
 
 .. _read-a-changing-network:
 
@@ -38,8 +38,8 @@ a smaller event log when you only need counts.
    :alt: A shortcut joins the ends of the path. Site 2 is missing in the middle panel and returns in the last panel.
    :align: center
 
-   Follow the shortcut 0–4 in all three panels. The gray point in
-   the middle marks the closed station.
+   The shortcut 0–4 stays open throughout the closure and repair.
+   The gray point in the middle panel marks the closed station.
 
 The shortcut turns the line into a ring. Even with 2 closed, a
 passenger at 1 can reach 3 via 1–0–4–3. Without the shortcut, the

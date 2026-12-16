@@ -1,7 +1,13 @@
 Accelerating calculations
 =========================
 
-Compare a shortlist with a complete search before trusting it on a larger graph. Keep the candidates and the final scoring rule the same.
+**Screening** saves work by using estimated scores to narrow the search.
+Scoring the finalists exactly cannot recover a good candidate that the
+screen discarded.
+
+Compare a shortlist with a complete search on the same graph. Use the same
+candidates and final scoring rule so you can isolate the effect of
+screening.
 
 .. rst-class:: lesson-start
 
@@ -17,12 +23,11 @@ Check whether a shortlist includes the best link
 Suppose you can add only one link to the tree in :doc:`tutorial-choose`. To save
 time, you could estimate how much each link improves algebraic
 connectivity and calculate the exact score for just the top three.
-This is called **screening**.
 
-The estimate predicts the effect of one link using the original
-graph’s eigenvectors. An exact calculation uses the graph with the
-link in place. Compare the best of the three shortlisted scores with
-the best of all ten. Is the saving worth the difference?
+The estimate predicts the effect of one link using the original graph’s
+eigenvectors. An exact calculation uses the graph with the link in place.
+The difference between the best of the three shortlisted scores and the
+best of all ten measures how much improvement the search missed.
 
 Run ``python 07_screen.py`` from the :doc:`tutorial folder <plans>` after extracting the scripts.
 
@@ -35,13 +40,14 @@ The best of the three shortlisted links scores about 0.764.
 Checking all ten links gives 1.000. The difference of 0.236 is
 the cost of discarding the best link.
 
-What if we keep the graph fixed and approximate just its score?
-The second experiment in ``07_screen.py`` uses an 80-site small-world
-graph. It compares each estimate with the full score on that graph.
-Divide the absolute difference by the full score and multiply by 100
-to get the percentage error. For betweenness, ``k`` counts sampled source sites.
-For resistance, it limits the number of Laplacian eigenvalues used. The labels in
-``estimates.png`` show the four values of ``k``.
+Screening can change the chosen link. Approximating a measure can also
+change the reported score for a fixed graph. The second experiment in
+``07_screen.py`` uses an 80-site small-world graph. It compares each
+estimate with the full score on that graph. Divide the absolute difference
+by the full score and multiply by 100 to get the percentage error. For
+betweenness, ``k`` counts sampled source sites. For resistance, it limits
+the number of Laplacian eigenvalues used. The labels in ``estimates.png``
+show the four values of ``k``.
 
 On the 80-site graph, retaining five modes for resistance gave about
 59% relative error in the recorded run. Forty modes still gave about
@@ -100,25 +106,11 @@ for the same addition. The probes predicted a drop in resistance of
 about 184.1. The measured drop was about 138.9. Use the measured
 value when reporting the benefit.
 
-Direct verification corrects the scores of surviving candidates. Only a comparison with the full pool reveals whether the best link was discarded.
-
-How often did the best link make the shortlist? In a separate test
-on 19 graphs with 200 candidates each, the best edge
-reached the five finalists on 7 graphs with 30 probes and 11 with 100.
-The mean loss relative to the best available gain fell from 3.46% to
-1.65%. On the 30,000-site small-world graph the 100-probe shortlist
-missed 13.63% of the gain. These are single-seed results. Repeat with
-several seeds or enlarge the shortlist when a missed winner is costly.
-See :download:`the measured scores <_extra/plan-results/probe-quality.csv>`.
-
-To repeat all 19 comparisons, run the following command from a TIGER
-0.9.0 checkout with the :ref:`study dependencies <core-rerun>`. The
-largest sparse solves can take several minutes and substantial memory.
-The default runs one graph at a time.
-
-.. code-block:: console
-
-   python -m tests.experiments.scalability.probe_report probe-quality.csv
+Checking the finalists corrects their scores. To find out whether
+screening discarded a better link, compare with the full search as in
+``07_screen.py``. The :ref:`19-network comparison <shortlist-accuracy>`
+shows how often the best link survived screening with different numbers
+of probes.
 
 **Try it.** In ``07_screen.py`` change ``keep`` from three to ten.
 The shortlist now contains all missing links. Replace the strict loss

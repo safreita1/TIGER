@@ -1,11 +1,15 @@
 Working with weighted networks
 ==============================
 
-Eight people want to travel from A to C. The direct train takes
-12 minutes and has eight seats. The train from A to B takes four
-minutes and has six seats. From B to C the trip takes six minutes
-and only four seats are available. Which route is faster, and how
-many passengers can take it?
+How you combine edge weights depends on what they represent. Travel times
+add along a route. The link with the fewest seats limits how many
+passengers can take the entire route.
+
+Eight people want to travel from A to C. The direct train takes 12 minutes
+and has eight seats. The train from A to B takes four minutes and has six
+seats. From B to C the trip takes six minutes and only four seats are
+available. We compare the route with the fewest links and the route with
+the shortest travel time.
 
 .. rst-class:: lesson-start
 
@@ -15,9 +19,8 @@ When does a faster route carry fewer passengers?
 ------------------------------------------------
 
 Run ``python weighted_routes.py`` from the :doc:`tutorial folder <plans>` after extracting the scripts.
-A train’s travel time adds to the total for the journey. Its seat
-count sets a limit on the whole trip. To tell TIGER which is which,
-map each role to the attribute that stores it. For example, in
+
+Map each role to the attribute that stores it. For example, in
 ``{'capacity': 'seats'}``, ``capacity`` is the role and ``seats`` is
 the column to read.
 
@@ -39,16 +42,19 @@ passengers along the other route.
    :alt: A to B takes four minutes with six seats. B to C takes six with four seats. A to C takes twelve with eight seats.
    :align: center
 
-   Add minutes along each route. Compare the smallest seat count on that route.
+   The faster route through B has a four-seat limit on the second leg.
 
 Checking the result
 -------------------
 
 The route through B takes ten minutes. Its bottleneck is four seats. The direct link takes twelve minutes and can carry all eight. A distance field changes route selection while a capacity field limits service.
 
-**Try it.** Change the direct train to nine minutes before writing the file. Predict the two routes again. They should both go directly from A to C and deliver eight passengers. Update the old four-seat assertion to match.
+**Try it.** Set ``minutes=9`` on the direct link before writing the file.
+The direct train is now the fastest and has the fewest stops. Both routing
+rules carry eight passengers, so change the last check to ``assert
+direct['delivered'] == fast['delivered'] == 8``.
 
-**In the guide**  :doc:`network-inputs` · :doc:`drawing-networks` · :doc:`distances` · :doc:`service`
+**In the guide**  :doc:`network-inputs` · :doc:`drawing-networks` · `Distances and alternative routes <measures.html#distances-and-alternative-routes>`__ · :doc:`service`
 
 **Applications**  :doc:`study-roads` · :doc:`study-households`
 

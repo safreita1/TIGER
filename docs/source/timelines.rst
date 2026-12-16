@@ -3,10 +3,13 @@
 Simulation timelines
 ====================
 
+In a **timeline**, TIGER applies each event to the state left by the
+previous one. Protection can prevent a removal only if it takes effect
+before the removal attempt.
+
 On the line 0–1–2, closing the middle station separates the other two.
-Can we prevent the closure? Compare two timelines. The first protects
-station 1 before the attempted closure. The second leaves it unprotected.
-TIGER processes both events in the order you list them.
+Compare two timelines. The first protects station 1 before the attempted
+closure. The second leaves it unprotected.
 
 .. code-block:: python
 
@@ -81,10 +84,11 @@ To compare several plans at the same point in time, use a named
 ``decision`` event there. This marks when to apply the plan supplied
 to ``evaluate`` or tested by ``optimize``.
 
-What if the crew has to find the broken link first? Use ``observe``
-to report the damage and ``policy`` to choose a repair from that
-report. The :ref:`repair exercise <plan-11>` shows both functions.
-Choose an event below according to what is known at that time.
+When the location of a failure is unknown, use ``observe`` to report the
+damage and ``policy`` to choose a repair based on that report. The
+:ref:`repair exercise <plan-11>` shows how the two functions work
+together. The table shows what each event accepts and how it affects the
+simulation.
 
 .. list-table:: Timeline event reference
    :name: timeline-events
@@ -227,9 +231,10 @@ zero pairs remain and toughness is undefined. Check each entry in
 case with positive weight makes the mean effective resistance infinite
 even when disconnection is very rare.
 
-The :doc:`combined experiment <combinations>` uses a decision followed by
-a later observation and repair. Before choosing that response, how can
-we give two disruptions :doc:`the same budget <disruptions>`?
+The :doc:`combined experiment <combinations>` schedules protection before
+an outage and repair after an inspection. When protection blocks an
+attack, the number of attempts can exceed the number of failures. That
+difference affects :doc:`how we compare disruptions <disruptions>`.
 
 .. rst-class:: practice
 

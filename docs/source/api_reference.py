@@ -1,15 +1,22 @@
 """Render collapsible API entries from the package signatures and docstrings."""
 
+import csv
 from functools import cached_property
 from html import escape
 from importlib import import_module
 import inspect
+from pathlib import Path
 import re
 from textwrap import dedent
 
 from docutils import nodes
 from docutils.parsers.rst import Directive
 from sphinx import addnodes
+
+from graph_tiger.measures import measures
+
+
+MEASURE_KEYS = {fn.__name__: key for key, fn in measures.items()}
 
 
 # The same keyword has the same meaning across modules unless its docstring
@@ -65,10 +72,10 @@ TYPES = {
             'beam_width trials trial max_evaluations probes modes minimum_degree per_end '
             'retirement_cap case offset fa_iter'),
     'number': ('radius p b c d beta r l tol rtol timeout intensity stretch overload_tolerance max_val '
-               'weight_bound ideal_efficiency deadline'),
-    'bool': ('raw normalized use_gpu exact eigvals_only simple largest_component shared_capacity '
+               'weight_bound weight_unit ideal_efficiency deadline'),
+    'bool': ('raw normalized relative log include_options use_gpu exact eigvals_only simple largest_component shared_capacity '
              'gif_snaps gif_animation plot_transition'),
-    'str': ('action aggregate allocation asset at attack backend budget_unit dataset defense direction disconnected '
+    'str': ('laplacian action aggregate allocation asset at attack backend budget_unit dataset defense direction disconnected '
             'edge_location graph_type kind measure method mode model node_capacity operation solver spend tie_break '
             'which connectivity edge_style node_style robust_measure diffusion'),
     'mapping': ('capacities edge_fields floors initial_load initial_state measure_options message_seeds numerics '
@@ -208,8 +215,9 @@ SCALES = {
         'Use weight_bound b for mapped strengths, '
         'with b = 1 for unit strengths.'),
     'spectral_gap': (
-        '[0, 2(n − 1)] is a conservative bound for n ≥ 2. Zero otherwise. Strength weights remove the upper bound.',
-        'The returned gap is an absolute eigenvalue difference.'),
+        '[0, n] for n ≥ 2 with unit strengths or [0, nb] for strengths bounded by b. Zero for fewer than two nodes.',
+        'Divide the gap by the spectral radius and multiply by (n − 1)/n for [0, 1]. '
+        'Returns None for fewer than two nodes or zero radius. No strength bound is needed.'),
     'natural_connectivity': (
         '[0, n − 1] for the full spectrum and n ≥ 1. Empty gives 0. A partial sum can be negative after taking '
         'the logarithm. Strength weights remove the fixed upper bound.',
@@ -228,7 +236,7 @@ SCALES = {
     'num_spanning_trees': (
         '[0, n^(n − 2)] for n ≥ 2. Zero for empty or disconnected graphs and one for a singleton. '
         'A partial product has no such guarantee. Conductance weights can exceed the unweighted bound.',
-        'For a per-vertex logarithm use log_spanning_trees in evaluate.'),
+        'divide the natural logarithm by n. This requires <code>log=True</code>. The count itself has no normalized scale.'),
     'effective_resistance': (
         '[n − 1, (n³ − n)/6] when connected with n ≥ 2. Zero for n < 2 and infinity when disconnected. '
         'A partial sum omits positive terms. Scaling all conductances by a factor divides resistance by it.',
@@ -292,7 +300,22 @@ def parameters(module, name, signature, fields):
             '<tbody>' + ''.join(rows) + '</tbody></table></div>')
 
 
-def render_entry(key, env, index):
+def measure_options(rows):
+    """Distinguish selector values, return fields and related scores in the API."""
+
+    if not rows:
+        return ''
+    heading = {
+        'kind': 'Choices for <code>kind</code>',
+        'field': 'Returned fields',
+        'metric': 'Related scores and options'
+    }[rows[0]['group']]
+    items = ''.join(f'<li data-name="{escape(row["name"])}"><code>{escape(row["key"])}</code> '
+                    f'{inline(row["description"])}</li>' for row in rows)
+    return f'<p><strong>{heading}</strong></p><ul class="measure-options">{items}</ul>'
+
+
+def render_entry(key, env, index, options):
     # Retain both original anchor styles so existing deep links keep working.
     if key.startswith('graph_tiger.'):
         anchor = key
@@ -322,6 +345,8 @@ def render_entry(key, env, index):
     intro = re.split(r'^:(?:param |return:)', doc, maxsplit=1, flags=re.M)[0].strip()
     description = ''.join('<p>' + inline(p) + '</p>' for p in intro.split('\n\n'))
     path = f'<p class="api-path"><code>graph_tiger.{module}.<wbr>{name}</code></p>'
+    if module == 'measures' and name in MEASURE_KEYS:
+        path += f'<p>Use <code>run_measure(graph, "{MEASURE_KEYS[name]}")</code> for this score.</p>'
     if inspect.isclass(obj):
         result = 'Configured ' + name + ' instance. Call run_simulation() to average trajectories.'
         if name == 'Simulation':
@@ -343,6 +368,7 @@ def render_entry(key, env, index):
                 scale += ' Passing <code>normalized=True</code> raises ValueError.'
         body += (f'<p class="api-range"><strong>Bounds</strong> {escape(bounds)}</p>'
                  f'<p class="api-scale"><strong>Normalization</strong> {scale}</p>')
+    body += measure_options(options.get(key))
     if 'edge_fields' in signature.parameters or 'edge_fields' in keyword_defaults(module, name):
         body += '<a href="network-inputs.html#edge-weight-roles">Edge weight options</a> · '
     if name in SIMULATIONS:
@@ -389,9 +415,15 @@ class ApiEntries(Directive):
             html += ('<div class="api-tools"><label for="api-filter">Filter entries</label>'
                      '<input id="api-filter" type="search" placeholder="Name or parameter">'
                      '<span id="api-count" role="status"></span></div>')
+        path = Path(document.settings.env.srcdir) / 'measure_options.csv'
+        document.settings.env.note_dependency(str(path))
+        options = {}
+        with path.open(encoding='utf8', newline='') as source:
+            for row in csv.DictReader(source):
+                options.setdefault(row['function'], []).append(row)
         for key in self.content:
             if key.strip():
-                html += render_entry(key.strip(), document.settings.env, index)
+                html += render_entry(key.strip(), document.settings.env, index, options)
         # A pending py:module target needs an HTML element for its anchor.
         group = nodes.container('', nodes.raw('', html, format='html'))
         return [addnodes.index(entries=index), group]

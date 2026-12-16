@@ -1,7 +1,13 @@
 Information diffusion
 =====================
 
-Under independent cascade, only newly activated sites try in the next round. Think of a four-site ring drawn as a diamond. A message can reach the opposite site along either of two branches. How often does it get there? Count a success through both branches only once.
+In independent cascade, only newly activated sites try to pass on the
+message in the next round. If several routes lead to the same site, a
+successful delivery along any one of them activates that site.
+
+In a four-site ring drawn as a diamond, a message can reach the opposite
+site along either branch. Even if both branches succeed, the receiving
+site counts as one activation.
 
 Which neighbors can transmit?
 -----------------------------

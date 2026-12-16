@@ -14,7 +14,7 @@ from matplotlib.colors import LinearSegmentedColormap
 
 from graph_tiger._edge_fields import require_undirected, validated_graph
 from graph_tiger._parallel import simulation_batches, simulation_workers
-from graph_tiger.measures import run_measure, _normalized, _positive_reference, _validate_references
+from graph_tiger.measures import _run_score, _positive_reference, _validate_references
 from graph_tiger.utils import get_sparse_graph
 
 
@@ -192,7 +192,7 @@ class Simulation:
         if 'weight' in kwargs or 'weight_kind' in kwargs:
             raise ValueError('use edge_fields for edge attributes')
         self.graph_og, self.edge_fields = validated_graph(self.graph_og, kwargs.get('edge_fields'))
-        self.prm.update(kwargs)
+        self.prm.update({key: value for key, value in kwargs.items() if key in self.prm})
 
         if isinstance(runs, bool) or not isinstance(runs, (int, np.integer)) or runs <= 0:
             raise ValueError('runs must be a positive integer')
@@ -200,16 +200,28 @@ class Simulation:
             raise ValueError('steps must be a nonnegative integer')
 
         for key in ('k_a', 'k_d'):
-            count = self.prm.get(key, 0)
+            count = kwargs.get(key, 0)
             if isinstance(count, bool) or not isinstance(count, (int, np.integer)) or count < 0:
                 raise ValueError(key + ' must be a nonnegative integer')
-        simulation_workers(self.prm['n_jobs'], self.prm.get('backend', 'cpu'), self.graph, runs, steps)
+        simulation_workers(self.prm['n_jobs'], kwargs.get('backend', 'cpu'), self.graph, runs, steps)
         self.sim_info = defaultdict()
 
         self._reset_rng = np.random.RandomState(self.prm['seed'])
         self._run_seed = self.prm['seed']
         self.random = random.Random(self.prm['seed'])
         self.rng = np.random.RandomState(self.prm['seed'])
+
+    def _set_options(self, options):
+        """Check model-specific keywords once the subclass has supplied its defaults."""
+        shared = {'edge_fields', 'edge_attributes', '_prepare_plots', 'measure_options', 'normalized',
+                  'raw', 'weight_bound', 'ideal_efficiency'}
+        for key in options:
+            if key not in self.prm and key not in shared:
+                raise TypeError(f"Unknown parameter '{key}' for {type(self).__name__}")
+        self.prm.update(options)
+        if self.prm.get('attack_approx') is not None and self.prm.get('attack') not in (
+                'ib_node', 'rb_node', 'ib_edge', 'rb_edge'):
+            raise ValueError('attack_approx requires a betweenness attack')
 
     def _configure_measure(self, counts=False):
         """Validate fixed references on the intact graph, before any policy edits."""
@@ -229,36 +241,35 @@ class Simulation:
         self.measure_options = options
         self.normalized = options.get('normalized', False)
         if not isinstance(self.normalized, (bool, np.bool_)):
-            raise ValueError('normalized must be a boolean')
+            raise TypeError('normalized must be a boolean')
         if counts:
             if set(options) - {'normalized'}:
                 raise ValueError('population counts accept only normalized')
-        elif name == 'network_efficiency':
+        elif name == 'network_efficiency' and self.prm.get('model') == 'crucitti':
             if set(options) - {'normalized', 'ideal_efficiency'}:
                 raise ValueError('Crucitti efficiency accepts only normalized and ideal_efficiency')
             _validate_references('average_inverse_distance', options)
             if self.normalized:
                 self.ideal_efficiency = _positive_reference(options.get('ideal_efficiency'), 'ideal_efficiency')
         else:
-            if set(options) - {'normalized', 'weight_bound', 'ideal_efficiency', 'raw', 'k',
-                               'distance_block_size', 'timeout'}:
-                raise ValueError('unsupported simulation measure option')
+            from graph_tiger._metrics import prepare
+            from graph_tiger.measures import measures
+
             if not isinstance(options.get('raw', False), (bool, np.bool_)):
-                raise ValueError('raw must be a boolean')
-            role = _validate_references(name, options)
-            if role:
-                _normalized(self.graph_og, dict(options, edge_fields=self.edge_fields), role)
+                raise TypeError('raw must be a boolean')
+            if 'n_jobs' in options:
+                raise ValueError('supply n_jobs at the top level')
+            settings = {key: value for key, value in options.items() if key not in ('raw', 'timeout')}
+            self._score, self._options = prepare(self.graph_og, name, settings, self.edge_fields,
+                                                 self.prm['backend'], self.graph_og, options.get('timeout'))
+            if self._score in measures and self.prm['min_gpu_nodes'] is not None:
+                self._options.setdefault('min_gpu_nodes', self.prm['min_gpu_nodes'])
 
     def _measure(self, graph):
-        """Use the same edge roles and references at every observed step."""
-        name = self.prm['robust_measure']
-        if name in ('average_distance', 'diameter') and graph and not nx.is_connected(graph):
-            _normalized(graph, dict(self.measure_options, edge_fields=self.edge_fields), 'distance')
-            return None
-        if not graph and not self.normalized and name in ('node_connectivity', 'edge_connectivity'):
-            return None
-        return run_measure(graph, name, backend=self.prm['backend'], min_gpu_nodes=self.prm['min_gpu_nodes'],
-                           edge_fields=self.edge_fields, seed=self._run_seed, **self.measure_options)
+        """Use the intact network as the reference for each observation."""
+        return _run_score(graph, self._score, self._options, self.edge_fields, self.prm['backend'],
+                          self._run_seed, self.measure_options.get('raw', False), self.graph_og, {},
+                          self.measure_options.get('timeout'))
 
     def _count_series(self, counts):
         if self.normalized and self.graph_og:

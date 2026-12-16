@@ -73,7 +73,7 @@ class Influence(Simulation):
             'backend': 'cpu',
             'min_gpu_nodes': None
         })
-        self.prm.update(kwargs)
+        self._set_options(kwargs)
 
         self.node_order = tuple(self.graph_og.nodes)
         self.node_index = {node: index for index, node in enumerate(self.node_order)}

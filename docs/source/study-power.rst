@@ -1,9 +1,12 @@
 Electrical networks
 ===================
 
-**Can a different sharing rule prevent an overload?**
+When a site fails, the **load sharing rule** determines how much extra
+work each neighbor receives. Equal shares can overload small neighbors.
+Routing more load to large neighbors can concentrate the next failure.
+Compare both rules under three reserve margins.
 
-After a site fails, sharing its load evenly can overload small neighbors. Giving more to large neighbors can concentrate the next failure. Compare these rules under three reserve margins.
+**Can a different sharing rule prevent an overload?**
 
 .. contents:: On this page
    :local:
@@ -89,26 +92,18 @@ Check the termination label and the period before assuming a flat
 site count means stable service. The longer routing experiment below
 illustrates variation in efficiency.
 
-Recreating the comparison
--------------------------
+.. raw:: html
 
-Extract the `study bundle <tiger-studies.zip>`_ as described in :doc:`case-studies`. Run the command from the extracted folder.
+   <span id="earlier-experiments"></span>
 
-.. code-block:: console
+How long does the cascade last?
+-------------------------------
 
-   python studies.py results --full --study power
-
-`Observations <study-results/power.csv>`_ · `Figure <study-results/power.svg>`_ · `Follow-up data <study-results/routing.csv>`_ · `Follow-up figure <study-results/routing.svg>`_ · `Settings <study-results/settings.json>`_ · `Sources <study-results/sources.txt>`_
-
-**Related tutorials**  :doc:`tutorial-importance` · :doc:`tutorial-exposure` · :doc:`tutorial-cascades` · :doc:`tutorial-choose` · :doc:`tutorial-response`
-
-Earlier experiments
--------------------
-
-The first comparison used a 60-round limit. Would a different
-sharing rule look better if we stopped earlier, or waited for the
-cascade to finish? For the same starting failure and reserve,
-use the :ref:`settings for each figure <core-rerun>`.
+A rule that delays overloads can look effective at an early cutoff.
+The first comparison allowed 60 rounds. To see how much the stopping
+time matters, compare the same load sharing rules after 20 and 200
+rounds. Then examine what changes when load follows routes across
+the grid.
 
 .. _cascades-beta-study:
 
@@ -190,7 +185,7 @@ Routing on a section of the power grid
 
 .. raw:: html
 
-   <p><strong>What if the work can travel beyond the nearest neighbor?</strong> Return to the 45 sites from the delayed repair comparison. This time leave the initial site down and vary the reserve margin.</p><p>Use the two-hop neighborhood of the highest-degree node in TIGER’s electrical-network dataset. This fixed selection gives 45 nodes and 71 connections. We use a small subnetwork so exact repeated routing calculations and its drawing remain easy to inspect. It is an induced topology: connections to the rest of the grid are excluded, so its results do not describe the full grid.</p><p>Nodes represent grid components and edges represent connections in the source topology. The dataset supplies neither operating demand nor line limits. Loads are shortest-path betweenness, all initial edge weights are one, and the spring layout is not a geographic map. The larger local-sharing studies on this page use the full 4,941-node network.</p><figure id="power-routing-network"><img loading="lazy" src="guide-results/power-routing-network.svg" alt="45-node empirical power-grid subnetwork; pink marks the initial attack" style="width:100%;height:auto"><figcaption>The same subnetwork and initial high-degree attack are used in all six runs. The initial failure is at site 2553, the center of the neighborhood.</figcaption></figure><div class="study-introduction" data-study="global-cascade-results"><p>Give each node a reserve of 20%, 50% or 100% above its original betweenness load. Compare the three margins within each model. Motter–Lai removes overloaded nodes; report the largest component divided by the original 45 nodes. Crucitti–Latora–Marchiori retains overloaded nodes but changes edge efficiencies; report weighted efficiency divided by its intact value.</p><p>The code applies the same initial attack and 200-round horizon to all six runs. It records retained connectivity for Motter–Lai and relative weighted efficiency for Crucitti. TIGER averages the latter over surviving nodes, so its denominator changes after the initial attack.</p></div><details class="study-code" data-for-figure="global-cascade-results"><summary>Run the routing-model comparison — code</summary><pre><code>import numpy as np
+   <p>Local sharing redistributes work to immediate neighbors. Rerouting can overload sites farther away. To compare routing rules on the 45 sites from the delayed repair study, leave the initial site down and vary the reserve margin.</p><p>Use the two-hop neighborhood of the highest-degree node in TIGER’s electrical-network dataset. This fixed selection gives 45 nodes and 71 connections. The smaller graph makes it feasible to recompute all shortest paths at each round. It excludes connections to the rest of the grid, so these results apply only to the 45 selected sites.</p><p>Nodes represent grid components and edges represent connections in the source topology. The dataset supplies neither operating demand nor line limits. Loads are shortest-path betweenness, all initial edge weights are one, and the spring layout is not a geographic map. The larger local-sharing studies on this page use the full 4,941-node network.</p><figure id="power-routing-network"><img loading="lazy" src="guide-results/power-routing-network.svg" alt="45-node empirical power-grid subnetwork; pink marks the initial attack" style="width:100%;height:auto"><figcaption>The same subnetwork and initial high-degree attack are used in all six runs. The initial failure is at site 2553, the center of the neighborhood.</figcaption></figure><div class="study-introduction" data-study="global-cascade-results"><p>Give each node a reserve of 20%, 50% or 100% above its original betweenness load. Compare the three margins within each model. Motter–Lai removes overloaded nodes; report the largest component divided by the original 45 nodes. Crucitti–Latora–Marchiori retains overloaded nodes but changes edge efficiencies; report weighted efficiency divided by its intact value.</p><p>The code applies the same initial attack and 200-round horizon to all six runs. It records retained connectivity for Motter–Lai and relative weighted efficiency for Crucitti. TIGER averages the latter over surviving nodes, so its denominator changes after the initial attack.</p></div><details class="study-code" data-for-figure="global-cascade-results"><summary>Run the routing-model comparison — code</summary><pre><code>import numpy as np
    import networkx as nx
    from graph_tiger import graphs
    from graph_tiger.cascading import Cascading
@@ -210,3 +205,20 @@ Routing on a section of the power grid
            print(model, "reserve", r, "final fraction of baseline", results[model, r][-1])</code></pre></details><figure id="global-cascade-results"><img loading="lazy" src="guide-results/power-routing-motter_lai.svg" alt="Retained connectivity over 200 rounds for three Motter–Lai capacities" style="width:100%;height:auto"><img loading="lazy" src="guide-results/power-routing-crucitti.svg" alt="Relative weighted efficiency over 200 rounds for three Crucitti capacities" style="width:100%;height:auto"><figcaption>Exact routing calculations, one initial high-degree removal, 200 rounds, seed 7. These deterministic parameter comparisons have no uncertainty band. Step zero is already attacked.</figcaption></figure><p class="study-interpretation">At round 200, Motter–Lai retains 22.2%, 22.2%, 24.4% of original-node connectivity for r=0.2, 0.5, and 1. The corresponding Crucitti efficiency ratios are 24.0%, 25.0%, 26.5%. Compare capacities within a model, not percentages between these two different outcomes.</p><p>The last 20 Crucitti rounds span efficiency-ratio ranges of 0.0067, 0.0040, 0.0000. A nonzero range indicates continuing variation: a plotted endpoint is not automatically a steady state. More capacity does not by itself guarantee a better finite-time routing outcome.</p><p><a href="guide-results/power-routing.csv">Download all trajectories</a>, <a href="guide-results/power-routing.json">network selection and settings</a>, or the <a href="guide-results/run-cascade-guide-networks.py">complete figure runner</a>.</p>
 
 To put a new link into service during a running cascade, follow :ref:`the timed Motter–Lai example <plan-05>`. It keeps capacities fixed and varies the intervention round.
+
+Recreating the comparison
+-------------------------
+
+The command below reproduces the 60-round comparison and the delayed
+repair study. The longer runs and routing figures have separate scripts
+linked below the plots.
+
+Extract the `study bundle <tiger-studies.zip>`_ as described in :doc:`case-studies`. Run the command from the extracted folder.
+
+.. code-block:: console
+
+   python studies.py results --full --study power
+
+`Observations <study-results/power.csv>`_ · `Figure <study-results/power.svg>`_ · `Follow-up data <study-results/routing.csv>`_ · `Follow-up figure <study-results/routing.svg>`_ · `Settings <study-results/settings.json>`_ · `Sources <study-results/sources.txt>`_
+
+**Related tutorials**  :doc:`tutorial-importance` · :doc:`tutorial-exposure` · :doc:`tutorial-cascades` · :doc:`tutorial-choose` · :doc:`tutorial-response`

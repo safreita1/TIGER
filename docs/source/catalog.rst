@@ -19,9 +19,10 @@ comparison network, :ref:`choose a generator <choosing-a-generator>`.
 Network datasets
 ----------------
 
-How many researchers are in the general relativity collaboration network?
-The full graph includes **5,242 researchers** in 355 connected groups.
-The largest group alone contains **4,158**.
+Selecting the largest connected component changes the population in the
+study. For example, the full general relativity collaboration network
+includes **5,242 researchers** in 355 connected groups. The largest group
+alone contains **4,158**.
 
 .. code-block:: python
 
@@ -31,6 +32,10 @@ The largest group alone contains **4,158**.
    largest = graph_loader("ca_grqc", largest_component=True)
    print(len(full), len(largest))
    assert (len(full), len(largest)) == (5242, 4158)
+
+.. _preparing-the-karate-club-and-as-733-graphs:
+
+.. _using-an-empirical-graph:
 
 Selecting the largest component at load time excludes 1,084 researchers.
 To keep everyone in the experiment, load all components and measure
@@ -52,7 +57,7 @@ Removing a self-loop leaves the researcher in the graph.
 
 To measure a quantity such as diameter only within the largest group,
 set ``disconnected="largest_component"``. See
-`how the observation changes <measures.html#disconnected-graphs-and-singletons>`_.
+:ref:`which nodes count after a failure <choosing-a-population-and-a-structural-score>`.
 
 For another experiment, choose a network by what one link represents.
 For example, use ``ky2`` to study pipe connections or ``ca_grqc`` for
@@ -130,7 +135,8 @@ The `dataset manifest <guide-results/manifest.json>`_ records file
 fingerprints for the four network files in the :ref:`experiment download <core-rerun>`.
 The case study scripts record which components and links they keep.
 
-For AS-733, use the :ref:`same self-loop check <using-an-empirical-graph>`
+For AS-733, remove self-loops on a copy as in the
+:ref:`collaboration network example <using-an-empirical-graph>`
 before passing the graph to ``evaluate`` or ``optimize``.
 
 .. _network-inputs-dataset-files:
@@ -168,7 +174,7 @@ Small example graphs
 
 .. raw:: html
 
-   <p>Choose a small network whose response you can predict by hand. On a path (<code>p4</code>), losing any link splits the network. On a cycle (<code>c4</code>), the other three links still connect all four sites. To see how a single link holds two groups together, compare <code>c4_no_bridge</code> with <code>c4_1_bridge</code>. All the examples below work offline.</p><div class="table-scroll"><table><thead><tr><th>Key</th><th>Structure</th></tr></thead><tbody><tr><td>o4</td><td>Four isolated nodes</td></tr><tr><td>p4</td><td>Four-node path</td></tr><tr><td>s4</td><td>Four-node star</td></tr><tr><td>c4</td><td>Four-node cycle</td></tr><tr><td>k4-1</td><td>Four-node complete graph minus one edge</td></tr><tr><td>k4-2</td><td>Four-node complete graph</td></tr><tr><td>c4_no_bridge</td><td>Two disconnected four-node cycles</td></tr><tr><td>c4_1_bridge</td><td>Two cycles joined by one link</td></tr><tr><td>c4_2_bridge</td><td>Two cycles joined by two parallel links (MultiGraph)</td></tr><tr><td>c4_3_bridge</td><td>Two cycles joined by three parallel links (MultiGraph)</td></tr></tbody></table></div><pre><code>from graph_tiger.graphs import graph_loader
+   <p>Small networks provide known outcomes for checking a calculation. On a path (<code>p4</code>), losing any link splits the network. On a cycle (<code>c4</code>), the other three links still connect all four sites. To see how a single link holds two groups together, compare <code>c4_no_bridge</code> with <code>c4_1_bridge</code>. All the examples below work offline.</p><div class="table-scroll"><table><thead><tr><th>Key</th><th>Structure</th></tr></thead><tbody><tr><td>o4</td><td>Four isolated nodes</td></tr><tr><td>p4</td><td>Four-node path</td></tr><tr><td>s4</td><td>Four-node star</td></tr><tr><td>c4</td><td>Four-node cycle</td></tr><tr><td>k4-1</td><td>Four-node complete graph minus one edge</td></tr><tr><td>k4-2</td><td>Four-node complete graph</td></tr><tr><td>c4_no_bridge</td><td>Two disconnected four-node cycles</td></tr><tr><td>c4_1_bridge</td><td>Two cycles joined by one link</td></tr><tr><td>c4_2_bridge</td><td>Two cycles joined by two parallel links (MultiGraph)</td></tr><tr><td>c4_3_bridge</td><td>Two cycles joined by three parallel links (MultiGraph)</td></tr></tbody></table></div><pre><code>from graph_tiger.graphs import graph_loader
 
    G = graph_loader(&quot;p4&quot;)
    print(list(G.edges()))</code></pre><p>The three links form the path 0–1–2–3. Change the key to <code>c4</code> and trace the cycle 0–1–3–2–0. Both graphs have four sites. Only the cycle gives every site two neighbors.</p><p>Both <code>c4_2_bridge</code> and <code>c4_3_bridge</code> preserve parallel links. For a plan that needs a simple graph, pass <code>simple=True</code> to <code>graph_loader</code>. Each projected edge records its original link count in <code>multiplicity</code>. Removing that edge removes the entire connection.</p>

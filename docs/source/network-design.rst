@@ -5,9 +5,13 @@
 Network defense and optimization
 ================================
 
-A crew can reinforce a link today or wait to see which one fails. Compare the
-choices available at each point, price the alternatives and test them under the
-same outages. The last example follows a pump from a power cut through repair.
+Network design changes how a network responds to future disruptions.
+Protection can keep critical sites in service, while new or rerouted links
+can provide alternatives when a site fails.
+
+To compare these choices, specify what can change, when the decision is
+made and what it costs. Test the alternatives under the same outages, then
+consider how repairs change the outcome.
 
 .. toctree::
    :maxdepth: 1

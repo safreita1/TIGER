@@ -3,9 +3,10 @@
 Parallelization and performance
 ===============================
 
-For parallel processing on a CPU, set ``n_jobs`` to the number of workers.
-Each worker can run an independent trial, evaluate a scenario or score
-a proposed change. TIGER uses multiprocessing for CPU parallelization.
+**Parallel processing** lets independent calculations run at the same
+time. On a CPU, TIGER uses **multiprocessing** to divide trials, scenarios
+or proposed changes among separate worker processes. Set ``n_jobs`` to
+choose the number of workers.
 
 A GPU can speed up a single calculation, such as finding eigenvalues
 on a large graph. Copying data to the device takes time, so compare
@@ -326,9 +327,9 @@ or objects that cannot be serialized.
 CPU workers and SciPy threads
 -----------------------------
 
-Suppose you have four cores and four graphs. If each graph starts a
-four-thread eigensolver, sixteen compute threads can compete for four
-cores. Choose one level of parallelism.
+CPU workers can each call a numerical library that uses several threads.
+If four workers each start a four-thread eigensolver, sixteen compute
+threads can compete for four cores. Choose one level of parallelism.
 
 * **One large graph.** Start with ``n_jobs=1``. NumPy and SciPy can use
   the threads available to their linear algebra libraries (BLAS and
@@ -348,9 +349,9 @@ directory available for the session. Joblib can start workers in that
 directory and reuse them across calls. Use absolute paths for files
 that your own functions read or write in workers.
 
-When timing a sweep, remember that ``run_measure(timeout=...)`` limits
-how long TIGER waits. A timed-out solver can still be running when the
-next measurement starts. Leave the timeout unset for clean timing comparisons.
+The ``timeout`` argument to ``run_measure`` limits how long TIGER waits
+for a result. A timed-out solver can still be running when the next
+measurement starts. Leave the timeout unset for clean timing comparisons.
 
 If you already distribute graphs yourself, set the thread limit in
 **your outer pool**. Leaving ``n_jobs=1`` inside it prevents a second
@@ -380,9 +381,10 @@ and `Joblib worker settings <https://joblib.readthedocs.io/en/stable/generated/j
 GPU support by operation
 ------------------------
 
-Suppose you rank stations by betweenness, close the top one and measure
-the detour for the remaining passengers. Can the GPU do both jobs?
-TIGER chooses a device separately for the ranking and the measure.
+TIGER chooses a device separately for each operation. A single experiment
+might rank stations by betweenness, close the top one and calculate the
+detour for the remaining passengers. Check GPU support for both the
+ranking and the measure.
 
 Start with the measure. If you count hops on a connected network,
 CuPy can calculate ``average_distance``. If you measure travel time

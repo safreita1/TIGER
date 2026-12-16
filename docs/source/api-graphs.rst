@@ -5,7 +5,8 @@ Graphs and datasets API
 
 ``graph_tiger.graphs``
 
-Print ``get_graph_options()`` to see the available keys by category.
+Each loader key identifies a dataset, a toy network or a rule for
+generating a network. Print ``get_graph_options()`` to see the keys by category.
 Pass one of these case-sensitive keys to ``graph_loader``. Some older
 function names differ from the keys. To load the Oregon-1 snapshot,
 use ``graph_loader("oregon_1")`` even though the underlying function

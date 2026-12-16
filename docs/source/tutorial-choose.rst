@@ -1,7 +1,9 @@
 Optimizing robustness measures
 ==============================
 
-The best individual links can duplicate each other’s benefit. Compare a ranking made once, a ranking updated after each choice and an exhaustive search of the feasible sets.
+Two links can solve the same problem, so the best single link need not
+belong to the best set. Compare a fixed ranking, a ranking updated after
+each choice and an exhaustive search of feasible sets.
 
 .. rst-class:: lesson-start
 
@@ -23,10 +25,9 @@ is algebraic connectivity, the second-smallest eigenvalue of the graph
 Laplacian (the diagonal degree matrix minus the adjacency matrix).
 A narrow cut between two groups tends to keep this score small.
 
-After choosing the links, the script calculates mean inverse distance
-to see how the new links affect trip lengths.
-Which choices reinforce one another? In the figure, follow the dashed
-links to see which new routes each method creates.
+After choosing the links, the script calculates mean inverse distance to
+see how the new links affect trip lengths. Dashed lines in the figure mark
+each method’s additions.
 
 Run ``python 02_choose.py`` from the :doc:`tutorial folder <plans>` after extracting the scripts.
 

@@ -214,13 +214,17 @@ def test_simulation_score_options():
     options = {name: dict(normalized=True, weight_bound=4)}
     attack = Attack(graph, robust_measure=name, measure_options=options, **base)
     assert attack.run_single_sim() == [.5, None]
+    gap = Attack(graph, attack='id_node', robust_measure='spectral_gap', normalized=True, raw=True, **base)
+    initial, after = gap.run_single_sim()
+    assert np.isclose(initial, 2 / 3) and after is None
     defense = Defense(graph, attack='id_node', k_a=1, defense='add_edge_deg', k_d=1,
                       edge_attributes={'minutes': 3.5}, robust_measure=name,
                       normalized=True, weight_bound=4, raw=True, **base)
     assert defense.run_simulation() == [None, .875]
     for invalid in [dict(normalized='False'), dict(weight_bound=1), dict(normalized=True, measure_options=options),
                     dict(measure_options={name: {'edge_fields': {}}})]:
-        with np.testing.assert_raises(ValueError):
+        error = TypeError if invalid.get('normalized') == 'False' else ValueError
+        with np.testing.assert_raises(error):
             Attack(graph, robust_measure=name, **base, **invalid)
 
 

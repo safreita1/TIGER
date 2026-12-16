@@ -3,9 +3,12 @@
 Node and edge attacks
 =====================
 
-.. raw:: html
+.. rst-class:: lead
 
-   <p class="lead">Closing a busy junction can split a road network in two. Closing a side street may leave every destination within reach. In TIGER, an attack is a rule for choosing which nodes or edges to remove. To see how much the choice matters, compare targeted and random removals on the same graph.</p>
+   An **attack** is a rule for choosing which nodes or edges to remove. A
+   targeted attack uses information about the network to select them.
+   Comparing it with random removals on the same graph shows how much the
+   choice of targets matters.
 
 .. contents:: On this page
    :local:
@@ -26,7 +29,8 @@ Fixed and recalculated rankings
 
 .. raw:: html
 
-   <p>Suppose we close two stations on the line <strong>0–1–2–3–4</strong>, starting with the station with the most neighbors. Stations 1, 2 and 3 tie with two neighbors each. In this graph, node order breaks the tie in favor of 1. Should station 2 still be next?</p>
+   <p>A fixed ranking uses the original graph for every choice. A recalculated ranking accounts for the changes caused by earlier removals.</p>
+   <p>Suppose we close two stations on the line <strong>0–1–2–3–4</strong>, starting with the station with the most neighbors. Stations 1, 2 and 3 tie with two neighbors each. In this graph, node order breaks the tie in favor of 1. Removing station 1 changes the degree of station 2, so the next choice depends on when the ranking is calculated.</p>
 
 * **Initial degree** (``id_node``) keeps the original order. It selects
   1 and then 2. Stations 3 and 4 can still reach each other.
@@ -53,7 +57,7 @@ selected stations to ``evaluate`` to count the remaining trips.
 
 The first rule leaves **one pair**, the second **none**. If the
 question is which stations carry the most trips, rank by
-:doc:`betweenness <centrality>` instead. On this line four trips
+`betweenness <api-structure.html#graph_tiger.structure.vertex_score>`__ instead. On this line four trips
 pass through station 2 and only three through 1. Both initial
 (``ib_node``) and recalculated (``rb_node``) betweenness therefore
 start at 2. Only the latter updates the ranking after each removal.
@@ -76,7 +80,7 @@ See :ref:`edge roles <edge-weight-roles>` for the required values.
    <p>The first part of a method name gives the ranking and the suffix names the target. For example, <code>id_node</code> ranks sites by their initial degree. To choose random sites for comparison, use <code>rnd_node</code>.</p>
    <span id="section-2"></span><p>For link closures, look for methods ending in <code>_edge</code>. Compare <code>ib_edge</code> with <code>rnd_edge</code> to see whether removing links on many shortest paths causes more damage than losing the same number of links at random.</p>
    <h3 id="section-3">Measuring the damage</h3>
-   <p>What happens when the eight most connected members leave the 34-member karate club? Compare one fixed ranking with 50 random orders of departure. Count how many members can still reach one another in the largest group.</p>
+   <p>The size of the largest connected group measures how much of the network stays together as members leave. On the 34-member karate club network, compare eight departures in order of initial degree with eight departures in each of 50 random orders.</p>
    <pre><span class="kw">from</span> graph_tiger.attacks <span class="kw">import</span> Attack
    <span class="kw">from</span> graph_tiger.graphs <span class="kw">import</span> karate
 
@@ -173,9 +177,9 @@ An undirected link changes both matrix entries, giving
 See the :ref:`NetMelt reproduction results <netmelt-paper-reproduction>`
 for the study inputs and comparisons.
 
-The :doc:`water study <study-water>` holds the number of targeted sites fixed.
-What if the remaining sites inherit more load than they can carry?
-That is the starting point for :doc:`cascading failures <cascades>`.
+The :doc:`water study <study-water>` fixes the number of targeted sites.
+If the surviving sites take on more load than they can carry, the initial
+damage can trigger :doc:`cascading failures <cascades>`.
 
 .. rst-class:: practice
 

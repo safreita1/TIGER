@@ -9,6 +9,17 @@
   line-height: 1.8;
 }
 .document .practice strong { margin-right: .6rem; }
+.document .measure-table thead th:first-child { width: 22%; }
+.document .measure-table thead th:last-child { width: 14%; }
+.document .measure-table tr { scroll-margin-top: 4rem; }
+.document .measure-table th[scope=rowgroup] {
+  background: #dfefeb;
+  color: #183f45;
+  text-align: left;
+}
+.document .measure-table tr:target > td { background: #fff4d7; }
+.document .measure-table tr:has(th[scope=rowgroup]) { background: #dfefeb; }
+.document .measure-table th[scope=rowgroup][data-label]::before { content: ""; margin: 0; }
 .document p.lesson-start { color: #49656c; }
 .document p { text-wrap: pretty; }
 .document :is(h1, h2, h3) { text-wrap: balance; }
@@ -74,7 +85,9 @@
 .wy-menu-vertical.tree-ready .toctree-expand { display: none !important; }
 .wy-menu-vertical.tree-ready li > ul { display: none !important; }
 .wy-menu-vertical.tree-ready li.branch-open > ul { display: block !important; }
-.wy-menu-vertical.tree-ready li { position: relative; }
+.wy-menu-vertical.tree-ready li { display: grid; grid-template-columns: minmax(0, 1fr); }
+.wy-menu-vertical.tree-ready li > a,
+.wy-menu-vertical .tree-toggle { grid-area: 1 / 1; }
 .wy-menu-vertical.tree-ready li a { padding: .55rem 1rem .55rem 2.25rem; line-height: 1.35; }
 .wy-menu-vertical.tree-ready li.toctree-l1:not(.current) li a { color: #e2e6e6; }
 .wy-menu-vertical.tree-ready li.toctree-l1:not(.current) li a:hover { background: #484646; }
@@ -82,12 +95,11 @@
 .wy-menu-vertical.tree-ready li li li a { padding-left: 4.25rem !important; }
 .wy-menu-vertical.tree-ready li li li li a { padding-left: 5.25rem !important; }
 .wy-menu-vertical .tree-toggle {
-  position: absolute;
-  top: .16rem;
+  position: relative;
   left: .25rem;
   z-index: 1;
   width: 2rem;
-  height: 2rem;
+  height: 100%;
   font-size: 1.1rem;
   color: #dae6e2;
   cursor: pointer;
@@ -206,7 +218,7 @@
   .api-body .api-parameters tr:last-child { border: 0; }
   .api-body .api-parameters tr td { padding: .15rem .4rem; border: 0; background: transparent; }
   .api-body .api-parameters tr.has-default td:nth-child(3)::before { content: "Default "; color: #506568; }
-  .api-body .api-parameters tr td:last-child { flex-basis: 100%; }
+  .api-body .api-parameters tr td:last-child { flex-basis: 100%; overflow-wrap: anywhere; }
 }
 @container (max-width: 40rem) {
   .document .genindextable td {

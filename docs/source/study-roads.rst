@@ -1,14 +1,18 @@
 Transportation networks
 =======================
 
+A road network can remain connected even when detours make some journeys
+impractical. A **detour limit** sets the largest increase in route length
+that still counts as acceptable service.
+
 **How many trips become impractical when roads close?**
 
 Start with the largest connected component of Seattle’s arterial road
-network. Eleven junctions lie inside the city’s mapped flood-prone
-areas, including their buffer. Assume all eleven close together.
-This hypothetical outage leaves 1,901 of
-the original 2,016 junctions in one component. A driver in that component
-can still face a long detour.
+network. Eleven junctions lie inside the city’s mapped flood-prone areas,
+including their buffer. Assume all eleven close together. This
+hypothetical outage leaves 1,901 of the original 2,016 junctions in one
+component. The detour limit lets us check whether drivers in that
+component can still make their usual trips.
 
 .. figure:: _extra/study-results/junctions.svg
    :alt: Seattle arterial roads after closure. Crosses mark the eleven exposed junctions and dots mark the 104 other sites outside the largest component.

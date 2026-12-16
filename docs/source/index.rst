@@ -24,7 +24,7 @@ Start with a question about your network, or :doc:`follow the user guide <guide>
 .. raw:: html
 
    <div class="grid">
-     <div class="card"><p class="card-title"><a href="measures.html">Measure network vulnerability and robustness</a></p>
+     <div class="card"><p class="card-title"><a href="robustness.html">Measure network vulnerability and robustness</a></p>
      <p>Measure how connectivity, path lengths and access to alternative routes change when nodes or edges fail.</p></div>
      <div class="card"><p class="card-title"><a href="attacks.html">Compare random and targeted attacks</a></p>
      <p>Compare the damage from removing highly ranked nodes or edges with losses from random failures.</p></div>

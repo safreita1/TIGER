@@ -109,7 +109,7 @@ def checks(g, fields, attrs):
                 'algebraic_connectivity': 'conductance'}.get(name)
         if role in fields:
             scale['weight_bound'] = 3
-        if name in ('spectral_gap', 'spectral_scaling', 'generalized_robustness_index', 'number_spanning_trees'):
+        if name in ('spectral_scaling', 'generalized_robustness_index', 'number_spanning_trees'):
             reject = reject or 'normalized'
         if name == 'average_clustering_coefficient' and 'strength' not in fields:
             reject = reject or 'weight_bound'

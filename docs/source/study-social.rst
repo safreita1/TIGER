@@ -1,6 +1,10 @@
 Social networks
 ===============
 
+The starting nodes of a spreading process determine who can receive a
+message in the first round. Choosing nodes with many neighbors can
+increase that initial audience, but their contacts may overlap.
+
 **Do five well-connected authors reach more readers?**
 
 Use a coauthorship link as a possible route for a message. Place the same number of initial copies in two ways and count the readers reached in twelve rounds.

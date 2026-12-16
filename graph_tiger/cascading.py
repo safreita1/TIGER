@@ -142,10 +142,12 @@ class Cascading(Simulation):
             'min_gpu_nodes': 1000
         })
 
-        self.prm.update(kwargs)
+        self._set_options(kwargs)
         self.validate_parameters()
 
         if self.prm['model'] == 'crucitti':
+            if 'robust_measure' in kwargs and kwargs['robust_measure'] != 'network_efficiency':
+                raise ValueError('Crucitti reports network_efficiency')
             self.prm['robust_measure'] = 'network_efficiency'
 
         self._configure_measure()

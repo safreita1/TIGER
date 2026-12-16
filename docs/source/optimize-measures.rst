@@ -1,9 +1,13 @@
 Optimizing robustness measures
 ==============================
 
-A bypass that solves one outage may do little for the next one.
-How would you choose where to build if you knew which stations
-might close, but had no way of knowing which would close first?
+**Optimizing robustness** means choosing feasible changes that best
+preserve a specified measure of performance under disruption. When several
+failures are possible, a plan that works well on average can still perform
+poorly in the worst case.
+
+To optimize average performance, weight each failure by its probability
+and compare the resulting scores across plans.
 
 Choosing two rail links
 -----------------------

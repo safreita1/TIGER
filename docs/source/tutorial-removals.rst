@@ -1,10 +1,14 @@
 Comparing failures and attacks
 ==============================
 
-Compare two networks with 100 sites and about 200 links each.
-One grows by preferential attachment (BA), the other places a fixed
-number of links uniformly (GNM). Does targeting high-degree sites
-cause the same damage in both?
+Removing high-degree nodes tests how strongly a network depends on its
+hubs. To see how the pattern of connections affects the damage, apply the
+same removal rule to networks of similar size and density.
+
+Use 100 sites and about 200 links in each network. One grows by
+preferential attachment (BA), which favors sites that already have many
+neighbors. The other places a fixed number of links uniformly at random
+(GNM).
 
 .. rst-class:: lesson-start
 

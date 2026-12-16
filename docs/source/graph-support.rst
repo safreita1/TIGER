@@ -1,11 +1,14 @@
 Graph support by operation
 ==========================
 
-Can you use a street map with one-way roads to compare detours?
-The route calculation in ``pair_service`` follows one-way streets.
-To score a plan with ``evaluate``, you need an undirected graph,
-even when a standalone score supports both graph types. Check each operation in your
-experiment, including the ones that run after a closure.
+Graph support depends on the operation. Check the direction of the edges,
+the meaning of their weights and whether the graph must stay connected. A
+failure can change which measures are defined even if the original graph
+met every requirement.
+
+For example, ``pair_service`` can follow one-way streets, but ``evaluate``
+requires an undirected graph even when the requested score alone supports
+both graph types.
 
 Use these tables for **simple NetworkX graphs without loops on the CPU**.
 A directed graph is **strongly connected** if every ordered pair has
@@ -24,7 +27,7 @@ a calculation work. See :doc:`gpu` for the separate backend restrictions.
 * **After a split** describes the result on the whole graph. Only choose
   a component explicitly if you want to change the population. An
   undefined diameter means at least one pair lacks a route. The same
-  split gives infinite total resistance. An unsupported graph type
+  split gives infinite effective resistance. An unsupported graph type
   raises an error before either score can be used.
 
 .. contents:: On this page
@@ -49,8 +52,9 @@ one reachable trip out of two. Its reciprocal distance contributes
    score = run_measure(graph, "average_inverse_distance", edge_fields=fields, raw=True)
    print(score)  # 0.125
 
-For ``run_measure`` and the corresponding functions in ``measures``,
-the following are the complete direction rules. For disconnected
+The table covers the default ``get_measures()`` list. For the other
+keys in ``run_measure``, see :ref:`directed-measure-rules` and the
+:ref:`additional scores <additional-scores-in-evaluate>`. For disconnected
 distance or diameter, the dispatcher returns ``None`` by default.
 Direct calls and ``raw=True`` raise ``NetworkXError`` in that case.
 An unsupported direction always raises ``ValueError``, even with
@@ -93,7 +97,11 @@ the normalization bounds.
      - Undirected
      - strength
      - Includes isolates with coefficient zero
-   * - ``spectral_gap``, ``natural_connectivity``
+   * - ``spectral_gap``
+     - Undirected
+     - strength
+     - Use all components. Tied positive leading radii give zero. Normalization needs a positive radius and at least two nodes.
+   * - ``natural_connectivity``
      - Undirected
      - strength
      - Score the whole graph, including all components
@@ -353,14 +361,18 @@ imported by a dataset loader can have its own conventions. See
   finite and defined. Candidates with nonfinite or undefined objectives
   are skipped. An explicit rejection policy can stop the search.
 
-Additional scores in evaluate
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.. _additional-scores-in-evaluate:
 
-Suppose the only bridge across town closes. Many more passengers
-travel on one side of the river than on the other. To count routes, look up
-``reachable_pairs``. To count passengers who can still travel with
-the seats available, use ``delivered``. These scores all require
-an undirected plan in ``evaluate``.
+Structural and service scores
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A count of reachable pairs gives equal weight to each pair. A service
+measure can account for differences in demand and capacity. Use
+``reachable_pairs`` to count pairs with a route and ``delivered`` to count
+passengers who can travel with the seats available. Plans require
+an undirected graph. For a comparison with the original network,
+pass ``reference`` to ``run_measure``. Detection delay requires an
+event history and is available through plan evaluation.
 
 .. list-table::
    :header-rows: 1
@@ -384,7 +396,7 @@ an undirected plan in ``evaluate``.
    * - ``reference_efficiency_ratio``, ``retained_efficiency``, ``detour_fraction``
      - distance
      - Lost routes contribute zero. A zero reference denominator gives ``None``.
-   * - ``delivered``, ``lost_demand``, ``reachable_demand``, ``delivery_fraction``
+   * - ``requested``, ``delivered``, ``lost_demand``, ``reachable_demand``, ``delivery_fraction``
      - distance, capacity
      - Use the delivery rule above
    * - ``detection_delay``
@@ -404,7 +416,7 @@ an undirected plan in ``evaluate``.
      - Use all remaining components in the bounded cut search
    * - ``relative_spectral_gap``
      - strength
-     - Defined for positive radius and at least two vertices
+     - Defined for positive radius and at least two vertices. Multiply by (n − 1)/n to obtain the normalized gap.
    * - ``normalized_laplacian_connectivity``
      - conductance
      - Zero

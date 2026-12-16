@@ -27,7 +27,8 @@ def test_conductance_units():
                     'effective_resistance': n * sum(1 / modes),
                     'number_spanning_trees': math.prod(modes) / n}
         for name, value in expected.items():
-            found = run_measure(graph, name, k=5, raw=True, edge_fields=fields)
+            rank = np.inf if name == 'algebraic_connectivity' else 5
+            found = run_measure(graph, name, k=rank, raw=True, edge_fields=fields)
             assert math.isclose(found, value, rel_tol=1e-7), (g, name, found, value)
         lower, upper = resistance_bounds(graph, 5, edge_fields=fields)
         assert 0 < lower <= (n ** 3 - n) / (6 * g) <= upper

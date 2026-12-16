@@ -1,11 +1,15 @@
-Approximating a measure
-=======================
+.. _approximating-a-measure:
 
-How much does a sample of routes tell you about the full network?
-Assume everyone takes a shortest route. Estimate how many trips pass
-through a typical site, then compare with the full calculation. If you need to
-identify the busiest site, compare individual rankings too. A good
-average can hide a large error at one site.
+Approximating robustness measures
+=================================
+
+An **approximation** reduces the work needed to calculate a measure. Its
+usefulness depends on which conclusions survive the error. An estimate can
+be close to the network average yet rank the busiest sites incorrectly.
+
+For a measure based on shortest paths, compare an estimate from a sample
+with the full calculation on a smaller graph. Check both the average and
+the ranking if you plan to use both.
 
 .. contents:: On this page
    :local:
@@ -20,22 +24,24 @@ average can hide a large error at one site.
 Approximate and exact betweenness
 ---------------------------------
 
-Picture a wheel with a hub and a ring of seven outer sites.
-`Average vertex betweenness <centrality.html#average-vertex-betweenness>`_ counts how many
-trips pass through a typical site. Assume one trip per unordered pair,
-split equally across routes that tie for shortest.
+`Average vertex betweenness <measures.html#average-vertex-betweenness>`_
+counts how many trips pass through a typical site. Assume one trip per
+unordered pair, split equally across routes that tie for shortest.
+
+To check the average by hand, use a wheel with a hub and a ring of seven
+outer sites.
 
 Of the 28 pairs, 14 connect directly by the seven spokes and seven
 outer links. Each of the other 14 pairs needs two hops, so each trip
 gives one unit of credit in total to intermediate sites. The exact
 average is **14/8 = 1.75**.
 
-What if we trace trips from only three starting sites (``k=3``)?
-Every trip starting from the hub is direct, so including it in the
-sample can change the estimate. Keep the wheel fixed and vary the
-sample with ``seed``. The **absolute error** is the size of the
-difference between the estimate and 1.75. Use ``raw=True`` to avoid
-rounding before subtraction.
+Sampling three starting sites (``k=3``) reduces the number of paths to
+trace. Every trip starting from the hub is direct, so including it in the
+sample can change the estimate. Keep the wheel fixed and vary the sample
+with ``seed``. The **absolute error** is the size of the difference
+between the estimate and 1.75. Use ``raw=True`` to avoid rounding before
+subtraction.
 
 .. code-block:: python
 
@@ -55,20 +61,55 @@ about **0.073**. The last column reports this error for each sample.
 On a larger network, repeat the comparison at several sample sizes
 before deciding how many starting sites to use.
 
+.. _mixed-measure-options:
+
+.. _does-sampling-one-measure-affect-the-others:
+
+Combining estimates with exact scores
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A sample can change the estimated number of trips through a site even
+when the network stays connected. To check both quantities on the same
+wheel, ask ``evaluate`` for betweenness and the number of reachable
+pairs. In ``measure_options``, set ``k`` only for betweenness.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.evaluation import evaluate
+
+   wheel = nx.wheel_graph(8)
+   metric = "average_vertex_betweenness"
+   for options in [{metric: {"k": 3}}, {}]:
+       report = evaluate(wheel, metrics=[metric, "reachable_pairs"],
+                         measure_options=options, seed=17)
+       print(report["scores"])
+       assert report["scores"]["reachable_pairs"] == 28
+
+Only the betweenness estimate changes. With three starting sites it
+is about **1.68**. With all eight it is **1.75**. Both calls count all
+**28** reachable pairs.
+
+Why did the first example give **1.82** with the same seed?
+``run_measure`` samples directly with seed 17. ``evaluate`` uses
+17 to generate a seed for each trial. To reproduce its sample in
+``run_measure``, pass ``k=3`` and ``seed=report["cases"][0]["seed"]``.
+
 .. _sampled-alternative-betweenness:
 
 Sampling pairs for alternative-path betweenness
 -----------------------------------------------
 
-Consider a triangle with links 0–1, 1–2 and 0–2. The direct trip
-from 0 to 2 is shortest, so ordinary betweenness gives site 1 no
-credit. Yet 1 would carry the trip if the direct link closed.
+**Alternative-path betweenness** gives credit to routes that could carry
+traffic if a shortest route were lost. For each pair, it splits one unit
+of credit equally among up to ``k`` shortest routes without repeated
+sites.
 
-**Alternative-path betweenness** splits one unit of credit equally
-among up to ``k`` shortest routes without repeated sites. With ``k=2``
-the direct route and the detour 0–1–2 get half each. Site 1 earns
-**1/2** for the only pair that can pass through it. Each link earns
-the share of every route that uses it.
+In a triangle with links 0–1, 1–2 and 0–2, ordinary betweenness gives site
+1 no credit for the direct trip from 0 to 2. With ``k=2`` the direct route
+and the detour 0–1–2 get half each. Site 1 earns **1/2** for the only pair
+that can pass through it. Each link earns the share of every route that
+uses it.
 
 .. code-block:: python
 
@@ -127,7 +168,7 @@ Accuracy and runtime
 
 Sampling different routes can move an estimate in either direction.
 Leaving out positive terms in a sum always lowers it. Consider
-`effective resistance <laplacian.html#effective-graph-resistance>`_ on the four-site ring.
+`effective resistance <laplacian.html#effective-resistance>`_ on the four-site ring.
 Its Laplacian eigenvalues are 0, 2, 2 and 4. With ``k=3`` we keep
 0, 2 and 2. The estimate is :math:`4(1/2+1/2)=4` ohms. Omitting
 :math:`4 \times 1/4` costs one ohm out of five, a **20% underestimate**.
@@ -180,7 +221,7 @@ The direct ``generalized_robustness_index`` function defaults to ``k=30``.
        axes[1, col].set_ylabel("Seconds")
        axes[1, col].set_xlabel("k")
    fig.tight_layout()
-   fig.savefig("approximation-study.png", dpi=180)</code></pre></details><figure id="approximation-figure" class="approximation-figure"><h3 id="section-4">Approximation error and computation time</h3><div class="approximation-pair"><img src="approximation-results/average_vertex_betweenness-absolute_error.svg" alt="Node betweenness: mean absolute error versus k"><img src="approximation-results/average_vertex_betweenness-seconds.svg" alt="Node betweenness: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/average_edge_betweenness-absolute_error.svg" alt="Edge betweenness: mean absolute error versus k"><img src="approximation-results/average_edge_betweenness-seconds.svg" alt="Edge betweenness: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/natural_connectivity-absolute_error.svg" alt="Natural connectivity: mean absolute error versus k"><img src="approximation-results/natural_connectivity-seconds.svg" alt="Natural connectivity: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/number_spanning_trees-absolute_error.svg" alt="Spanning trees: mean absolute error versus k"><img src="approximation-results/number_spanning_trees-seconds.svg" alt="Spanning trees: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/effective_resistance-absolute_error.svg" alt="Effective resistance: mean absolute error versus k"><img src="approximation-results/effective_resistance-seconds.svg" alt="Effective resistance: mean runtime in seconds versus k"></div><figcaption>Measured with TIGER 0.9.0 on five clustered scale-free graphs (300 nodes, m = 3, triangle probability 0.3; seeds 0–4). Each point averages five measurements. Errors compare each graph with its full calculation before averaging. Runtime is machine-dependent; k = 300 requests a full calculation.</figcaption><p><a href="approximation-results/approximation-comparison.pdf">Download figure (PDF)</a> · <a href="approximation-results/measurements.csv">Measurements (CSV)</a> · <a href="approximation-results/experiment.json">Experiment settings</a></p></figure><p class="study-interpretation">For betweenness, increasing the sample generally reduces error and takes more time. On these 300-node graphs the full dense eigensolver sometimes finishes sooner than a partial solver. Check timings on your own hardware.</p><p>The spanning-tree error stays large until the full spectrum is included. For natural connectivity, zero error at the displayed precision can hide a small difference. Compare the unrounded values before concluding that two results agree.</p>
+   fig.savefig("approximation-study.png", dpi=180)</code></pre></details><figure id="approximation-figure" class="approximation-figure"><h3 id="section-4">Error and runtime as k increases</h3><div class="approximation-pair"><img src="approximation-results/average_vertex_betweenness-absolute_error.svg" alt="Node betweenness: mean absolute error versus k"><img src="approximation-results/average_vertex_betweenness-seconds.svg" alt="Node betweenness: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/average_edge_betweenness-absolute_error.svg" alt="Edge betweenness: mean absolute error versus k"><img src="approximation-results/average_edge_betweenness-seconds.svg" alt="Edge betweenness: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/natural_connectivity-absolute_error.svg" alt="Natural connectivity: mean absolute error versus k"><img src="approximation-results/natural_connectivity-seconds.svg" alt="Natural connectivity: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/number_spanning_trees-absolute_error.svg" alt="Spanning trees: mean absolute error versus k"><img src="approximation-results/number_spanning_trees-seconds.svg" alt="Spanning trees: mean runtime in seconds versus k"></div><div class="approximation-pair"><img src="approximation-results/effective_resistance-absolute_error.svg" alt="Effective resistance: mean absolute error versus k"><img src="approximation-results/effective_resistance-seconds.svg" alt="Effective resistance: mean runtime in seconds versus k"></div><figcaption>Measured with TIGER 0.9.0 on five clustered scale-free graphs (300 nodes, m = 3, triangle probability 0.3; seeds 0–4). Each point averages five measurements. Errors compare each graph with its full calculation before averaging. Runtime is machine-dependent; k = 300 requests a full calculation.</figcaption><p><a href="approximation-results/approximation-comparison.pdf">Download figure (PDF)</a> · <a href="approximation-results/measurements.csv">Measurements (CSV)</a> · <a href="approximation-results/experiment.json">Experiment settings</a></p></figure><p class="study-interpretation">For betweenness, increasing the sample generally reduces error and takes more time. On these 300-node graphs the full dense eigensolver sometimes finishes sooner than a partial solver. Check timings on your own hardware.</p><p>The spanning-tree error stays large until the full spectrum is included. For natural connectivity, zero error at the displayed precision can hide a small difference. Compare the unrounded values before concluding that two results agree.</p>
 
 To check whether an estimate changes the preferred action,
 :ref:`rescore the shortlist <plan-07>` with the full calculation. For runtime decisions, check the
@@ -191,20 +232,19 @@ To check whether an estimate changes the preferred action,
 Bounding omitted spectral contributions
 ---------------------------------------
 
-The three-mode estimate on the ring was four ohms. How large
-could the missing contribution be? A **bound** gives a limit on the
-full answer. With the same three modes, ``resistance_bounds`` puts
-the total between five and six ohms. The exact value, five, is
-at the lower end. If another plan has a lower bound of seven ohms,
-we already know the ring has less resistance. If the intervals
+A **bound** limits how far the full score can lie from an estimate. On the
+ring, three modes accounted for four ohms. With the same three modes,
+``resistance_bounds`` puts the total between five and six ohms. The exact
+value, five, is at the lower end. If another plan has a lower bound of
+seven ohms, we already know the ring has less resistance. If the intervals
 overlap, we may need more modes to decide.
 
 Another option is to estimate the missing contribution. A **probe**
-assigns random signs to the sites and measures how the network
-responds to that pattern. Averaging the responses estimates how much
-resistance the omitted modes contribute. On the ring, the two nonzero
-modes we kept account for four ohms. Can 32 probes recover the
-missing ohm?
+assigns random signs to the sites and measures how the network responds to
+that pattern. Averaging the responses estimates how much resistance the
+omitted modes contribute. On the ring, the two nonzero modes we kept
+account for four ohms. Here we use 32 probes to estimate the missing
+contribution.
 
 Set ``k=3`` to include the zero eigenvalue in the bound.
 For the estimate, ``modes=2`` counts only the two nonzero modes.
@@ -231,8 +271,8 @@ the total. See :ref:`approx-quality` for a check of the link rankings.
 For a similar interval on natural connectivity, use ``natural_bounds``
 from :ref:`graph_tiger.indices <index-options>`.
 
-Even an exact route length tells us little about how many passengers can board.
-:doc:`Compare two bypasses <compare-measures>` using travel time and seats.
+When using an estimate to :doc:`optimize a network <optimize-measures>`,
+check the leading plans with the full measure whenever feasible.
 
 .. rst-class:: practice
 

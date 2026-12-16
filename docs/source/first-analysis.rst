@@ -3,14 +3,19 @@
 Analyzing a network
 ===================
 
-Four stations lie on a line, **0 — 1 — 2 — 3**. Each station
-can reach three others. Counting a trip and its reverse once gives
-4 × 3 / 2 = 6 pairs. Close station 1. Which pair can still travel?
+A **path** connects two nodes through a sequence of links. Two nodes
+are **reachable** from one another if such a path exists.
+Removing one node can break paths between other nodes that remain in the
+network. Counting reachable pairs tells us how much access survives.
 
-NetworkX calls the stations **nodes** and their connections **edges**.
-``nx.path_graph(4)`` builds the line above. Ask ``evaluate`` for two
-numbers, the count of reachable pairs and the fraction of the original
-reachable pairs that remain connected.
+On the rail line **0 — 1 — 2 — 3**, each station can reach three others.
+Counting each trip and its reverse once gives 4 × 3 / 2 = 6 pairs. Closing
+station 1 also cuts off station 0 from the rest of the line.
+
+Represent the stations as nodes and the direct rail links as edges.
+NetworkX builds this line with ``nx.path_graph(4)``. Use TIGER’s
+``evaluate`` to count the reachable pairs and calculate what fraction of
+the original six remain connected.
 
 The first call measures the line as it stands. The second describes the
 closure in ``scenarios``. Both return a report with a ``scores`` dictionary,
@@ -38,11 +43,12 @@ leaving the original graph unchanged.
 The only remaining trip is between stations 2 and 3. The count falls
 from six to one, so retention is one sixth. Among the three open
 stations, there are only three possible pairs. The same trip accounts
-for :doc:`one third of those pairs <reachability>`.
+for :ref:`one third of those pairs <plan-01>`.
 
-Try closing station 0 instead. Change ``[1]`` to ``[0]`` in the scenario
-and the expected fraction in the last assertion to ``3 / 6``. All three
-remaining stations can reach one another.
+The location of the closure matters. Closing station 0 leaves all three
+other stations connected, so three of the original six pairs can still
+travel. To compare the two closures, change ``[1]`` to ``[0]`` in the
+scenario and the expected fraction in the last assertion to ``3 / 6``.
 
 The next step is to :doc:`load a network <network-inputs>` and check which sites it includes.
 

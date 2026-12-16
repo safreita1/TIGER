@@ -1,10 +1,13 @@
 Generating correlated failures
 ==============================
 
-Three junctions numbered 0, 1 and 2 lie at kilometers 0, 10 and
-20 along a straight road. A storm affects everything within one
-kilometer of the 2 km mark. Would a check at each road segment’s
-midpoint catch the closure?
+A geographic hazard can affect a link anywhere along its length. Testing a
+single point on the link can miss a crossing through the affected area.
+
+Three junctions numbered 0, 1 and 2 lie at kilometers 0, 10 and 20 along a
+straight road. A storm affects everything within one kilometer of the 2 km
+mark. A test based on the midpoint of each road segment misses the section
+inside the storm.
 
 .. rst-class:: lesson-start
 
@@ -13,12 +16,12 @@ About 10 minutes · Builds on :doc:`Matched closures <tutorial-removals>`
 Does a road cross the affected area?
 ------------------------------------
 
-First compare the midpoint and the full route against the storm area.
-The storm shows why location matters for a single closure. Does it
-also matter when two sites fail together? On the seven-site line
-0–1–2–3–4–5–6, compare adjacent losses at 2 and 3 with separated
-losses at 1 and 5. Each call supplies one group. With ``count=1``
-the sampler selects that group and both members fail together.
+The first comparison tests whether the storm covers a link’s midpoint or
+any part of its route. The second holds the number of failed sites fixed
+and varies their spacing. On the seven-site line 0–1–2–3–4–5–6, compare
+adjacent losses at 2 and 3 with separated losses at 1 and 5. Each call
+supplies one group. With ``count=1`` the sampler selects that group and
+both members fail together.
 
 Run ``python footprint.py`` from the :doc:`tutorial folder <plans>` after extracting the scripts.
 
@@ -36,11 +39,10 @@ Checking the result
 
    The orange circle has a radius of one kilometer. Crosses mark the two road midpoints.
 
-Read the line at positions 0, 10 and 20. The exposed interval is
-[1, 3]. It misses the midpoint at 5 but crosses the first road.
-The midpoint test leaves all three pairs connected. The route test
-closes 0–1, leaving only the pair 1–2.
-In the second experiment the adjacent losses leave groups of two and
+The storm covers kilometers 1 to 3 of the first road segment. Its midpoint
+at kilometer 5 lies outside that interval. The midpoint test leaves all
+three pairs connected. The route test closes 0–1, leaving only the pair
+1–2. In the second experiment the adjacent losses leave groups of two and
 three, giving 1 + 3 pairs. The separated losses leave only one group of
 three and two isolated sites, giving three pairs.
 

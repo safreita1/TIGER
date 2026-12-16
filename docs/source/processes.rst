@@ -5,14 +5,15 @@
 Network simulations
 ===================
 
-If a passenger forwards a service alert to a friend, can that friend
-pass it on in the same round? In the independent cascade model, the
-friend must wait until the next round. The alert can travel at most
-one link per step.
+A **network simulation** tracks how the state of each node changes over
+time. The network determines which nodes can interact. The model
+determines how those interactions change a node’s state and when the
+change takes effect.
 
-The same timing rule applies to infections. Start by
-:doc:`tracing two rounds of an outbreak <simulations>` on a three-person
-network. Then choose a simulation based on what changes at each step.
+In a synchronous update, all nodes use the state at the start of the step.
+An infection acquired during this step can spread only in a later step.
+Start by :doc:`tracing two rounds of an outbreak <simulations>`, then
+compare the rules below.
 
 :doc:`epidemics`
    Follow infections and recoveries. Compare an outbreak in which people

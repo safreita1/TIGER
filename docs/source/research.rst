@@ -63,8 +63,8 @@ Three columns answer different questions about the decision.
   could still be the winner.
 * **Regret** in ``quality.csv`` is the improvement missed, in the
   measure’s own units. If the best link saves 20 ohms and the chosen
-  one saves 15, regret is **5 ohms**. The separate
-  :ref:`search timing study <running-a-study>` divides this difference
+  one saves 15, regret is **5 ohms**. The
+  :ref:`search timing study <running-a-study>` below divides this difference
   by the best available improvement.
 
 The CSV also records absolute and relative errors, elapsed seconds
@@ -76,3 +76,61 @@ regret was 3.53 for the first predicted edge and 0.27 after verifying the
 top five. Some shortlists still missed the best candidate. Use direct
 enumeration on bounded pools when the distinction matters. Timing and
 allocation columns describe the local run and have no fixed CI threshold.
+
+.. _shortlist-accuracy:
+
+How often does the best link reach the shortlist?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A small average loss can hide cases where screening misses a much
+better link. The :doc:`screening tutorial <tutorial-estimates>` uses
+random test vectors, called **probes**, to estimate how much each new
+link would reduce effective resistance. More probes cost more time.
+Do they help us choose a better link?
+
+In a separate comparison on 19 graphs, score all 200 candidate links
+on each graph to find the largest possible drop in resistance. Then
+use the estimates to select five finalists and score those five
+exactly. Here the loss is the share of the best available drop that
+the chosen link missed.
+
+With 30 probes the best link reached the five finalists on 7 of 19
+graphs. With 100 probes it reached them on 11. Mean loss fell from
+3.46% to 1.65%. On the 30,000-site small-world graph the 100-probe
+shortlist still missed 13.63% of the gain. These are single-seed
+results. Repeat with several seeds or enlarge the shortlist when
+missing the best link is costly.
+See :download:`the measured scores <_extra/plan-results/probe-quality.csv>`.
+
+To repeat all 19 comparisons, run the following command from a TIGER
+0.9.0 checkout with the :ref:`study dependencies <core-rerun>`. The
+largest sparse solves can take several minutes and substantial memory.
+The default runs one graph at a time.
+
+.. code-block:: console
+
+   python -m tests.experiments.scalability.probe_report probe-quality.csv
+
+.. _running-experiments-from-the-command-line:
+
+.. _running-a-study:
+
+Search time and missed improvement
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Screening can reduce the number of expensive calculations. To see
+whether that saving is worth the missed improvement, compare direct
+scoring, a low-rank update and a probe shortlist on the same five
+seeded graphs. From a :doc:`source checkout with test dependencies
+<testing>`, run the following command with a new output filename.
+
+.. code-block:: console
+
+   python -m tests.performance.search_cost search-cost.csv
+
+Here ``regret`` is the fraction of the best improvement missed. If
+resistance starts at 100, the best link lowers it to 80 and the
+chosen link lowers it to 85, the search missed 5 of the 20 available
+units. The relative loss is **5/20 = 0.25**. The CSV also records the
+chosen candidate, score, evaluation count, elapsed time and peak
+traced allocation. Compare times on the same hardware.

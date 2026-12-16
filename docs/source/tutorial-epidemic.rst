@@ -1,7 +1,14 @@
 Simulating epidemics
 ====================
 
-Keep the contact graph fixed and change what recovery means. Compare the two output labels before reading the final counts. Then change the risk of individual contacts during an outbreak.
+Recovery changes the course of an epidemic by determining who can be
+infected again. In the susceptible–infected–susceptible (**SIS**) model, a
+recovered person becomes susceptible again. In the
+susceptible–infected–recovered (**SIR**) model, recovery gives immunity
+for the rest of the run.
+
+Compare these rules on the same contact graph. Then vary the probability
+of transmission across contacts during an outbreak.
 
 .. rst-class:: lesson-start
 
@@ -29,24 +36,22 @@ count people **infected at** round 25 for SIS and people **recovered by**
 round 25 for SIR.
 
 To compare the same outcome, start both models with person 0 infected.
-Record current infections after every update, including time zero.
-Which sites can be infected after one update? Only contacts of
-person 0 can acquire the infection in the first round. Newly infected
-neighbors must wait for the second round to pass it on. Compare the
-mean curve across ten runs with the first run.
+Record current infections after every update, including time zero. In the
+first round, only direct contacts of person 0 can acquire the infection.
+Newly infected neighbors must wait for the second round to pass it on.
+Compare the mean curve across ten runs with the first run.
 
-What happens if a link added to improve connectivity also gives the
-infection a new route? The final experiment assigns a transmission
-probability to each contact.
-People in the same group of 12 have a 12% chance of transmission per step.
-Across groups the chance is 4%. Map the ``risk`` attribute to ``probability``
-and omit the global ``b``. The integer quotient ``u // 12`` assigns
-person ``u`` to a group. This experiment starts with person 0 infected.
-After five SIS rounds, compare the unchanged graph with one new
-contact between low-degree sites. TIGER calls this link-building policy
-a ``defense``, but the added contact also gives the infection another
-route. Its transmission probability is 4%. Both cases continue for
-20 rounds, using the same starting graph, trial count and seed.
+A new link can improve connectivity while giving an infection another
+route. In the final experiment, the expression ``u // 12`` assigns person
+``u`` to a group of 12. Transmission probability per contact is 12% within
+a group and 4% between groups. Map the ``risk`` attribute to
+``probability`` and omit the global ``b``.
+
+Start with person 0 infected. After five SIS rounds, one scenario uses the
+``add_edge_preferential`` defense to connect two low-degree sites. The new
+contact has a 4% transmission probability. The other scenario keeps the
+original graph. Both run for another 20 rounds with the same trial count
+and seed.
 
 Compare ``prevalence`` across the two printed rows. It is the mean
 fraction infected at round 25. For ``peak_infected``, find the highest

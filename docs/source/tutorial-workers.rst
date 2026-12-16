@@ -1,7 +1,13 @@
 Running reproducible experiments
 ================================
 
-Prepare one graph. Change transmission probability between batches and reuse the same twelve run seeds for each worker count. Check the whole trajectory before comparing elapsed times.
+Independent simulation runs can use separate CPU workers. Keeping the
+graph and random seeds fixed lets you check whether parallel execution
+preserves the mean trajectory across runs.
+
+Prepare one graph, vary transmission probability between batches and reuse
+the same twelve run seeds for each worker count. Check the results before
+comparing elapsed times.
 
 .. rst-class:: lesson-start
 

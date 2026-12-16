@@ -3,12 +3,16 @@
 Internet infrastructure
 =======================
 
+The **degree sequence** records how many neighbors each node has. It
+leaves open which nodes are connected to one another. Changing those
+connections can change how much of the network depends on a hub.
+
 **Does a fixed degree sequence determine damage?**
 
-Each site represents an autonomous system, a network under one
-routing administration. Each link represents a connection between
-two systems. If every system keeps its number of neighbors but
-changes who they are, what happens when the largest hubs fail?
+Each site represents an autonomous system, a network under one routing
+administration. Each link represents a connection between two systems. We
+compare the effect of hub failures before and after rewiring the links
+while preserving every system’s degree.
 
 Comparison
 ----------

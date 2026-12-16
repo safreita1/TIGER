@@ -231,8 +231,10 @@ def test_edge_field_device_parity():
         gpu = cls(graph, backend='gpu', normalized=True, **params)
         assert gpu.run_single_sim() == cpu.run_single_sim()
     for cls in [Attack, Defense, Cascading]:
-        params = dict(runs=1, steps=2, k_a=1, attack='id_node', edge_fields=fields,
+        params = dict(runs=1, steps=2, attack='id_node', edge_fields=fields,
                       robust_measure='spectral_radius', normalized=True, weight_bound=2, raw=True)
+        if cls is not Attack:
+            params['k_a'] = 1
         cpu = cls(graph, backend='cpu', **params).run_single_sim()
         gpu = cls(graph, backend='gpu', **params).run_single_sim()
         assert gpu == pytest.approx(cpu, rel=1e-6)
@@ -253,5 +255,6 @@ def test_weighted_complete_graph_modes():
         expected = {'effective_resistance': 4 / value, 'number_spanning_trees': (n * value) ** 4 / n,
                     'algebraic_connectivity': n * value}
         for name, result in expected.items():
-            found = run_measure(graph, name, k=5, backend='gpu', raw=True, edge_fields={'conductance': 'g'})
+            rank = float('inf') if name == 'algebraic_connectivity' else 5
+            found = run_measure(graph, name, k=rank, backend='gpu', raw=True, edge_fields={'conductance': 'g'})
             assert found == pytest.approx(result, rel=1e-7, abs=0)

@@ -73,7 +73,8 @@ def test_evaluation_contract(options, reason):
     graph = nx.path_graph(4)
     nx.set_edge_attributes(graph, 2., 'length')
     options.setdefault('metrics', 'component_count')
-    with pytest.raises(ValueError, match=reason):
+    error = TypeError if reason == 'supply trips' else ValueError
+    with pytest.raises(error, match=reason):
         evaluate(graph, **options)
 
 

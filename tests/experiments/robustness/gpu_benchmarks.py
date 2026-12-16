@@ -104,10 +104,13 @@ def timed_measure(
     if backend == 'gpu':
         synchronize_gpu()
     start = time.perf_counter()
-    value = run_measure(
-        graph, measure, k=k, backend=backend,
-        distance_block_size=distance_block_size, seed=seed, raw=True
-    )
+    options = {}
+    if measure in ('diameter', 'average_distance', 'average_inverse_distance'):
+        options['distance_block_size'] = distance_block_size
+    if measure in ('average_vertex_betweenness', 'average_edge_betweenness', 'natural_connectivity',
+                   'spectral_scaling', 'generalized_robustness_index', 'number_spanning_trees', 'effective_resistance'):
+        options['k'] = k
+    value = run_measure(graph, measure, backend=backend, seed=seed, raw=True, **options)
     if backend == 'gpu':
         synchronize_gpu()
     return value, time.perf_counter() - start

@@ -52,7 +52,8 @@ def test_normalized_measures():
     expected = dict(node_connectivity=1 / 3, edge_connectivity=1 / 3, diameter=1.,
                     average_distance=1., average_vertex_betweenness=1 / 3,
                     average_edge_betweenness=5 / 9, largest_connected_component=1.,
-                    spectral_radius=largest / 3, effective_resistance=5 / 3,
+                    spectral_radius=largest / 3, spectral_gap=3 / (4 * largest),
+                    effective_resistance=5 / 3,
                     algebraic_connectivity=(2 - np.sqrt(2)) / 4,
                     natural_connectivity=natural / np.log((np.exp(3) + 3 / np.e) / 4))
     for name in get_measures():
@@ -69,7 +70,7 @@ def test_normalized_measures():
     # A complete graph's log-sum-exp exceeds the floating-point exponential range.
     graph = nx.complete_graph(720)
     assert np.isclose(run_measure(graph, 'natural_connectivity', normalized=True, raw=True), 1)
-    with np.testing.assert_raises_regex(ValueError, 'normalized'):
+    with np.testing.assert_raises_regex(TypeError, 'normalized'):
         run_measure(graph, 'diameter', normalized='False')
     for invalid in [nx.DiGraph(), nx.empty_graph(1, create_using=nx.DiGraph)]:
         with np.testing.assert_raises_regex(ValueError, 'at least two vertices'):

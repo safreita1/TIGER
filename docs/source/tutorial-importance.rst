@@ -1,6 +1,11 @@
 Identifying critical components
 ===============================
 
+**Degree** measures how many neighbors a node has. **Betweenness**
+measures how much other nodes rely on it for shortest paths. Nodes with
+the same degree can differ sharply in how many trips their removal
+interrupts.
+
 Each interior station on a seven-stop line has two neighbors. Rank the
 stations by the share of routes passing through them, then remove each
 one from a fresh copy of the line. Count lost trips, including trips to
@@ -53,13 +58,13 @@ scores 5/15, station 3 scores 9/15. The vertical axis adds the
 six trips that start or end at the closed station, giving 11 and
 15. Symmetric sites coincide in the scatter plot.
 
-After adding 0–4, follow the two routes from 0 to 6. They have three
-and six links respectively. Both use 4–5 and 5–6. Counting two routes
-alone would overstate protection against either link failing.
+Adding 0–4 gives two routes from 0 to 6. One uses three links and the
+other uses six, but both depend on 4–5 and 5–6. Counting two routes alone
+would overstate protection against either link failing.
 
 **Try it.** Recompute the loss list after adding the bypass. Sites 0 and 1 both have degree two on this new graph. Compare either with site 5, also of degree two. Only closing 5 isolates station 6.
 
-**In the guide**  :doc:`reachability` · :doc:`centrality` · :doc:`communities` · :doc:`distances`
+**In the guide**  `Node and edge importance <measures.html#node-and-edge-importance>`__ · `Cuts and fragmentation <measures.html#cuts-and-fragmentation>`__
 
 **Applications**  :doc:`study-water` · :doc:`study-power`
 

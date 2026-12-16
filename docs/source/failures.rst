@@ -1,11 +1,16 @@
 Random failures
 ===============
 
-You can ask what happens when exactly two sites fail, or when each site
-has a one-in-five chance of failing. On ten sites both have an expected
-loss of two, but only the first fixes the number. By default,
-``sample_failures`` samples nodes. With ``count=2`` it chooses two
-distinct nodes uniformly. With ``probability=.2`` it draws a separate
+A fixed failure count lets you compare which sites fail while holding the
+size of the disruption constant. Independent failures let the size vary
+from run to run, even when every site faces the same risk.
+
+On a ten-site network, exactly two failures and a one-in-five failure
+probability per site both give two failures on average. Only the first
+guarantees two in every run.
+
+By default, ``sample_failures`` samples nodes. With ``count=2`` it chooses
+two distinct nodes uniformly. With ``probability=.2`` it draws a separate
 yes or no for each node.
 
 .. code-block:: python

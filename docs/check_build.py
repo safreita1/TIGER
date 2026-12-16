@@ -68,7 +68,7 @@ def check_navigation(pages, entries):
         assert overview.select_one(f'a[href="{topic}.html"]'), topic
     example = pages['optimize-measures.html'].select_one('#choosing-two-rail-links pre').get_text()
     assert 'nx.path_graph' in example and 'reachable_pairs' in example
-    for name in ('service', 'study-roads', 'api-plans'):
+    for name in ('study-roads', 'api-plans'):
         body = pages[name + '.html'].select_one('[itemprop="articleBody"]')
         assert body.select_one('a[href="api-service.html#trip-service-options"]'), name
     lessons = guide.select('.toctree-wrapper a[href^="tutorial-"]')
@@ -109,7 +109,12 @@ def check_navigation(pages, entries):
 
     # A user searching by task should find a guide even without the API name.
     for page, terms in [('plans', ['tutorials']), ('tutorial-swaps', ['edge rewiring']),
-                        ('measures', ['disconnected graphs', 'singletons']),
+                        ('measures', ['node and edge importance', 'global efficiency', 'node centrality']),
+                        ('adjacency', ['spectral radius', 'spectral gap']),
+                        ('laplacian', ['algebraic connectivity', 'effective resistance']),
+                        ('service', ['demand delivery', 'service over time']),
+                        ('api-service', ['delivery fraction', 'recovery time']),
+                        ('api-measures', ['normalization', 'disconnected graphs', 'singletons']),
                         ('network-inputs', ['edge weights', 'edge_fields']),
                         ('acceleration', ['low-rank']),
                         ('parallelism', ['parallel simulations', 'n_jobs'])]:
@@ -117,7 +122,16 @@ def check_navigation(pages, entries):
         for term in terms:
             assert any(term in title for title in titles), ('missing guide topic', page, term)
 
+    resistance = pages['laplacian.html'].select_one('#effective-resistance a')
+    assert resistance.get_text(strip=True) == 'Effective resistance'
     destinations = {entry['url'] for entry in entries}
+    chapters = pages['index.html'].select_one('.wy-menu-vertical a[href="robustness.html"]').parent
+    assert [a['href'] for a in chapters.select('li.toctree-l3 > a')] == [
+        'measures.html', 'adjacency.html', 'laplacian.html', 'service.html',
+        'approximation.html', 'optimize-measures.html']
+    for name, page in pages.items():
+        for row in page.select('.measure-table tr[id]'):
+            assert name + '#' + row['id'] in destinations, row['id']
     for entry in entries:
         title = entry['title']
         assert '\uf0c1' not in title and '¶' not in title, ('permalink in search title', title)
@@ -137,7 +151,7 @@ def check_api(root, pages):
 
     import networkx as nx
 
-    from graph_tiger import attacks, defenses, graphs, measures, structure
+    from graph_tiger import attacks, defenses, graphs, indices, measures, service, structure
     from graph_tiger._edge_fields import _ROLES
     from graph_tiger.influence import Influence
 
@@ -194,6 +208,7 @@ def check_api(root, pages):
             assert expected <= listed, (key, 'missing parameters', sorted(expected - listed))
             if module == 'measures' and name in measure_names:
                 assert entry.select_one('.api-range') and entry.select_one('.api-scale'), key
+                assert f'run_measure(graph, "{measure_names[name]}")' in entry.get_text(), key
                 # Exercise the advertised option on a connected, non-bipartite graph.
                 graph = nx.complete_graph(4)
                 options = {}
@@ -201,6 +216,8 @@ def check_api(root, pages):
                     nx.set_edge_attributes(graph, 2, 'value')
                     fields = {role: 'value' for role in ('distance', 'strength', 'conductance')}
                     options.update(edge_fields=fields, weight_bound=2)
+                if 'log' in listed:
+                    options['log'] = True
                 if 'ideal_efficiency' in listed:
                     options['ideal_efficiency'] = 1
                 try:
@@ -223,6 +240,36 @@ def check_api(root, pages):
             assert row.a.get_text(strip=True) == function, (module, key)
             assert row.a['href'] in {'#api-' + module + '-' + function,
                                      '#graph_tiger.' + module + '.' + function}, (module, key)
+
+    # Only public calculations belong in the guide. Options and returned fields
+    # live inside their function's API entry.
+    expected = dict(measures.measures)
+    expected.update({key: fn for key, fn in structure.structural_scores.items()
+                     if getattr(structure, key, None) is fn})
+    for fn in (indices.cut_indices, service.delivery, service.pair_service, service.service_over_time):
+        expected[fn.__name__] = fn
+    found = set()
+    for family in ('measures', 'adjacency', 'laplacian', 'service'):
+        table = pages[family + '.html'].select_one('.measure-table')
+        assert [cell.get_text() for cell in table.select('thead th')] == [
+            'Measure', 'Definition', 'Interpretation', 'Edge weight']
+        for row in table.select('tr[data-key]'):
+            key = row['data-key']
+            assert key in expected and key not in found, (family, key)
+            found.add(key)
+            cells = row.select('td')
+            assert len(cells) == 4 and all(c.get_text(strip=True) for c in cells), key
+            roles = re.split(' and | or ', cells[-1].get_text().lower())
+            assert set(roles) <= _ROLES | {'—'}, key
+            page, anchor = row.a['href'].split('#')
+            entry = pages[page].find('details', id=anchor, class_='api-entry')
+            fn = expected[key]
+            assert entry and entry['data-name'] == fn.__module__ + '.' + fn.__name__, (key, row.a)
+    assert found == set(expected), ('missing guide measures', set(expected) - found)
+    options = {li.code.get_text() for entry in entries.values() for li in entry.select('.measure-options li')}
+    assert set(structure.structural_scores) <= found | options
+    assert not options.intersection(measures.measures)
+    print(len(found), 'guide entries linked to their public functions')
 
     devices = pages['parallelism.html']
     scores = devices.select_one('#measure-devices')
@@ -288,6 +335,17 @@ def main():
             ids.add(anchor)
         for tag in page.select('a[href], img[src], script[src]'):
             check(name, tag.get('href', tag.get('src')))
+
+    # Retired pages must point directly to a live section, including old fragments.
+    redirects = json.loads((root / 'docs/source/redirects.json').read_text(encoding='utf8'))
+    for name, links in redirects.items():
+        if '' in links:
+            page = pages[name + '.html']
+            assert page.find('a')['href'] == links['']
+            for link in links.values():
+                check(name + '.html', link)
+                dest, anchor = link.split('#')
+                assert 'moved' not in pages[dest].find(id=anchor).get('class', []), link
 
     readme = (root / 'README.md').read_text(encoding='utf8')
     assert install in readme.split('## Getting started', 1)[1].split('## ', 1)[0].splitlines()

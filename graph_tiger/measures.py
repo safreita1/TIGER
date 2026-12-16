@@ -1,11 +1,14 @@
 from math import exp, fsum, log
+import warnings
 
 import numpy as np
 import networkx as nx
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 
-from graph_tiger._edge_fields import field_names, require_undirected, validated_graph
+from graph_tiger._edge_fields import validated_graph
+from graph_tiger.indices import _electrical
 from graph_tiger.utils import (
+    _legacy_backend,
     _sparse_matrix,
     _natural_connectivity,
     get_adjacency_spectrum,
@@ -30,84 +33,106 @@ _GPU_CAPABLE_MEASURES = {
 _DIRECTED_MEASURES = {'spectral_radius', 'average_distance', 'diameter', 'average_inverse_distance'}
 
 
-def _measure_input(graph, name, options):
+def _measure_input(graph, name, options, **explicit):
     """Apply the same graph and weight checks to named and direct calls."""
-    if name not in _DIRECTED_MEASURES:
-        require_undirected(graph, name)
-    elif graph.is_directed() and options.get('backend') == 'gpu':
-        raise ValueError('directed scores require the CPU')
-    if 'weight' in options or 'weight_kind' in options:
-        raise ValueError('use edge_fields for edge attributes')
-    _validate_references(name, options)
-    graph, options['edge_fields'] = validated_graph(graph, options.get('edge_fields'))
+    from graph_tiger._metrics import validate
+
+    graph, fields = validated_graph(graph, options.get('edge_fields'))
+    supplied = dict(options, **explicit)
+    supplied.pop('edge_fields', None)
+    supplied.pop('seed', None)
+    if not isinstance(supplied.pop('raw', False), (bool, np.bool_)):
+        raise TypeError('raw must be a boolean')
+    backend = _legacy_backend(supplied.pop('backend', 'cpu'), supplied.pop('use_gpu', None))
+    validate(graph, name, supplied, fields, backend)
+    options['edge_fields'] = fields
+    if backend == 'auto' and (('distance' in fields and name in ('average_vertex_betweenness', 'average_edge_betweenness'))
+                              or ('strength' in fields and name == 'average_clustering_coefficient')):
+        backend = 'cpu'
+    options['backend'] = backend
+    options.pop('use_gpu', None)
+    if (name in ('number_spanning_trees', 'effective_resistance') and supplied.get('k') == 1
+            and len(graph) > 1 and nx.is_connected(graph)):
+        warnings.warn('k=1 retains only the zero Laplacian eigenvalue. Use k >= 2 to include a nonzero mode.',
+                      UserWarning, stacklevel=3)
     return graph
 
 
 def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
                 min_gpu_nodes=None, timeout=None, seed=None,
-                distance_block_size=1024, raw=False, edge_fields=None, normalized=False,
-                weight_bound=None, ideal_efficiency=None):
+                distance_block_size=1024, raw=False, edge_fields=None, normalized=None,
+                weight_bound=None, ideal_efficiency=None, reference=None, **options):
     """
     Evaluate one registered robustness measure.
 
-    :param graph: undirected graph, or a simple digraph for the CPU measures listed below
-    :param measure: measure name. Directed CPU options are spectral_radius, average_distance,
-        diameter and average_inverse_distance.
+    :param graph: NetworkX graph. Most measures require an undirected graph.
+    :param measure: scalar key from get_measures(include_options=True). Directed CPU options include
+        spectral_radius, the three distance measures, specified_pair_reachability, disjoint_paths,
+        modularity and demand delivery scores.
     :param k: source sample size or retained spectral rank for measures supporting approximation.
         Infinity requests the full calculation.
     :param backend: cpu, gpu or auto for supported operations
-    :param use_gpu: backward-compatible Boolean alias for backend
+    :param use_gpu: deprecated Boolean alias. Use backend instead.
     :param min_gpu_nodes: optional override for the measured auto threshold
     :param timeout: optional number of seconds to wait for the measure.
     :param seed: random seed for approximate betweenness measures
     :param distance_block_size: GPU source block size for shortest-path measures
-    :param edge_fields: edge attribute names by role (distance, strength, conductance)
-    :param normalized: request a supported comparison before rounding
+    :param edge_fields: edge attribute names by role, including distance, strength, conductance and capacity
+    :param normalized: request a supported comparison before rounding. None uses the measure's default.
     :param weight_bound: fixed positive ceiling for lengths, strengths or conductances
     :param ideal_efficiency: positive mean inverse ideal distance for the same pairs
+    :param reference: original graph for comparisons such as resistance_decrease
+    :param options: keywords of the selected measure, such as log=True for number_spanning_trees
     :param raw: preserve numerical precision and propagate timeout and NetworkX errors. This flag
         does not normalize scores.
     :return: number in the selected measure’s units, or None for an undefined score. With raw=False
         a timeout or NetworkX error also returns None.
     """
 
-    if measure not in measures:
-        raise ValueError("measure '{}' is not implemented".format(measure))
-    if measure not in _DIRECTED_MEASURES:
-        require_undirected(graph, measure)
-    if backend not in {'auto', 'cpu', 'gpu'}:
-        raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-    if timeout is not None and timeout < 0:
-        raise ValueError('timeout must be nonnegative')
+    from graph_tiger._metrics import COMPARISONS, prepare
 
-    if use_gpu is not None:
-        if backend != 'cpu':
-            raise ValueError('specify backend or use_gpu, not both')
-        backend = 'gpu' if use_gpu else 'cpu'
+    backend = _legacy_backend(backend, use_gpu)
+    if not isinstance(graph, nx.Graph):
+        raise TypeError('graph must be a NetworkX graph')
+    if not isinstance(raw, (bool, np.bool_)):
+        raise TypeError('raw must be a boolean')
+    graph, fields = validated_graph(graph, edge_fields)
+    if reference is not None:
+        if not isinstance(reference, nx.Graph):
+            raise TypeError('reference must be a graph')
+        if measure not in COMPARISONS:
+            raise ValueError(f'{measure} does not use a reference graph')
+        reference, _ = validated_graph(reference, fields)
+        if reference.is_directed() or reference.is_multigraph() or nx.number_of_selfloops(reference):
+            raise ValueError('reference requires a simple undirected graph')
+    if not isinstance(k, (float, np.floating)) or k != np.inf:
+        options['k'] = k
+    if not isinstance(distance_block_size, (int, np.integer)) or distance_block_size != 1024:
+        options['distance_block_size'] = distance_block_size
+    for key, value in [('normalized', normalized), ('weight_bound', weight_bound),
+                       ('ideal_efficiency', ideal_efficiency), ('min_gpu_nodes', min_gpu_nodes)]:
+        if value is not None:
+            options[key] = value
+    name, options = prepare(graph, measure, options, fields, backend, reference, timeout)
+    return _run_score(graph, name, options, fields, backend, seed, raw, reference, {}, timeout)
 
-    if graph.is_directed() and backend == 'gpu':
-        raise ValueError('directed scores require the CPU')
-    if backend == 'gpu' and measure not in _GPU_CAPABLE_MEASURES:
-        raise ValueError("measure '{}' has no GPU implementation".format(measure))
 
-    fields = field_names(edge_fields)
-    if (('distance' in fields and measure in ['average_vertex_betweenness', 'average_edge_betweenness'])
-            or ('strength' in fields and measure == 'average_clustering_coefficient')):
-        if backend == 'gpu':
-            raise ValueError('weighted centrality and clustering require the CPU')
-        backend = 'cpu'
+def _run_score(graph, measure, options, fields, backend, seed, raw, reference, cache, timeout):
+    from graph_tiger._metrics import calculate
 
-    options = dict(k=k, backend=backend, min_gpu_nodes=min_gpu_nodes, seed=seed,
-                   distance_block_size=distance_block_size, raw=raw, edge_fields=fields, normalized=normalized,
-                   weight_bound=weight_bound, ideal_efficiency=ideal_efficiency)
-    executor = None
+    if reference is not None:
+        # Observations record undefined scores without interrupting later steps.
+        if not graph and measure in ('node_connectivity', 'edge_connectivity'):
+            return 0 if options.get('normalized') else None
+        if measure in ('diameter', 'average_distance') and (not graph or not nx.is_connected(graph)):
+            return None
+    args = graph, measure, options, fields, backend, seed, raw, reference, cache
+    executor = None if timeout is None else ThreadPoolExecutor(max_workers=1)
 
     try:
-        if timeout is None:
-            return measures[measure](graph, **options)
-
-        executor = ThreadPoolExecutor(max_workers=1)
-        result = executor.submit(measures[measure], graph, **options)
+        if executor is None:
+            return calculate(*args)
+        result = executor.submit(calculate, *args)
         return result.result(timeout=timeout)
 
     except FutureTimeoutError:
@@ -144,23 +169,20 @@ def _validate_references(name, options):
     if not isinstance(normalized, (bool, np.bool_)):
         raise ValueError('normalized must be a boolean')
     kind = options.get('kind') if name == 'vertex_score' else None
-    if 'sum_one' in options and kind not in ('eigenvector', 'katz'):
-        raise ValueError('sum_one requires Katz or eigenvector centrality')
-    if 'weight_unit' in options and name != 'log_spanning_trees':
-        raise ValueError('weight_unit requires log_spanning_trees')
     if options.get('ideal_efficiency') is not None:
         if not normalized or (name != 'average_inverse_distance' and kind != 'harmonic'):
             raise ValueError('ideal_efficiency requires normalized inverse distance or harmonic centrality')
         _positive_reference(options['ideal_efficiency'], 'ideal_efficiency')
+    role = {'average_distance': 'distance', 'diameter': 'distance', 'spectral_radius': 'strength',
+            'natural_connectivity': 'strength', 'average_clustering_coefficient': 'strength',
+            'algebraic_connectivity': 'conductance', 'relative_conductance': 'conductance'}.get(name)
+    if kind == 'strength':
+        role = 'strength'
     if options.get('weight_bound') is not None:
-        role = {'average_distance': 'distance', 'diameter': 'distance', 'spectral_radius': 'strength',
-                'natural_connectivity': 'strength', 'average_clustering_coefficient': 'strength',
-                'algebraic_connectivity': 'conductance', 'relative_conductance': 'conductance'}.get(name)
-        if kind == 'strength':
-            role = 'strength'
         if not role or (not normalized and name != 'relative_conductance'):
             raise ValueError('weight_bound requires a supported normalized measure')
         _positive_reference(options['weight_bound'], 'weight_bound')
+    if normalized or name == 'relative_conductance':
         return role
 
 
@@ -245,14 +267,20 @@ def _betweenness_samples(graph, k, vertex=False):
     return int(k)
 
 
-def get_measures():
+def get_measures(include_options=False):
     """
     List the registered keys accepted by run_measure.
 
+    :param include_options: include scores requiring arguments, reference graphs and compatibility names
     :return: list of strings
     """
 
-    return list(measures.keys())
+    if not isinstance(include_options, bool):
+        raise TypeError('include_options must be a boolean')
+    if include_options:
+        from graph_tiger._metrics import names
+        return sorted(names())
+    return list(measures)
 
 
 '''
@@ -410,7 +438,7 @@ def avg_vertex_betweenness(graph, k=np.inf, **kwargs):
     :return: by default, mean unnormalized vertex betweenness in pair units
     """
 
-    graph = _measure_input(graph, 'average_vertex_betweenness', kwargs)
+    graph = _measure_input(graph, 'average_vertex_betweenness', kwargs, k=k)
     normalized = _normalized(graph, kwargs)
     samples = _betweenness_samples(graph, k, vertex=True)
     if len(graph) == 0:
@@ -460,7 +488,7 @@ def avg_edge_betweenness(graph, k=np.inf, **kwargs):
     :return: by default, mean unnormalized edge betweenness in pair units
     """
 
-    graph = _measure_input(graph, 'average_edge_betweenness', kwargs)
+    graph = _measure_input(graph, 'average_edge_betweenness', kwargs, k=k)
     normalized = _normalized(graph, kwargs)
     samples = _betweenness_samples(graph, k)
     dispatch = networkx_backend_kwargs(
@@ -576,25 +604,24 @@ def spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kw
     """Find the spectral radius of the nonnegative adjacency matrix :cite:`chen2015node,tong2010vulnerability`.
 
     :param graph: undirected graph or simple directed graph on the CPU
-    :param use_gpu: legacy Boolean alias for backend
+    :param use_gpu: deprecated Boolean alias. Use backend instead.
     :param normalized: divide by the complete graph radius at the maximum link strength
     :param weight_bound: common upper bound on mapped strengths for normalization
     :return: largest eigenvalue modulus in strength units before normalization
     """
-    graph = _measure_input(graph, 'spectral_radius', kwargs)
+    graph = _measure_input(graph, 'spectral_radius', kwargs, backend=backend,
+                           use_gpu=use_gpu, min_gpu_nodes=min_gpu_nodes)
     normalized = _normalized(graph, kwargs, 'strength', directed=True)
     if len(graph) == 0:
         return 0
 
     graph, fields = _in_bound_units(graph, kwargs, 'strength')
     if graph.is_directed():
-        if backend == 'gpu' or use_gpu:
-            raise ValueError('directed spectral radius requires the CPU')
         value = _directed_radius(graph, fields)
         return _value(value / (len(graph) - 1) if normalized else value, kwargs)
     lam = get_adjacency_spectrum(
-        graph, edge_fields=fields, k=1, which='LA', eigvals_only=True, backend=backend,
-        min_gpu_nodes=min_gpu_nodes, use_gpu=use_gpu,
+        graph, edge_fields=fields, k=1, which='LA', eigvals_only=True, backend=kwargs['backend'],
+        min_gpu_nodes=min_gpu_nodes,
         operation='spectral_radius'
     )
 
@@ -604,27 +631,51 @@ def spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kw
     return _value(lam[0] / max(1, len(graph) - 1) if normalized else lam[0], kwargs)
 
 
-def spectral_gap(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs):
+def spectral_gap(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, relative=False, **kwargs):
     """Subtract the second-largest algebraic adjacency eigenvalue from the largest :cite:`chan2016optimizing,malliaros2012fast`.
 
     :param graph: undirected NetworkX graph
-    :param use_gpu: legacy Boolean alias for backend
-    :return: eigenvalue difference in strength units
+    :param use_gpu: deprecated Boolean alias. Use backend instead.
+    :param relative: divide by the spectral radius without the graph-order factor
+    :param normalized: use the adjacency gap convention in Section 11.2, Equation (11.5).
+        Divide the gap by the leading eigenvalue and multiply by (n - 1) / n.
+        For a loopless graph the eigenvalues sum to zero, so the relative gap
+        is at most n / (n - 1). No strength bound is needed.
+    :return: gap in strength units, or a normalized score in [0, 1].
+        The normalized score is None for fewer than two nodes or zero radius.
     """
-    graph = _measure_input(graph, 'spectral_gap', kwargs)
-    _require_unnormalized(kwargs)
-    if len(graph) < 2:
-        return 0
+    graph = _measure_input(graph, 'spectral_gap', kwargs, backend=backend,
+                           use_gpu=use_gpu, min_gpu_nodes=min_gpu_nodes, relative=relative)
+    normalized = _normalized(graph, kwargs) or relative
+    n = len(graph)
+    if n < 2:
+        return None if normalized else 0
+
+    fields = kwargs.get('edge_fields')
+    if normalized and 'strength' in fields:
+        # A common rescaling cancels in the ratio. Avoid overflow in the eigensolve.
+        scale = max((data[fields['strength']] for _, _, data in graph.edges(data=True)), default=0.)
+        if not scale:
+            return None
+        graph, fields = _in_bound_units(graph, kwargs, 'strength', scale)
 
     lam = get_adjacency_spectrum(
-        graph, edge_fields=kwargs.get('edge_fields'), k=2, which='LA', eigvals_only=True, backend=backend,
-        min_gpu_nodes=min_gpu_nodes, use_gpu=use_gpu,
+        graph, edge_fields=fields, k=2, which='LA', eigvals_only=True, backend=kwargs['backend'],
+        min_gpu_nodes=min_gpu_nodes,
         operation='spectral_gap'
     )
 
     idx = lam.argsort()[::-1]  # sort descending algebraic
     lam = lam[idx]
 
+    if normalized:
+        if lam[0] <= 0:
+            return None
+        if relative:
+            return _value((lam[0] - lam[1]) / lam[0], kwargs)
+        # Keep the complete-graph endpoint within the bound despite roundoff.
+        gap = (n - 1) / n * ((lam[0] - lam[1]) / lam[0])
+        return _value(min(1., gap), kwargs)
     return _value(lam[0] - lam[1], kwargs)
 
 
@@ -634,20 +685,21 @@ def natural_connectivity(
     Take the natural logarithm of the mean of the exponentiated adjacency eigenvalues :cite:`chan2014make`.
 
     :param graph: undirected NetworkX graph
-    :param use_gpu: legacy Boolean alias for backend
+    :param use_gpu: deprecated Boolean alias. Use backend instead.
     :param k: number of retained adjacency modes. Infinity keeps all modes.
     :param normalized: divide by the complete graph value at the shared strength bound
     :param weight_bound: common upper bound on mapped strengths for normalization
     :return: by default, logarithmic score using n as the divisor even for a partial spectrum
     """
-    graph = _measure_input(graph, 'natural_connectivity', kwargs)
+    graph = _measure_input(graph, 'natural_connectivity', kwargs, k=k, backend=backend,
+                           use_gpu=use_gpu, min_gpu_nodes=min_gpu_nodes)
     normalized = _normalized(graph, kwargs, 'strength')
     if len(graph) == 0:
         return 0
 
     lam = get_adjacency_spectrum(
-        graph, edge_fields=kwargs.get('edge_fields'), k=k, which='LA', eigvals_only=True, backend=backend,
-        min_gpu_nodes=min_gpu_nodes, use_gpu=use_gpu,
+        graph, edge_fields=kwargs.get('edge_fields'), k=k, which='LA', eigvals_only=True, backend=kwargs['backend'],
+        min_gpu_nodes=min_gpu_nodes,
         operation='natural_connectivity'
     )
 
@@ -696,11 +748,16 @@ def spectral_scaling(
     Compare the leading eigenvector with odd closed-walk centrality :cite:`estrada2006network`.
 
     :param graph: undirected NetworkX graph
-    :param use_gpu: legacy Boolean alias for backend
+    :param use_gpu: deprecated Boolean alias. Use backend instead.
     :param k: number of retained adjacency modes. Infinity keeps all modes.
     :return: root-mean-square base-10 log residual, or None when the logarithms are undefined
     """
-    graph = _measure_input(graph, 'spectral_scaling', kwargs)
+    graph = _measure_input(graph, 'spectral_scaling', kwargs, k=k, backend=backend,
+                           use_gpu=use_gpu, min_gpu_nodes=min_gpu_nodes)
+    return _scaling(graph, k, min_gpu_nodes, 'spectral_scaling', kwargs)
+
+
+def _scaling(graph, k, min_gpu_nodes, operation, kwargs):
     _require_unnormalized(kwargs)
     # Odd closed walks vanish on bipartite graphs. Round-off in the
     # eigenvector expansion can otherwise produce a spurious finite log.
@@ -712,9 +769,9 @@ def spectral_scaling(
         return None
 
     lam, u = get_adjacency_spectrum(
-        graph, edge_fields=kwargs.get('edge_fields'), k=k, which='LM', eigvals_only=False, backend=backend,
-        min_gpu_nodes=min_gpu_nodes, use_gpu=use_gpu,
-        operation=kwargs.get('operation', 'spectral_scaling')
+        graph, edge_fields=kwargs.get('edge_fields'), k=k, which='LM', eigvals_only=False, backend=kwargs['backend'],
+        min_gpu_nodes=min_gpu_nodes,
+        operation=operation
     )
 
     idx = np.abs(lam).argsort()[::-1]  # sort descending magnitude
@@ -752,16 +809,13 @@ def generalized_robustness_index(
     Estimate spectral scaling from the adjacency modes of largest magnitude :cite:`malliaros2012fast`.
 
     :param graph: undirected NetworkX graph
-    :param use_gpu: legacy Boolean alias for backend
+    :param use_gpu: deprecated Boolean alias. Use backend instead.
     :param k: number of retained adjacency modes. Infinity keeps all modes.
     :return: root-mean-square base-10 log residual, or None when the logarithms are undefined
     """
-    graph = _measure_input(graph, 'generalized_robustness_index', kwargs)
-    return spectral_scaling(
-        graph, k=k, backend=backend, use_gpu=use_gpu,
-        min_gpu_nodes=min_gpu_nodes,
-        operation='generalized_robustness_index', **kwargs
-    )
+    graph = _measure_input(graph, 'generalized_robustness_index', kwargs, k=k, backend=backend,
+                           use_gpu=use_gpu, min_gpu_nodes=min_gpu_nodes)
+    return _scaling(graph, k, min_gpu_nodes, 'generalized_robustness_index', kwargs)
 
 
 '''
@@ -769,15 +823,20 @@ Laplacian Spectral Measures
 '''
 
 
-def algebraic_connectivity(graph, **kwargs):
+def algebraic_connectivity(graph, laplacian='combinatorial', **kwargs):
     """Find the second-smallest eigenvalue of the combinatorial Laplacian :cite:`fiedler1973algebraic,ellens2013graph`.
 
     :param graph: undirected NetworkX graph
+    :param laplacian: combinatorial or degree-normalized ('normalized') Laplacian
     :param normalized: divide by the complete graph value at the maximum conductance
     :param weight_bound: common upper bound on mapped conductances for normalization
     :return: eigenvalue in conductance units, or a dimensionless ratio when normalized
     """
-    graph = _measure_input(graph, 'algebraic_connectivity', kwargs)
+    graph = _measure_input(graph, 'algebraic_connectivity', kwargs, laplacian=laplacian)
+    if laplacian == 'normalized':
+        from graph_tiger.structure import _laplacian_connectivity
+        value = _laplacian_connectivity(graph, kwargs['edge_fields'])
+        return _value(value, kwargs) if value is not None else None
     normalized = _normalized(graph, kwargs, 'conductance')
     if len(graph) < 2 or not nx.is_connected(graph):
         return 0
@@ -786,22 +845,30 @@ def algebraic_connectivity(graph, **kwargs):
     lam = get_laplacian_spectrum(
         graph, edge_fields=fields, k=2, backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
-        use_gpu=kwargs.get('use_gpu'),
         operation='algebraic_connectivity'
     )
 
     return _value(lam[1] / len(graph) if normalized else lam[1], kwargs)
 
 
-def num_spanning_trees(graph, k=np.inf, **kwargs):
+def num_spanning_trees(graph, k=np.inf, log=False, weight_unit=None, **kwargs):
     """
     Multiply the nonzero Laplacian eigenvalues and divide by the number of vertices on a connected graph :cite:`baras2009efficient,ellens2013graph`.
 
     :param graph: undirected NetworkX graph
     :param k: number of retained eigenvalues, including the zero mode. Infinity keeps all modes.
-    :return: floating-point tree count or sum of products of tree conductances
+    :param log: compute the natural logarithm directly from a grounded determinant
+    :param normalized: divide the log count by the node count. Requires log=True.
+    :param weight_unit: positive conductance unit for a normalized weighted log count
+    :return: tree count or sum of products of conductances, optionally on a log scale
     """
-    graph = _measure_input(graph, 'number_spanning_trees', kwargs)
+    if weight_unit is not None:
+        kwargs['weight_unit'] = weight_unit
+    graph = _measure_input(graph, 'number_spanning_trees', kwargs, k=k, log=log)
+    if log:
+        value = _electrical(graph, 'log_spanning_trees', kwargs['edge_fields'].get('conductance'),
+                            normalized=kwargs.get('normalized', False), weight_unit=weight_unit)
+        return _value(value, kwargs) if value is not None else None
     _require_unnormalized(kwargs)
     if len(graph) == 0:
         return 0
@@ -813,23 +880,30 @@ def num_spanning_trees(graph, k=np.inf, **kwargs):
     lam = get_laplacian_spectrum(
         graph, edge_fields=kwargs.get('edge_fields'), k=max(8, k), tol=1e-12,
         backend=kwargs.get('backend', 'cpu'), min_gpu_nodes=kwargs.get('min_gpu_nodes'),
-        use_gpu=kwargs.get('use_gpu'), operation='number_spanning_trees'
+        operation='number_spanning_trees'
     )
     num_trees = np.prod(lam[1:_retained(k, len(lam))]) / len(graph)
 
     return _value(float(num_trees), kwargs)
 
 
-def effective_resistance(graph, k=np.inf, **kwargs):
+def effective_resistance(graph, k=np.inf, source=None, target=None, **kwargs):
     """
     Sum effective resistance over all unordered pairs of vertices :cite:`ellens2013graph,ellens2011effective,ghosh2008minimizing`.
 
     :param graph: undirected NetworkX graph
     :param k: number of retained eigenvalues, including the zero mode. Infinity keeps all modes.
-    :param normalized: divide by the number of unordered pairs (None without pairs)
+    :param source: first node for pair resistance. Supply both endpoints or neither.
+    :param target: second node for pair resistance
+    :param normalized: divide the total by the number of unordered pairs (None without pairs)
     :return: by default, Kirchhoff index in reciprocal conductance units, infinite for disconnected graphs
     """
-    graph = _measure_input(graph, 'effective_resistance', kwargs)
+    if source is not None or target is not None:
+        kwargs.update(source=source, target=target)
+    graph = _measure_input(graph, 'effective_resistance', kwargs, k=k)
+    if source is not None:
+        value = _electrical(graph, 'pair_resistance', kwargs['edge_fields'].get('conductance'), source, target)
+        return _value(value, kwargs) if value is not None else None
     normalized = _normalized(graph, kwargs)
     if len(graph) <= 1:
         return None if normalized else 0
@@ -841,7 +915,6 @@ def effective_resistance(graph, k=np.inf, **kwargs):
     lam = get_laplacian_spectrum(
         graph, edge_fields=kwargs.get('edge_fields'), k=max(8, k), tol=1e-12, backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
-        use_gpu=kwargs.get('use_gpu'),
         operation='effective_resistance'
     )
     trace = np.sum(1.0 / lam[1:_retained(k, len(lam))])

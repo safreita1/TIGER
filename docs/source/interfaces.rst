@@ -3,6 +3,10 @@
 Choosing a function
 ===================
 
+Use a measure to describe the current graph, evaluation to score a
+proposed change and optimization to choose among changes. The same measure
+can serve all three purposes.
+
 A town can add one link to the line **0 – 1 – 2 – 3 – 4**. Count each
 link as one hop. Passengers always take the route with the fewest hops.
 

@@ -1,7 +1,12 @@
 Scheduling interventions
 ========================
 
-First prescribe a change at a known time. Next let the crew respond to an observation. Finally choose where to observe a process when its source is uncertain.
+A scheduled action depends on the time. A response to an observation also
+depends on what the network reveals. Delays in detection can therefore
+change which interventions are still useful.
+
+First schedule a change, then let a crew respond to an observation.
+Finally choose where to monitor a process whose source is uncertain.
 
 .. rst-class:: lesson-start
 
@@ -20,12 +25,11 @@ About 20 minutes · Builds on :doc:`Ordered actions <tutorial-protection>`
 Open a bypass during a cascade
 ------------------------------
 
-What if a junction has already failed? Traffic between S and T normally
-passes through A or B. Losing A sends more traffic through B, which may
-then overload. A third route, S–C–D–T, takes three hops and carries
-no S–T traffic while a two-hop route remains. The six sites give
-6 × 5 / 2 = 15 pairs. A direct link from S to T can relieve pressure
-on B.
+Traffic between S and T normally passes through A or B. Losing A sends
+more traffic through B, which may then overload. A third route, S–C–D–T,
+takes three hops and carries no S–T traffic while a two-hop route remains.
+The six sites give 6 × 5 / 2 = 15 pairs. A direct link from S to T can
+relieve pressure on B.
 
 In this Motter–Lai simulation, each site can handle 120% of its original
 shortest-path load. After A fails, open the bypass immediately, wait one
@@ -52,12 +56,12 @@ Run ``python 05_timing.py`` from the :doc:`tutorial folder <plans>` after extrac
 Find and repair a failed link
 -----------------------------
 
-So far the crew knew which link to build. What if it has to find
-the damage first? Use a line of five stations with a two-minute trip between
-neighbors. The end-to-end trip takes 4 × 2 = 8 minutes. In each of
-ten trials, one link fails. The ``observe`` function compares the
-damaged line with the original and sends the list of missing links
-to ``repair``. The crew restores the link and its travel time.
+A scheduled bypass has a fixed location. A repair depends on which link
+failed. Here five stations form a line with a two-minute trip between
+neighbors. The end-to-end trip takes 4 × 2 = 8 minutes. In each of ten
+trials, one link fails. The ``observe`` function compares the damaged line
+with the original and sends the list of missing links to ``repair``. The
+crew restores the link and its travel time.
 
 After the repair, the diameter is back to eight minutes and the network
 has recovered all of its original efficiency. Those final scores hide
@@ -81,8 +85,9 @@ Run ``python 11_observed_response.py`` in the same folder.
 Reduce detection delay with one monitor
 ---------------------------------------
 
-The repair crew received a complete list of missing links. Suppose
-we can observe only one site. Where should we watch?
+The repair crew received a complete list of missing links. With a single
+monitor, the location of that monitor determines how soon the crew learns
+about a problem.
 
 An infection starts at either end of a five-site line. A monitor detects
 it only when it reaches the monitored site. You have to choose the site
@@ -107,13 +112,14 @@ Run ``python 13_monitoring.py`` in the same folder.
 Checking the result
 -------------------
 
-Read the three scripts as different decisions. Opening the bypass
-immediately saves ten pairs at round five. Waiting one or two rounds
-leaves six or one. A missing-link report lets the crew restore the
-eight-minute path, though only three links worked during the outage.
-The middle monitor sees either endpoint source within two rounds.
+Opening the bypass immediately saves ten pairs at round five. Waiting one
+or two rounds leaves six or one. A missing-link report lets the crew
+restore the eight-minute path, though only three links worked during the
+outage. The middle monitor sees either endpoint source within two rounds.
 
-Read events in order, including events with the same timestamp. Count a missed detection separately before assigning it a delay penalty.
+Events with the same timestamp still run in the order listed. A missed
+detection carries a penalty, so its recorded score can exceed the length
+of the observation window.
 
 **Try it.** In ``05_timing.py`` change the last delay from two to
 three and update the printed label. The expression ``5 - (delay or 0)``

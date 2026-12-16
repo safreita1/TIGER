@@ -1,9 +1,12 @@
 Drawing a network
 =================
 
-Return to the :doc:`four-station line <first-analysis>`. When station 1
-closes, what happens to station 0? Keeping the stations in the same
-positions in both drawings makes it easy to spot the missing links.
+A network drawing shows which links connect each node to the rest of the
+graph. Keeping each node in the same position across drawings makes it
+easier to see which links a failure removes.
+
+The two views of the :doc:`four-station line <first-analysis>` use the
+same positions before and after station 1 closes.
 
 .. figure:: _static/lessons/stations.svg
    :alt: Four stations in order. After station 1 closes, station 0 is isolated and 2 and 3 remain linked.
@@ -22,14 +25,13 @@ positions in both drawings makes it easy to spot the missing links.
 Labeling edges
 --------------
 
-The drawing shows the order of the stops. Can you tell which part
-of the trip takes the longest?
+Edge labels let you show travel times without changing the layout.
+Here the stations are evenly spaced, but travel times between
+successive stops vary from two to eight minutes.
 
-Suppose the train takes 2 minutes from 0 to 1, 8 minutes from 1 to 2
-and 3 minutes from 2 to 3. Keep the stations evenly spaced and label
-each link with its travel time. In NetworkX, ``pos`` gives each station
-an (x, y) position. Using the station number for x and zero for y
-places all four stops on one horizontal line.
+In NetworkX, ``pos`` maps each station to its (x, y) coordinates.
+The ``labels`` dictionary maps each pair of adjacent stations to the
+text displayed on the link between them.
 
 .. code-block:: python
 
@@ -51,16 +53,17 @@ places all four stops on one horizontal line.
    :width: 560px
    :align: center
 
-   In ``travel-times.png``, the middle link takes eight minutes, longer
-   than the other two combined.
+   The trip from station 1 to station 2 accounts for eight of the
+   thirteen minutes on the line.
 
 The labels are for display. To calculate travel times, store the
 minutes as numbers on the edges and :ref:`use them as distances
 <graph-weights>`.
 
-Suppose a bus replaces the train between stations 1 and 2. The trip
-now takes 30 minutes instead of eight. Every station is still reachable.
-:doc:`How much service have passengers lost? <robustness>`
+Closing the link between stations 1 and 2 splits the line into
+two groups, **0–1** and **2–3**.
+Adding a link between 0 and 3 :doc:`closes the ring <tutorial-spectra>`
+and gives stations 1 and 2 a second route.
 
 .. rst-class:: practice
 

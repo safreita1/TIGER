@@ -22,9 +22,9 @@ Epidemic simulations
 SIS, SIR and SI models
 ----------------------
 
-Start with a contact network and a set of infected people. Each step gives
-infected people a chance to transmit the disease and, if the model allows
-it, to recover. What happens after a recovery?
+Each step gives infected people a chance to transmit the disease to their
+contacts. The models differ in whether people recover and whether recovery
+confers immunity.
 
 .. _epidemics-sis-model:
 
@@ -78,10 +78,13 @@ SI without recovery
 Infected and recovered counts
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-On a triangle of three people, let one start infected. Every
-contact transmits and every infected person recovers in the same
-round. Both changes take effect **at the end** of the round.
-What do the two models report?
+The infected count tracks the current outbreak. The recovered count in
+SIR records how many people have already passed through infection.
+
+On a triangle of three people, let one start infected. Every contact
+transmits and every infected person recovers in the same round. Both
+changes take effect **at the end** of the round. Reinfection first affects
+the count in the second round.
 
 * After round one, the two neighbors are infected and the original
   patient has recovered. In either model, **prevalence** is 2/3.
@@ -111,35 +114,20 @@ counts people who have recovered or were already immune. Read
 The SIR curve rises from zero to three as everyone recovers.
 To calculate **SIR prevalence**, divide the number currently
 infected by three. It goes from 1/3 to 2/3 to zero, even though
-all three people caught the infection. With vaccination, subtract the number immune at the
-start before counting recoveries due to infection.
+all three people caught the infection. With vaccination, subtract
+the number immune at the start before counting recoveries due to
+infection.
 
-What happens when a contact can fail to transmit? Return to the
-karate club. A single run now depends on the starting person and
-the chance outcomes of each contact.
+The sketches show why the choice of count matters over a longer
+outbreak. In SIS, reinfection can keep the infected count above zero.
+In SIR, recoveries accumulate even as the infected count falls.
 
 .. raw:: html
 
-   <div class="call"><strong>Parameters.</strong> <code>b</code> is the per-step transmission probability to each susceptible neighbor, <code>d</code> is the per-step recovery probability for each infected node, and <code>c</code> sets the starting fraction. TIGER selects <code>floor(c × n)</code> people at random before vaccination. On the 34-member karate club graph, 0.05 × 34 = 1.7 rounds down to one initial infection.</div>
-   <p>Use each club link as a possible contact. For illustration, give every contact an 8% chance of transmission per step and each infected person a 20% chance of recovery. Run each model 100 times for 150 steps. These probabilities are assumptions for the example.</p>
-   <pre><span class="kw">from</span> graph_tiger.diffusion <span class="kw">import</span> Diffusion
-   <span class="kw">from</span> graph_tiger.graphs <span class="kw">import</span> karate
-
-   G = karate()
-   sis = Diffusion(G, model=<span class="st">"SIS"</span>, runs=100, steps=150,
-                   b=0.08, d=0.20, c=0.05, seed=17)
-   sir = Diffusion(G, model=<span class="st">"SIR"</span>, runs=100, steps=150,
-                   b=0.08, d=0.20, c=0.05, seed=17)
-   sis_curve = sis.run_simulation()
-   sir_curve = sir.run_simulation()
-   print("SIS mean infected at the final step", sis_curve[-1])
-   print("SIR mean recovered at the final step", sir_curve[-1])</pre>
-   <p>At step 150 the recorded SIS runs averaged 7.77 current infections among 34 members. That gives a mean prevalence of 7.77 / 34, about <strong>23%</strong>. The SIR runs averaged 11.04 recoveries by then. Dividing that count by 34 gives the fraction who recovered. To measure SIR prevalence, divide each run’s current infected count by 34 and average those fractions.</p>
-   <p>Imagine that everyone has recovered. The infected count falls to zero, but the SIR recovered count stays high. The sketches show how both can be true.</p>
    <div class="figure"><svg viewBox="0 0 900 290" width="100%" aria-label="SIS and SIR trajectories">
    <g transform="translate(35 20)"><text x="175" y="15" text-anchor="middle" font-weight="700">SIS: infection may persist</text><path d="M0 230H360M0 230V35" stroke="#607a80" stroke-width="2"/><path d="M0 215C55 65 105 68 145 135S225 183 270 130S330 98 360 122" fill="none" stroke="#c54c54" stroke-width="7"/><text x="155" y="270">time</text><text x="18" y="55" fill="#c54c54">infected</text></g>
    <g transform="translate(505 20)"><text x="175" y="15" text-anchor="middle" font-weight="700">SIR: outbreak ends</text><path d="M0 230H360M0 230V35" stroke="#607a80" stroke-width="2"/><path d="M0 218C75 205 95 48 170 72S245 197 360 222" fill="none" stroke="#c54c54" stroke-width="7"/><path d="M0 227C95 222 130 168 190 110S295 64 360 62" fill="none" stroke="#3979aa" stroke-width="7"/><text x="155" y="270">time</text><text x="250" y="47" fill="#3979aa">recovered</text><text x="218" y="202" fill="#c54c54">infected</text></g></svg>
-   <div class="cap">Schematic trajectories, not simulation results. SIS permits reinfection; SIR recovery accumulates as the outbreak ends.</div></div>
+   <div class="cap">Illustrative curves. Red shows current infections and blue shows recoveries.</div></div>
 
 .. _epidemics-simulation-rule:
 
@@ -152,7 +140,9 @@ the chance outcomes of each contact.
 Time steps and transition probabilities
 ---------------------------------------
 
-The curves depend on who can infect whom during one step and on how long that step lasts.
+On the triangle every contact transmitted infection. When transmission
+is uncertain, the chance of infection depends on the number of infectious
+contacts and the duration of a step.
 
 .. _epidemics-transition:
 
@@ -236,7 +226,7 @@ probabilities. With ``d=0`` TIGER reports infinity.
 
    s = \lambda_{\max}(A)\,\frac{b}{d}
 
-On the :doc:`four-site ring <adjacency>` the radius is 2. With
+On the :doc:`four-site ring <tutorial-spectra>` the radius is 2. With
 ``b=0.08`` and ``d=0.20``, effective strength is 2 × 0.08 / 0.20 = **0.8**.
 Doubling transmission raises it to **1.6**. In a simple approximation
 to early SIS spread, values below one predict declining infections
@@ -260,9 +250,20 @@ stores each contact’s transmission probability. The effective strength is
 Initial conditions and results
 ------------------------------
 
-.. raw:: html
+The starting fraction ``c`` gives ``floor(c × n)`` initial infections
+among ``n`` people. TIGER chooses those people at random before
+vaccination. Repeating a run lets you see how much the outcome depends
+on the starting group and on chance transmission and recovery.
 
-   <p><code>run_single_sim()</code> returns one trajectory and leaves its per-step state in <code>sim_info</code>. A second call continues the same outbreak. Call <code>reset_simulation()</code> first to begin an independent outbreak. <code>run_simulation()</code> runs the requested number of realizations and returns their mean primary trajectory.</p><p>In a single SIR run, <code>sim_info[t]["failed"]</code> counts the people currently infected and <code>sim_info[t]["recovered"]</code> counts everyone immune. Subtract the number immune at time zero to count new recoveries. Use repeated runs when reporting extinction probability, peak prevalence, outbreak size, or uncertainty. A mean curve alone does not show the distribution of outcomes.</p>
+Use ``run_single_sim()`` for one trajectory. A second call continues
+the outbreak. Call ``reset_simulation()`` first for a fresh start.
+In SIR, ``sim_info[t]["failed"]`` counts current infections and
+``sim_info[t]["recovered"]`` counts everyone immune at step ``t``.
+
+Use ``run_simulation()`` for the mean curve across runs. To estimate
+how often an outbreak dies out, keep the individual outcomes. The
+:doc:`epidemic tutorial <tutorial-epidemic>` compares the two models
+using the same definition of prevalence.
 
 .. _epidemics-interventions:
 

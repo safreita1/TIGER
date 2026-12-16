@@ -1,0 +1,340 @@
+"""Resolve scalar graph measures before a simulation or an experiment starts."""
+
+from difflib import get_close_matches
+import math
+from numbers import Integral, Real
+
+import networkx as nx
+import numpy as np
+
+from graph_tiger._edge_fields import require_undirected
+from graph_tiger.indices import cut_indices, _resistance_decrease
+from graph_tiger.measures import (measures, _DIRECTED_MEASURES, _GPU_CAPABLE_MEASURES, _in_bound_units,
+                                  _normalized, _validate_references)
+from graph_tiger.service import delivery, pair_service
+from graph_tiger.structure import structural_scores
+
+
+# Legacy names remain usable as separate result keys, including on plan replay.
+ALIASES = {
+    'log_spanning_trees': ('number_spanning_trees', {'log': True}),
+    'normalized_laplacian_connectivity': ('algebraic_connectivity', {'laplacian': 'normalized'}),
+    'relative_spectral_gap': ('spectral_gap', {'relative': True}),
+    'largest_component_fraction': ('largest_connected_component', {'normalized': True}),
+    'reachable_pair_fraction': ('reachable_pairs', {'normalized': True}),
+    'pair_resistance': ('effective_resistance', {})
+}
+
+CUTS = {'edge_expansion', 'toughness', 'scattering_number', 'vertex_integrity', 'vertex_tenacity'}
+DEMAND = {'delivered', 'lost_demand', 'reachable_demand', 'delivery_fraction', 'requested'}
+ROUTES = {'retained_efficiency', 'detour_fraction'}
+COMPARISONS = ROUTES | {'resistance_decrease', 'reachable_pair_retention', 'reference_pair_fraction',
+                        'reference_efficiency_ratio', 'operating_fraction', 'operating_edge_fraction',
+                        'available_capacity_fraction'}
+
+# Options specific to each score. An asterisk marks a required argument.
+_OPTIONS = {
+    'number_spanning_trees': 'k log weight_unit', 'effective_resistance': 'k source target',
+    'algebraic_connectivity': 'laplacian', 'spectral_gap': 'relative',
+    'average_vertex_betweenness': 'k', 'average_edge_betweenness': 'k',
+    'natural_connectivity': 'k', 'spectral_scaling': 'k', 'generalized_robustness_index': 'k',
+    'diameter': 'distance_block_size', 'average_distance': 'distance_block_size',
+    'average_inverse_distance': 'distance_block_size',
+    'triangle_support': '*edge normalized', 'specified_pair_reachability': '*pairs',
+    'disjoint_paths': '*source *target kind', 'eccentricity': '*node',
+    'alternative_betweenness': 'node edge *k q normalized n_jobs',
+    'vertex_score': '*node *kind', 'edge_score': '*edge *kind',
+    'modularity': '*communities', 'boundary_size': '*group', 'conductance': 'group limit',
+    'subgraph_size': '*kind *k', 'fault_tolerant_routes': '*hops *failures limit',
+    'radius': '', 'relative_conductance': 'weight_bound',
+    'component_count': 'normalized', 'reachable_pairs': 'normalized',
+    'bridges': 'normalized', 'articulation_points': 'normalized',
+    'retained_efficiency': 'block_size', 'detour_fraction': 'stretch block_size'
+}
+_OPTIONS.update(dict.fromkeys(CUTS, 'limit'))
+_OPTIONS['vertex_integrity'] += ' normalized'
+_OPTIONS.update(dict.fromkeys(DEMAND, '*trips routes blocked_nodes blocked_edges node_capacity shared_capacity'))
+_CENTRALITY = {
+    'degree': '', 'core': '', 'strength': 'normalized weight_bound',
+    'harmonic': 'normalized ideal_efficiency sources',
+    'eigenvector': 'max_iter tol nstart sum_one',
+    'katz': 'alpha beta max_iter tol nstart normalized sum_one',
+    'pagerank': 'alpha personalization max_iter tol nstart dangling',
+    'betweenness': 'k normalized endpoints'
+}
+_CORE = {'normalized', 'weight_bound', 'ideal_efficiency', 'min_gpu_nodes'}
+_KNOWN = {key.lstrip('*') for spec in [*_OPTIONS.values(), *_CENTRALITY.values()] for key in spec.split()}
+_KNOWN.update(_CORE | {'weight', 'weight_kind', 'distance', 'reference', 'raw', 'backend', 'seed', 'use_gpu',
+                       'edge_fields', 'timeout', 'miss'})
+
+
+def names():
+    return set(measures) | set(structural_scores) | set(_OPTIONS) | COMPARISONS | set(ALIASES)
+
+
+def resolve(name, options):
+    if name not in ALIASES:
+        return name, options
+    canonical, defaults = ALIASES[name]
+    for key, value in defaults.items():
+        if key in options and options[key] != value:
+            raise ValueError(f'{name} requires {key}={value!r}')
+    if name == 'pair_resistance' and not {'source', 'target'}.intersection(options):
+        raise TypeError('pair_resistance requires source and target')
+    return canonical, {**defaults, **options}
+
+
+def _arguments(name, options):
+    spec = _OPTIONS.get(name, '').split()
+    for key in spec:
+        if key.startswith('*') and key[1:] not in options:
+            raise TypeError(f"{name} requires you to supply {key[1:]}")
+    allowed = {key.lstrip('*') for key in spec}
+    if name in measures:
+        allowed.update(_CORE)
+    if 'kind' in options and not isinstance(options['kind'], str):
+        raise TypeError('kind must be a string')
+    if name in ('vertex_score', 'edge_score'):
+        kind = options['kind']
+        if name == 'edge_score':
+            if kind == 'betweenness':
+                allowed.update(('normalized', 'k'))
+            elif kind not in ('degree', 'product', 'sum', 'min', 'max'):
+                raise ValueError('unknown edge score')
+        elif kind not in _CENTRALITY:
+            raise ValueError('unknown vertex score')
+        else:
+            allowed.update(_CENTRALITY[kind].split())
+    for key in options:
+        if key in ('weight', 'weight_kind', 'distance'):
+            raise ValueError('use edge_fields for edge attributes')
+        if key not in allowed:
+            if key in _KNOWN:
+                raise ValueError(f"{name} does not support '{key}' with these options")
+            match = get_close_matches(str(key), sorted(allowed or _KNOWN), n=1)
+            hint = f" Did you mean '{match[0]}'?" if match else ''
+            raise TypeError(f"Unknown parameter '{key}' for {name}.{hint}")
+
+
+def validate(graph, name, options, fields, backend):
+    """Validate without computing the score, including on empty graphs."""
+    if name not in _DIRECTED_MEASURES and name not in DEMAND and name not in (
+            'specified_pair_reachability', 'modularity', 'disjoint_paths'):
+        require_undirected(graph, name)
+    if name not in measures and (graph.is_multigraph() or nx.number_of_selfloops(graph)):
+        raise ValueError(f'{name} requires a simple graph without loops')
+    if not isinstance(backend, str):
+        raise TypeError('backend must be a string')
+    if backend not in ('auto', 'cpu', 'gpu'):
+        raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
+    _arguments(name, options)
+    for key in ('log', 'normalized', 'relative', 'sum_one', 'endpoints', 'shared_capacity'):
+        if key in options and not isinstance(options[key], (bool, np.bool_)):
+            raise TypeError(f'{key} must be a boolean')
+    for key in ('k', 'q', 'limit', 'block_size', 'distance_block_size', 'min_gpu_nodes', 'max_iter',
+                'hops', 'failures', 'n_jobs'):
+        if key not in options:
+            continue
+        value = options[key]
+        if value is None and key in ('q', 'min_gpu_nodes'):
+            continue
+        if key == 'k' and isinstance(value, Real) and value == math.inf and name in measures:
+            continue
+        if not isinstance(value, Integral) or isinstance(value, (bool, np.bool_)):
+            raise TypeError(f'{key} must be an integer')
+        if key == 'n_jobs' and value == -1:
+            continue
+        if key == 'k' and name == 'subgraph_size' and options['kind'] in ('core', 'shell') and value == 0:
+            continue
+        if value < (0 if key in ('failures', 'min_gpu_nodes') else 1):
+            raise ValueError(f'invalid {key} for {name}')
+    for key in ('alpha', 'tol', 'stretch'):
+        if key not in options:
+            continue
+        value = options[key]
+        if isinstance(value, bool) or not isinstance(value, Real):
+            raise TypeError(f'{key} must be a number')
+        if not math.isfinite(value) or (key == 'tol' and value <= 0) or (key == 'stretch' and value < 1):
+            raise ValueError(f'invalid {key} for {name}')
+        if key == 'alpha' and options.get('kind') == 'pagerank' and not 0 <= value < 1:
+            raise ValueError('PageRank requires alpha in [0, 1)')
+    if name == 'subgraph_size' and options['kind'] not in ('core', 'shell', 'truss', 'vertex', 'edge'):
+        raise ValueError('unknown subgraph kind')
+    if options.get('kind') == 'truss' and options['k'] < 2:
+        raise ValueError('truss requires k >= 2')
+    if name == 'disjoint_paths' and options.get('kind', 'vertex') not in ('vertex', 'edge'):
+        raise ValueError('unknown path kind')
+    if options.get('k') == 1 and len(graph) > 1 and (name == 'average_vertex_betweenness' or
+            (name == 'vertex_score' and options['kind'] == 'betweenness')):
+        raise ValueError('sample at least two sources for vertex betweenness')
+    normalized = options.get('normalized', False)
+    pair = name == 'effective_resistance' and ('source' in options or 'target' in options)
+    if pair and (options.get('source') is None or options.get('target') is None):
+        raise ValueError('pair resistance requires both source and target')
+    logged = options.get('log', False)
+    if (logged or pair) and options.get('k', math.inf) != math.inf:
+        raise ValueError('log tree counts and pair resistance require an exact calculation without k')
+    if 'weight_unit' in options:
+        if not logged or not normalized or 'conductance' not in fields:
+            raise ValueError('weight_unit requires normalized weighted log tree counts')
+        unit = options['weight_unit']
+        if isinstance(unit, bool) or not isinstance(unit, Real) or not math.isfinite(unit) or unit <= 0:
+            raise ValueError('weight_unit must be finite and positive')
+    laplacian = options.get('laplacian', 'combinatorial')
+    if not isinstance(laplacian, str):
+        raise TypeError('laplacian must be a string')
+    if laplacian not in ('combinatorial', 'normalized'):
+        raise ValueError('laplacian must be combinatorial or normalized')
+    if normalized and (pair or options.get('relative') or laplacian == 'normalized' or
+                       name in ('spectral_scaling', 'generalized_robustness_index') or
+                       (name == 'number_spanning_trees' and not logged)):
+        raise ValueError(f'normalized=True is not supported for this form of {name}')
+    if name == 'available_capacity_fraction' and 'capacity' not in fields:
+        raise ValueError('available_capacity_fraction requires a capacity field')
+    if name == 'alternative_betweenness' and (options.get('node') is None) == (options.get('edge') is None):
+        raise ValueError('alternative_betweenness requires a node or edge for scalar evaluation')
+    if backend == 'gpu':
+        if graph.is_directed():
+            raise ValueError('directed scores require the CPU')
+        if name not in _GPU_CAPABLE_MEASURES | {'relative_conductance'} or logged or pair or laplacian == 'normalized':
+            raise ValueError(f"measure '{name}' has no GPU implementation and requires the CPU")
+        if (('distance' in fields and name in ('average_vertex_betweenness', 'average_edge_betweenness',
+                                               'diameter', 'average_distance', 'average_inverse_distance'))
+                or ('strength' in fields and name == 'average_clustering_coefficient')):
+            raise ValueError('weighted distances, centrality and clustering require the CPU')
+    role = _validate_references(name, options)
+    if normalized or name == 'relative_conductance':
+        if name == 'average_inverse_distance' and options.get('ideal_efficiency') is None:
+            raise ValueError('normalized inverse distance requires ideal_efficiency')
+        if name == 'average_clustering_coefficient' and options.get('weight_bound') is None:
+            raise ValueError('normalized clustering requires weight_bound')
+        _normalized(graph, dict(options, normalized=True, edge_fields=fields), role, directed=name in _DIRECTED_MEASURES)
+
+
+def prepare(graph, name, options, fields, backend, reference=None, timeout=None):
+    if timeout is not None:
+        if isinstance(timeout, bool) or not isinstance(timeout, Real):
+            raise TypeError('timeout must be a number of seconds')
+        if not 0 <= timeout < math.inf:
+            raise ValueError('timeout must be finite and nonnegative')
+    if not isinstance(name, str):
+        raise TypeError('measure must be a name')
+    if name not in measures and name not in names():
+        raise ValueError("measure '{}' is not implemented".format(name))
+    name, options = resolve(name, options)
+    if name in COMPARISONS and reference is None:
+        raise TypeError(f'{name} requires a reference graph')
+    validate(graph, name, options, fields, backend)
+    return name, options
+
+
+def _pairs(graph):
+    return sum(len(c) * (len(c) - 1) // 2 for c in nx.connected_components(graph))
+
+
+def _comparison(graph, reference, name, fields):
+    if name == 'resistance_decrease':
+        return _resistance_decrease(reference, graph, fields)
+    elif name == 'reachable_pair_retention':
+        total = _pairs(reference)
+        base = {v: i for i, component in enumerate(nx.connected_components(reference)) for v in component}
+        connected = 0
+        for component in nx.connected_components(graph):
+            counts = {}
+            for v in component:
+                if v in base:
+                    connected += counts.get(base[v], 0)
+                    counts[base[v]] = counts.get(base[v], 0) + 1
+        value = connected / total if total else None
+    elif name == 'reference_pair_fraction':
+        total = len(reference) * (len(reference) - 1) // 2
+        reached = 0
+        for component in nx.connected_components(graph):
+            count = sum(v in reference for v in component)
+            reached += count * (count - 1) // 2
+        value = reached / total if total else 0.
+    elif name == 'reference_efficiency_ratio':
+        def efficiency_sum(network):
+            return sum(1 / d for u in reference if u in network
+                       for v, d in nx.single_source_dijkstra_path_length(network, u, weight=fields.get('distance')).items()
+                       if d and v in reference)
+
+        original = efficiency_sum(reference)
+        value = efficiency_sum(graph) / original if original else None
+    elif name == 'operating_edge_fraction':
+        count = sum(graph.has_edge(u, v) for u, v in reference.edges())
+        value = count / reference.number_of_edges() if reference.number_of_edges() else None
+    elif name == 'available_capacity_fraction':
+        key = fields['capacity']
+        scale = max((data[key] for _, _, data in reference.edges(data=True)), default=0)
+        value = None
+        if scale:
+            installed = math.fsum(data[key] / scale for _, _, data in reference.edges(data=True))
+            available = math.fsum(min(data[key], graph[u][v][key]) / scale
+                                  for u, v, data in reference.edges(data=True) if graph.has_edge(u, v))
+            value = available / installed
+    elif name == 'operating_fraction':
+        value = len(set(graph) & set(reference)) / len(reference) if reference else None
+    return value
+
+
+def calculate(graph, name, options, fields, backend, seed, raw, reference, cache):
+    """Share grouped results only within one observation of one graph."""
+    if name in measures:
+        if name == 'generalized_robustness_index' and 'k' not in options:
+            options = dict(options, k=math.inf)
+        return measures[name](graph, raw=raw, backend=backend, seed=seed, edge_fields=fields, **options)
+    if name in DEMAND:
+        key = ('delivery', id(options))
+        if key not in cache:
+            cache[key] = delivery(graph, edge_fields=fields, **options)
+        return cache[key][name]
+    if name in ROUTES:
+        key = ('routes', options.get('block_size', 256), options.get('stretch', 1.5))
+        if key not in cache:
+            cache[key] = pair_service(reference, graph, fields, **options)
+        return cache[key][name]
+    if name in COMPARISONS:
+        return _comparison(graph, reference, name, fields)
+    if name in CUTS:
+        limit = options.get('limit', 16)
+        if not graph:
+            return None
+        if limit not in cache:
+            cache[limit] = cut_indices(graph, limit=limit, edge_fields=fields)
+        value = cache[limit][name]
+        return value / len(graph) if options.get('normalized') else value
+    if name in structural_scores:
+        if name in ('vertex_score', 'edge_score', 'alternative_betweenness', 'eccentricity',
+                    'modularity', 'boundary_size', 'conductance', 'weighted_transitivity'):
+            options = dict(options, edge_fields=fields)
+        if name == 'alternative_betweenness' or options.get('kind') == 'betweenness':
+            options = dict(options, seed=seed)
+        return structural_scores[name](graph, **options)
+    if name == 'relative_conductance':
+        options = dict(options, normalized=True, edge_fields=fields)
+        _normalized(graph, options, 'conductance')
+        scaled, roles = _in_bound_units(graph, options, 'conductance')
+        total = measures['effective_resistance'](scaled, raw=True, edge_fields=roles, backend=backend)
+        return (len(graph) - 1) / total if len(graph) > 1 and math.isfinite(total) else None
+    if name == 'radius':
+        if not graph or not nx.is_connected(graph):
+            return None
+        paths = nx.all_pairs_dijkstra_path_length(graph, weight=fields.get('distance'))
+        return min(max(row.values()) for _, row in paths)
+    n = len(graph)
+    if name == 'reachable_pairs':
+        count = _pairs(graph)
+        return count / (n * (n - 1) // 2) if options.get('normalized') and n > 1 else count
+    if name == 'component_count':
+        count = nx.number_connected_components(graph)
+        if options.get('normalized'):
+            return (count - 1) / (n - 1) if n > 1 else None
+        return count
+    if name in ('bridges', 'articulation_points'):
+        count = sum(1 for _ in (nx.bridges(graph) if name == 'bridges' else nx.articulation_points(graph)))
+        if options.get('normalized'):
+            population = graph.number_of_edges() if name == 'bridges' else n
+            return count / population if population else None
+        return count
+    raise ValueError(f'unknown graph measure {name}')

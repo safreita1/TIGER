@@ -67,6 +67,17 @@ process models. One profile also checks every attack–defense pair.
 
    python -m pytest tests/experiments/scenarios/test_profiles.py
 
+To run all twelve profiles and print the number of policy pairs and
+simulations checked, use the following command from the checkout root.
+
+.. code-block:: console
+
+   python -m tests.experiments.scenarios.profiles
+
+The :download:`test and experiment guide <../../tests/README.md>`
+lists the other comparisons and their inputs, including the
+:ref:`search timing study <running-a-study>`.
+
 Checking graph support in a source checkout
 -------------------------------------------
 

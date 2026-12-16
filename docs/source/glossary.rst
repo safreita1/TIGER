@@ -6,12 +6,12 @@ Glossary and notation
    Robustness and vulnerability
       Robustness describes retained performance under a specified
       disruption. Vulnerability describes the loss. State the baseline
-      and the observation time. See :doc:`measures`.
+      and the observation time. See :doc:`robustness`.
 
    Reference population
       The sites or pairs used for comparison. A surviving pair fraction
       and a fraction of originally reachable pairs use different
-      denominators. See :doc:`reachability`.
+      denominators. See :ref:`pair counts <structural-scores>`.
 
    Edge fields
       The mapping from a role to the name of a stored edge attribute.
@@ -38,16 +38,16 @@ Glossary and notation
 
    Component
       A maximal set of mutually reachable sites. The largest connected
-      component (LCC) need not include all surviving nodes. See :doc:`reachability`.
+      component (LCC) need not include all surviving nodes. See `Connectivity and reachability <measures.html#connectivity-and-reachability>`__.
 
    Distance and efficiency
       Distance adds link lengths along a shortest path. Efficiency averages
-      reciprocal distances, giving disconnected pairs zero. See :doc:`distances`.
+      reciprocal distances, giving disconnected pairs zero. See `Global efficiency <measures.html#average-inverse-distance>`__.
 
    Strength and conductance
       Strength weights interactions. Electrical conductance weights the
       Laplacian. Cut conductance measures separation of a set. See
-      :ref:`weight roles <edge-weight-roles>` and :doc:`communities`.
+      :ref:`weight roles <edge-weight-roles>` and `cut conductance <measures.html#conductance>`__.
 
    Spectral radius and algebraic connectivity
       The adjacency spectral radius is the largest eigenvalue magnitude.

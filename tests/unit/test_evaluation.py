@@ -52,7 +52,7 @@ def test_normalized_observation_scope():
         assert scores['log_spanning_trees'] == (0 if n else None)
         assert scores['diameter'] == (0 if n else None)
 
-    # On a clique, removing a vertex reduces total resistance but increases the mean.
+    # On a clique, removing a vertex reduces effective resistance but increases the mean per pair.
     graph = nx.complete_graph(5)
     name = 'effective_resistance'
     assert optimize(graph, 'remove_node', 1, name, 'minimize')['spent'] == 1
@@ -136,7 +136,7 @@ def test_cut_and_distance_metrics_share_one_reference():
     expected = dict(edge_expansion=.5, toughness=.5, scattering_number=1, vertex_integrity=3,
                     vertex_tenacity=1.5, radius=2, bridges=3, articulation_points=2,
                     retained_efficiency=1., detour_fraction=1.)
-    with patch('graph_tiger.evaluation.cut_indices', wraps=cut_indices) as cuts:
+    with patch('graph_tiger._metrics.cut_indices', wraps=cut_indices) as cuts:
         report = evaluate(graph, metrics=list(expected))
     assert report['scores'] == expected and cuts.call_count == 1
 

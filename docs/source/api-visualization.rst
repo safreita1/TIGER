@@ -1,10 +1,10 @@
 Visualization API
 =================
 
-To plot a plan, first call ``evaluate`` with ``trace='graph'`` and
-pass the resulting report to ``plot_timeline``. The indices in
-``steps`` start at zero and refer to events. Several events can
-occur at the same time.
+A sequence of network drawings requires a record of the graph after each
+change. To plot a plan, call ``evaluate`` with ``trace='graph'`` and pass
+the resulting report to ``plot_timeline``. The indices in ``steps`` start
+at zero and refer to events. Several events can occur at the same time.
 See :doc:`snapshots` for a three-panel example.
 
 Plot a plan or timeline

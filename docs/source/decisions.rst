@@ -3,10 +3,13 @@
 Intervention planning
 =====================
 
-Before a storm, a crew could protect a junction. After the storm,
-they could instead repair whichever link actually failed. A plan selected
-with advance knowledge of the damage has an advantage that a real crew
-might never have.
+An intervention can use only the information available when the decision
+is made. Choosing a plan after seeing the damage can overstate the
+protection achievable in advance.
+
+For example, a crew choosing which junction to protect before a storm must
+account for several possible failures. A crew dispatched afterward can
+repair the junction that actually failed.
 
 What can the planner know?
 --------------------------
@@ -30,9 +33,9 @@ connected graph and ``'allow'`` when splits are permitted. A later
 outage can still split the network. The ``disconnected`` argument
 governs how the measurement handles that split.
 
-On the line 0–1–2–3, suppose we know station 1 will be targeted. The
-budget buys protection for station 1 or 2 before the attack. Count
-how many of the six original pairs can still travel.
+On the line 0–1–2–3, an attack targets station 1. A defender can protect
+either station 1 or station 2 before the attack. The score is the number
+of original station pairs that remain connected.
 
 .. code-block:: python
 
@@ -45,15 +48,15 @@ how many of the six original pairs can still travel.
    print(plan['actions'], plan['after'])
    assert plan['spent'] == 1 and plan['after'] == 6
 
-Protecting 1 blocks the closure and preserves all six pairs.
-Protecting 2 leaves only 2–3 connected. Knowing the target makes
-the choice easy. If either middle station might close, compare
-:doc:`both scenarios <scenarios>` before choosing.
+Protecting station 1 blocks the closure and preserves all six pairs.
+Protecting station 2 leaves only 2–3 connected. This comparison assumes
+the defender knows the target. If either middle station might close,
+evaluate each choice under :doc:`both scenarios <scenarios>`.
 
-On a larger network, checking every group of three sites can take
-thousands of comparisons. Can a ranking help us choose? Compare
-:doc:`three sites chosen by NetShield with three chosen at random <defenses>`
-under the same eight attack attempts.
+On a larger network, testing every group of three sites can require
+thousands of comparisons. One alternative is to rank the sites first. The
+next example compares :doc:`NetShield with random protection <defenses>`
+under the same budget of three protected sites and eight attack attempts.
 
 .. rst-class:: practice
 

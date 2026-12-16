@@ -74,7 +74,7 @@ def _check_resistance_graph(graph):
 
 
 def resistance_bounds(graph, k, rtol=None, edge_fields=None):
-    """Bound total effective resistance on a connected simple graph.
+    """Bound effective resistance on a connected simple graph.
 
     The first k Laplacian eigenvalues include zero. For the missing
     positive modes, Cauchy-Schwarz bounds the reciprocal sum below
@@ -84,7 +84,7 @@ def resistance_bounds(graph, k, rtol=None, edge_fields=None):
     :param k: initial number of modes, between two and the node count
     :param rtol: optionally double k until the interval width is at most
         this fraction of its lower end. This can require a full dense solve.
-    :return: pair of lower and upper bounds on total effective resistance, in resistance units
+    :return: lower and upper bounds on the sum of resistances over all unordered node pairs
     """
 
     graph, fields = validated_graph(graph, edge_fields)
@@ -110,7 +110,7 @@ def resistance_bounds(graph, k, rtol=None, edge_fields=None):
 
 
 def resistance_estimates(graph, edges, probes=30, seed=None, modes=0, edge_fields=None, edge_attributes=None):
-    """Estimate total resistance and single-addition gains using shared random signs.
+    """Estimate effective resistance and single-addition gains using shared random signs.
 
     The grounded solves implement the Hutchinson trace estimator. Edge-space
     probes estimate pair resistance. Vertex-space probes estimate squared

@@ -1,7 +1,13 @@
 Modeling network service
 ========================
 
-Two groups share the middle link. Six passengers travel from 0 to 2 and four from 1 to 3. The trains run, but the middle link has just five seats. Increase its capacity while keeping every route open.
+A **bottleneck** is a link whose limited capacity restricts service along
+the routes that use it. Increasing that capacity can let more passengers
+travel even when the set of routes stays the same.
+
+On the line **0–1–2–3**, six passengers travel from 0 to 2 and four from 1
+to 3. Both groups need link 1–2, which has just five seats. Increase its
+capacity while keeping every route open.
 
 .. rst-class:: lesson-start
 
@@ -37,14 +43,14 @@ When the primary link closes,
 both trips take the bypass. The seven seats there cap their combined
 delivery at seven.
 
-**Try it.** Pause after the loop, before adding the bypass. Set
-``nx.set_node_attributes(graph, 10, 'places')`` and then
-``graph.nodes[1]['places'] = 4``. Call
-``delivery(graph, trips, node_capacity='places')``. Both groups need
-station 1, so only four passengers travel despite the ten seats on
-the middle link.
+**Try it.** To test a station limit, insert two lines after the loop and
+before adding the bypass. Use ``nx.set_node_attributes(graph, 10,
+'places')`` to give each station ten places, then set
+``graph.nodes[1]['places'] = 4``. Call ``delivery(graph, trips,
+node_capacity='places')``. Both groups need station 1, so only four
+passengers travel despite the ten seats on the middle link.
 
-**In the guide**  :doc:`distances` · :doc:`service` · :doc:`compare-measures`
+**In the guide**  `Distances and alternative routes <measures.html#distances-and-alternative-routes>`__ · :doc:`service`
 
 **Applications**  :doc:`study-roads` · :doc:`study-supply`
 

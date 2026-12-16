@@ -5,7 +5,7 @@ Layouts and visual comparisons
 
 .. raw:: html
 
-   <p>A network drawing shows which sites failed. A plot of component size shows when the network split. Keep the same node positions across snapshots so you can see which links changed. Compare the snapshots for an <a href="study-water.html#road-snapshots">attack</a>, a <a href="tutorial-protection.html#defense-snapshots">defense</a>, an <a href="study-households.html#epidemic-snapshots">epidemic</a> and a <a href="cascades.html#cascade-snapshots">cascade</a>.</p>
+   <p>A network drawing shows which sites failed. A plot of component size shows when the network split. Keep the same node positions across snapshots so you can see which links changed. Compare the snapshots for an <a href="study-water.html#road-snapshots">attack</a>, a <a href="additions.html#defense-snapshots">defense</a>, an <a href="study-households.html#epidemic-snapshots">epidemic</a> and a <a href="cascades.html#cascade-snapshots">cascade</a>.</p>
 
 .. contents:: On this page
    :local:

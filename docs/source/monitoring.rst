@@ -1,10 +1,14 @@
 Monitoring and adaptive response
 ================================
 
+A **monitor** records when a process reaches a chosen node without
+changing the process itself. A good location depends on whether early
+detection matters most on average or for the hardest source to detect.
+
 Suppose an infection starts at either end of a five-site line and moves
-one link per round. An observer at an endpoint detects one source
+one link per round. A monitor at an endpoint detects one source
 immediately and the other after four rounds. The middle site detects
-either after two. Monitoring does not change who becomes infected.
+either source after two rounds.
 
 Number the sites 0 through 4. Give each endpoint an equal chance of
 being the source. Place the monitor before the outbreak, set transmission

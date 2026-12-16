@@ -20,7 +20,7 @@ python -m pytest tests/accuracy/test_graph_order.py tests/accuracy/test_objectiv
 unlabeled simple graphs with 3–7 vertices in the NetworkX atlas. Each row
 is a graph and vertex, so larger graphs contribute more rows. The four
 states are intact, deleted, isolated and largest surviving component.
-Use the observed order n in natural connectivity, total resistance divided
+Use the observed order n in natural connectivity, effective resistance divided
 by n(n−1)/2 for a pair average, and log(tree count)/n for a per-vertex
 quantity. An isolated vertex adds a zero adjacency eigenvalue to the
 deletion spectrum. The full isolated graph has zero algebraic connectivity,
@@ -46,7 +46,7 @@ plus 100 times the replicate index. The saved inputs allow checks across
 NetworkX versions.
 
 Each design uses TIGER's direct greedy optimizer with every available
-candidate reconsidered after each edit. Minimize total effective resistance
+candidate reconsidered after each edit. Minimize effective resistance
 and maximize each other objective. These directions define the experiment.
 An increase in spectral radius can be undesirable in a spreading process.
 Require connectivity and spend the exact budget, even if the next change

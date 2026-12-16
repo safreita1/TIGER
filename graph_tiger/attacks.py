@@ -48,6 +48,8 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
         raise ValueError('min_gpu_nodes must be nonnegative')
     if not isinstance(k, (int, np.integer)) or k < 0:
         raise ValueError('k must be a nonnegative integer')
+    if approx is not None and method not in ('ib_node', 'rb_node', 'ib_edge', 'rb_edge'):
+        raise ValueError('approx requires a betweenness attack')
     if method != 'netmelt_edge':
         require_undirected(graph, method)
     graph, fields = validated_graph(graph, edge_fields)
@@ -684,7 +686,7 @@ class Attack(Simulation):
             'min_gpu_nodes': None,
         })
 
-        self.prm.update(kwargs)
+        self._set_options(kwargs)
         if self.prm['backend'] not in ['auto', 'cpu', 'gpu']:
             raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
         if (self.prm['min_gpu_nodes'] is not None

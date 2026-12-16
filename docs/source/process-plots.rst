@@ -3,9 +3,13 @@
 Visualizing simulations
 =======================
 
-A count of four infected people could represent four neighbors or four
-separate clusters. Use a state map to see which links could carry the
-next infection. Compare it with the count from the **same run**.
+A **state map** shows how a process is distributed across the network at a
+particular step. The total number of affected nodes alone cannot tell you
+whether they are clustered or scattered.
+
+Four infected people could be neighbors or belong to four separate
+clusters. Compare the map with the count from the **same run** to see
+where infection could spread next.
 
 .. _visualization-visualization-transition-comparison:
 

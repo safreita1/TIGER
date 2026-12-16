@@ -11,10 +11,10 @@ from graph_tiger.measures import get_measures, run_measure
 from graph_tiger.optimization import optimize
 
 
-def rejected(call, *args, **kwargs):
+def rejected(call, *args, error=ValueError, **kwargs):
     try:
         call(*args, **kwargs)
-    except ValueError:
+    except error:
         return
     raise AssertionError('expected invalid input to be rejected')
 
@@ -43,7 +43,7 @@ def test_betweenness_samples():
     graph = nx.path_graph(5)
     for k in [0, -1, 1.5, -math.inf, math.nan, True]:
         for metric in ['average_vertex_betweenness', 'average_edge_betweenness']:
-            rejected(run_measure, graph, metric, k=k)
+            rejected(run_measure, graph, metric, k=k, error=ValueError if type(k) is int else TypeError)
         for attack in ['ib_node', 'rb_node', 'ib_edge', 'rb_edge']:
             rejected(run_attack_method, graph, attack, k=1, approx=k)
     rejected(run_measure, graph, 'average_vertex_betweenness', k=1)

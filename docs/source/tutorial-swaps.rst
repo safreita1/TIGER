@@ -1,9 +1,9 @@
 Rewiring networks
 =================
 
-Can a network gain a better route without buying more links?
-Compare three ways of moving the same number of links. The key
-difference is which endpoints are allowed to change.
+**Rewiring** moves links without changing their total number. The
+constraints on which endpoints can move determine which new routes are
+possible. Compare three rules under the same link budget.
 
 .. rst-class:: lesson-start
 
@@ -24,12 +24,12 @@ endpoints. For example, A–B and C–D can become A–C and B–D if both new
 links are available. Each site keeps its original number of links.
 Two replacement units buy two single edits or one complete swap.
 
-Predict the last score before running the script. The eight-site path
-has two ends of degree one and six internal sites of degree two.
-Keeping these degrees and requiring connectivity leaves only another
-path. The site order can change, but algebraic connectivity stays the
-same. Here ``spend='exact'`` requires the swap even without a gain.
-For a network where a swap can help, see :ref:`the next example <plan-09>`.
+The eight-site path has two ends of degree one and six internal sites of
+degree two. Keeping these degrees and requiring connectivity leaves only
+another path. The site order can change, but algebraic connectivity stays
+the same. Here ``spend='exact'`` requires the swap even without a gain.
+For a network where a swap can help, see :ref:`the next example
+<plan-09>`.
 
 Run ``python 03_rewire.py`` from the :doc:`tutorial folder <plans>` after extracting the scripts.
 
@@ -82,13 +82,12 @@ raise algebraic connectivity from about 0.152 to 0.382. The swap
 leaves the score at 0.152, as predicted.
 
 On the ten-site example, the predicted gain is about 1.113 and the
-verified gain is about 0.563. Look at the selected links. Replacing
-0–1 and 7–9 with 0–9 and 1–7 gives the two halves two new crossings
-in addition to 4–5. Each endpoint trades one neighbor for another.
-The seeded random swap gains about 0.042.
-Both preserve all degrees. To estimate a typical random gain, vary
-the seed in ``graph_loader`` alone. Check connectivity on each draw
-to keep the comparison within the same constraint.
+verified gain is about 0.563. Replacing 0–1 and 7–9 with 0–9 and 1–7 gives
+the two halves two new crossings in addition to 4–5. Each endpoint trades
+one neighbor for another. The seeded random swap gains about 0.042. Both
+preserve all degrees. To estimate a typical random gain, vary the seed in
+``graph_loader`` alone. Check connectivity on each draw to keep the
+comparison within the same constraint.
 
 One degree-preserving swap changes two links. Check degrees as well as the objective, since an improved score alone cannot confirm the constraint.
 

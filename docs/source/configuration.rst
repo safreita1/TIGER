@@ -1,11 +1,16 @@
 Configuration and compatibility
 ===============================
 
-Would a bypass serve more passengers than adding seats? In ``optimize``,
-list the proposed upgrades in ``candidates`` and choose ``delivered`` as the
-objective. In ``evaluate``, request ``delivered`` in ``metrics`` to check
-the chosen plan. Both calls need the same trip requests and seat limits.
-The :ref:`investment example <plan-10>` shows how to supply them.
+The **objective** determines how TIGER ranks candidate plans. The
+**metrics** determine what TIGER reports when you evaluate a plan. Include
+the objective among those metrics to check the selected plan under the
+same conditions.
+
+For example, to compare a bypass with extra seats, list the upgrades in
+``candidates`` and optimize ``delivered``. Request ``delivered`` in
+``metrics`` when you evaluate the plan. Both calls need the same trip
+requests and seat limits. The :ref:`investment example <plan-10>` shows
+how to supply them.
 
 Use the table to find a setting and an example of how to read its result.
 
@@ -22,7 +27,7 @@ Use the table to find a setting and an example of how to read its result.
      - :ref:`Roles and defaults <edge-weight-roles>`
    * - Keep the population fixed after an outage
      - ``metrics`` and ``disconnected``
-     - :doc:`Pair denominators <reachability>` and case status
+     - :ref:`Pair denominators <structural-scores>` and case status
    * - Sample one score in a report
      - ``measure_options`` keyed by metric
      - :ref:`Mixed exact and sampled scores <mixed-measure-options>`
@@ -53,7 +58,7 @@ Graph inputs
   consistently across links. :doc:`catalog` identifies the input files
   and parallel-edge projections. See the :ref:`generator table
   <choosing-a-generator>` for model keys and example arguments.
-* :doc:`measures` describes disconnected inputs. Check :ref:`score-options`
+* See :ref:`disconnected graphs and singletons <components-and-singletons>`. Check :ref:`score-options`
   and :ref:`additional-evaluator-keys` for per-measure options and
   :ref:`index-options` for reference-based scores.
 

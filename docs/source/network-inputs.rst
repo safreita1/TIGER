@@ -5,12 +5,15 @@
 Loading and weighting networks
 ==============================
 
-For a two-way connection, use an undirected NetworkX graph with or
-without :ref:`edge weights <graph-weights>`. For one-way trips, see
-:ref:`choosing a direction <graph-direction>`. If your data is in a file, read it
-with NetworkX and pass the graph to TIGER. For built-in datasets and
-synthetic graphs, use ``graph_loader``. Check :doc:`graph-support` before
-combining a measure, an intervention and a simulation.
+The graph records which nodes can interact. Edge direction tells you which
+way an interaction can travel, and :ref:`edge weights <graph-weights>`
+describe properties such as distance or capacity.
+
+Use an undirected NetworkX graph for two-way connections. For one-way
+trips, see :ref:`choosing a direction <graph-direction>`. Read your own
+data with NetworkX or use ``graph_loader`` for built-in datasets and
+synthetic graphs. Check :doc:`graph-support` before combining a measure,
+an intervention and a simulation.
 
 .. contents:: On this page
    :local:
@@ -195,7 +198,12 @@ If you combine parallel links, decide how to combine their weights.
 For an undirected graph, ``nx.number_connected_components(graph)``
 counts separate groups. The sample line has one. Two stations in
 different groups have no route between them. See
-`how disconnected graphs affect measures <measures.html#disconnected-graphs-and-singletons>`_.
+:ref:`how disconnected graphs affect measures <components-and-singletons>`.
+
+A **self-loop** joins a node to itself. Use ``nx.number_of_selfloops(graph)``
+to count them. If your analysis requires a graph without loops, the
+:ref:`dataset catalog <using-an-empirical-graph>` shows how to remove them
+without losing any nodes.
 
 .. _graph-direction:
 
@@ -240,9 +248,9 @@ and :ref:`how to share seats between directions <sharing-capacity-by-direction>`
 Using edge weights
 ------------------
 
-A single weight per edge is often enough. What that weight measures
-determines how to combine it with other weights. Suppose two consecutive
-rail links have weights of 4 and 6.
+In a weighted graph, the meaning of a weight determines how to combine
+it with other weights. Suppose two consecutive rail links have weights
+of 4 and 6.
 
 * If the numbers are **minutes**, the trip takes **10 minutes**. Travel
   times add up.
@@ -256,16 +264,18 @@ travel time or ``capacity`` for seats. You only specify the roles you need.
 One weight per edge
 ~~~~~~~~~~~~~~~~~~~
 
-Suppose the train takes **4 minutes** from station 001 to 002 and
-**6 minutes** from 002 to 003. Each tuple below gives two stations
-and the travel time in minutes. NetworkX stores the third number
-in an edge attribute called ``weight``.
+When every edge has one weight, the attribute name tells TIGER where to
+read the value. The role tells TIGER how to use it.
 
-How far apart are the two most distant stations? To find the
-**diameter**, TIGER finds the shortest route for each pair and takes
-the largest of those distances. By default it counts links.
-In ``{"distance": "weight"}``, the role ``distance`` tells TIGER to
-add values along a route and ``weight`` names the attribute to read.
+Suppose the train takes **4 minutes** from station 001 to 002 and **6
+minutes** from 002 to 003. Each tuple below gives two stations and the
+travel time in minutes. NetworkX stores the third number in an edge
+attribute called ``weight``.
+
+The **diameter** is the largest of the shortest distances between pairs of
+stations. By default, TIGER counts links. In ``{"distance": "weight"}``,
+the role ``distance`` tells TIGER to add values along a route and
+``weight`` names the attribute to read.
 
 .. code-block:: python
 
@@ -286,15 +296,16 @@ If the input times were in seconds, the result would be in seconds too.
 Several weights per edge
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-Now add a direct train between the ends of the line. Call the stations
-A, B and C in order. Eight passengers want to travel from A to C.
-The direct train takes 12 minutes and has eight seats. The four-minute
-train from A to B has six seats, and the six-minute train from B to C
-has four. How many passengers can take the faster route?
+One link can have both a travel time and a seat limit. Keep the trip
+times of four and six minutes. Give the first train six seats and the
+second four. Store the two quantities separately as ``minutes`` and
+``seats``. In ``edge_fields``, map each role to the attribute that
+stores it.
 
-Store travel time and seats separately. The ``distance`` role selects the
-fastest route. The ``capacity`` role limits how many passengers can take it.
-Each entry in ``trips`` gives the origin, destination and passenger count.
+Suppose eight passengers want to travel from 001 to 003. Each entry
+in ``trips`` gives the origin, destination and passenger count. The
+``delivery`` function finds the fastest route using ``distance`` and
+checks how many passengers it can carry using ``capacity``.
 
 .. code-block:: python
 
@@ -302,19 +313,17 @@ Each entry in ``trips`` gives the origin, destination and passenger count.
    from graph_tiger.service import delivery
 
    G = nx.Graph()
-   G.add_edge("A", "B", minutes=4, seats=6)
-   G.add_edge("B", "C", minutes=6, seats=4)
-   G.add_edge("A", "C", minutes=12, seats=8)
-
+   G.add_edge("001", "002", minutes=4, seats=6)
+   G.add_edge("002", "003", minutes=6, seats=4)
    fields = {"distance": "minutes", "capacity": "seats"}
-   result = delivery(G, trips=[("A", "C", 8)], edge_fields=fields)
-   print(result["paths"], result["delivered"])
-   assert result["paths"] == [["A", "B", "C"]] and result["delivered"] == 4
+   result = delivery(G, trips=[("001", "003", 8)], edge_fields=fields)
+   print(result["delivered"])
+   assert result["delivered"] == 4
 
-``delivery`` chooses the faster route through B, then applies the four-seat
-limit on B–C. It routes each request once, so four passengers make the
-trip. With only ``{"capacity": "seats"}``, TIGER would choose the route
-with the fewest links. All eight passengers would take the direct train.
+Only four passengers can make the ten-minute trip because everyone
+needs a seat on the second train. The :doc:`weighted networks tutorial
+<tutorial-weights>` adds a slower direct train with more seats and
+compares the two routes.
 
 edge_fields options
 ~~~~~~~~~~~~~~~~~~~
@@ -341,7 +350,7 @@ use ``strength`` for the number of passengers who **use** a link and
      - Zero or more
    * - ``strength``
      - Measures the amount of interaction. For example,
-       :doc:`weighted degree <centrality>` sums the traffic on all links at a node.
+       `weighted degree <api-structure.html#graph_tiger.structure.vertex_score>`__ sums the traffic on all links at a node.
      - Zero or more
    * - ``probability``
      - Sets the chance of a single event, such as
@@ -378,37 +387,8 @@ See :ref:`how to compare plans using several weights <weighted-plans>`.
 **Closed links.** A link with zero capacity carries no passengers, yet
 its stations are still connected. Remove the edge to model a closure.
 
-.. _using-an-empirical-graph:
-
-Preparing the karate club and AS-733 graphs
--------------------------------------------
-
-The rail network has one edge per connection. A social network might
-also record how often two people interact, and a network file may contain
-links from a node to itself.
-
-Plans require a simple undirected graph without self-loops. The karate
-club network has 34 members, all connected, giving 34 × 33 / 2 = 561
-reachable pairs. The pair count ignores the number of interactions on
-each link, so we can keep those values for later analyses.
-
-To try the same calculation on the AS-733 snapshot, replace ``"karate"``
-with ``"as_733"``. That graph contains self-loops. Remove them from a
-copy to keep the source intact. The first load needs a cache or network
-access.
-
-.. code-block:: python
-
-   import networkx as nx
-   from graph_tiger.evaluation import evaluate
-   from graph_tiger.graphs import graph_loader
-
-   source = graph_loader("karate")
-   graph = source.copy()
-   graph.remove_edges_from(list(nx.selfloop_edges(graph)))
-   print(evaluate(graph, metrics="reachable_pairs")["scores"])
-
-After checking the imported graph, decide which properties a :doc:`comparison network <generating-networks>` should share.
+To compare your network with a :doc:`generated one <generating-networks>`,
+decide which properties the two networks should share.
 
 .. rst-class:: practice
 

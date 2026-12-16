@@ -1,7 +1,9 @@
 """Build the API, search index, bookmarks and downloadable examples."""
 
+import csv
 import hashlib
 from html import escape
+from itertools import groupby
 import json
 from pathlib import Path
 from textwrap import dedent
@@ -9,12 +11,65 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from bs4 import BeautifulSoup
 from docutils import nodes
+from docutils.parsers.rst import Directive
 from docutils.utils.math.latex2mathml import tex2mathml
 
 from api_reference import ApiEntries
+from graph_tiger.measures import measures
 
 
 redirects = json.loads(Path(__file__).with_name('redirects.json').read_text(encoding='utf8'))
+
+
+class MeasureTable(Directive):
+    """Link each measure to its public function, using the dispatcher for registered scores."""
+
+    def run(self):
+        env = self.state.document.settings.env
+        path = Path(env.srcdir) / 'measure_tables.csv'
+        env.note_dependency(str(path))
+        with path.open(encoding='utf8', newline='') as source:
+            rows = [r for r in csv.DictReader(source) if r['page'] == env.docname]
+
+        html = ['<div class="table-scroll"><table class="measure-table"><thead><tr>',
+                '<th>Measure</th><th>Definition</th><th>Interpretation</th><th>Edge weight</th>',
+                '</tr></thead>']
+        for group, members in groupby(rows, key=lambda r: r['group']):
+            html.append('<tbody>')
+            if group:
+                html.append(f'<tr id="{nodes.make_id(group)}"><th scope="rowgroup" colspan="4">'
+                            f'{escape(group)}</th></tr>')
+            for row in members:
+                key, module = row['key'], row['module']
+                page = 'plans' if module == 'indices' else module
+                anchor = ('api-measures-' + measures[key].__name__ if module == 'measures'
+                          else f'graph_tiger.{module}.{key}')
+                html.append(f'<tr id="{nodes.make_id(key)}" data-key="{escape(key)}">'
+                            f'<td><a href="api-{page}.html#{anchor}" title="{escape(key)}">'
+                            f'{escape(row["name"])}</a></td>')
+                for column in ('definition', 'interpretation', 'weight'):
+                    html.append(f'<td>{escape(row[column])}</td>')
+                html.append('</tr>')
+            html.append('</tbody>')
+        html.append('</table></div>')
+        return [nodes.raw('', ''.join(html), format='html')]
+
+
+def write_redirects(app, exception):
+    """Keep retired page URLs out of navigation and search while preserving bookmarks."""
+
+    if exception or app.builder.name != 'html':
+        return
+    for name, links in redirects.items():
+        if '' not in links:
+            continue
+        page = Path(app.outdir) / (name + '.html')
+        body = ['<!doctype html><html lang="en"><meta charset="utf-8">',
+                '<meta name="robots" content="noindex"><title>Page moved</title>',
+                f'<a href="{escape(links[""])}">Open the revised guide</a>',
+                '<script>const links = ' + json.dumps(links) + ';',
+                'location.replace(links[location.hash.slice(1)] || links[""]);</script></html>']
+        page.write_text(''.join(body), encoding='utf8')
 
 
 def preserve_bookmarks(app, name, template, context, doctree):
@@ -60,7 +115,19 @@ def write_search(app, exception):
             entries.append({'title': label, 'url': path.name + '#' + anchor,
                             'summary': description.get_text(' ', strip=True) if description else '',
                             'text': definition.get_text(' ', strip=True) + ' ' + signature})
+            for option in definition.select('.measure-options li'):
+                entries.append({'title': option['data-name'] + ' — ' + label.split('.')[-1],
+                                'url': path.name + '#' + anchor,
+                                'alias': option.code.get_text(strip=True),
+                                'text': option.get_text(' ', strip=True)})
             definition.decompose()
+        for row in body.select('.measure-table tr[id]'):
+            label = row.find(['a', 'th'])
+            summary = ' '.join(c.get_text(strip=True) for c in row.select('td')[1:3])
+            entries.append({'title': label.get_text(strip=True) + ' — ' + title,
+                            'url': path.name + '#' + row['id'], 'summary': summary,
+                            'text': label.get('title', '')})
+            row.decompose()
         # Cards and figures can have a heading with its own anchor.
         for heading in body.select('h2[id], h3[id], h4[id], h5[id], h6[id]'):
             entries.append({'title': heading.get_text(' ', strip=True) + ' — ' + title,
@@ -137,8 +204,10 @@ def write_downloads(app, exception):
 def setup(app):
     app.add_html_math_renderer('mathml', inline_renderers=(render_math, None),
                                block_renderers=(render_math, None))
+    app.add_directive('measure-table', MeasureTable)
     app.add_directive('tiger-api', ApiEntries)
     app.connect('html-page-context', preserve_bookmarks)
+    app.connect('build-finished', write_redirects)
     app.connect('build-finished', write_search)
     app.connect('build-finished', write_downloads)
     return {'parallel_read_safe': True, 'parallel_write_safe': True}
