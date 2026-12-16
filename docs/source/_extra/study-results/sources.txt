@@ -1,0 +1,30 @@
+TIGER case study inputs
+
+Seattle arterial network (seattle.csv)
+Roads © OpenStreetMap contributors. Open Database License 1.0 (ODbL).
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+The derived road database is available here under the ODbL.
+The book's Seattle extract uses a 2025-06-30 snapshot queried with the
+WGS84 bounds 47.56, -122.40 to 47.72, -122.25. The road network retains
+61 junctions outside that query box. It includes motorway, trunk,
+primary, secondary and tertiary roads and their link types. Nonbranching
+segments were contracted, retaining road lengths, and the largest
+connected component selected. Each row gives the two junction labels,
+length in kilometers, two exposure flags and the WGS84 longitude and
+latitude of each endpoint. The flags come
+from the Seattle ECA Flood Prone Area layer, accessed 2026-11-16.
+https://catalog.data.gov/dataset/eca-flood-prone-area
+These indicators identify mapped exposure. They do not record closures.
+
+Household proximity network (contacts.csv)
+South African household study, https://doi.org/10.7554/eLife.84753
+Data source and license (CC0) https://github.com/crdm-nicd/sashts
+Undirected pairs from the book's static projection. Each distinct pair
+occurs once. The study input uses sequential local labels and contains
+no household IDs, personal labels, contact durations or timestamps.
+
+The other empirical studies use TIGER's ky2, electrical, oregon_1 and
+ca_grqc datasets. See the network catalog for citations, file formats
+and preprocessing. The social study restricts the component and removes
+self-loops. The support and monitoring graphs are constructed in studies.py.

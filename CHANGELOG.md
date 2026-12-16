@@ -7,6 +7,19 @@ actions within a budget. The existing attack, defense and simulation entry
 points remain available. Review the sampling, ordering and numerical changes
 below before comparing results with 0.8.0.
 
+### Reproducing the guide
+
+- Rebuild the guide figures and case studies with TIGER 0.9.0 using the
+  [experiment download and instructions](docs/source/reproducibility.rst).
+  The scientific workflow installs the wheel and checks the downloaded
+  programs, measurements and figures outside the source tree.
+
+### Graph input checks
+
+- Undirected-only scores, selection policies and simulations now reject directed inputs with `ValueError` before scoring or changing state. Standalone NetGel and NetMelt still accept strongly connected digraphs and check positive-strength connectivity even for a zero budget.
+- Direct calls validate mapped edge values. Sparse NetShield requires symmetric, finite, nonnegative input.
+- The [graph support guide](docs/source/graph-support.rst) distinguishes route direction, the seven weight roles and outcomes after a split. The source test suite can export the full CPU matrix.
+
 ### Optional measure normalization
 
 - Apply the selected scale throughout simulation curves, including repeated
@@ -28,8 +41,17 @@ supports `log_spanning_trees` per node. Defaults are unchanged. See
 [the measure guide](docs/source/measures.rst) for divisors, edge roles
 and the difference between current and original graph size.
 
+### Installation
+
+- Run `python -m graph_tiger.tests` for a quick installation check or add
+  `--full` for the full package suite. Both use the repository's pytest tests
+  and run offline. Add `-v` for individual results.
+
 ### Generators, disruptions and figures
 
+- Dataset loaders now keep all connected components by default. To reproduce
+  earlier results on the largest component, use `graph_loader(name, largest_component=True)`.
+  The same option works for generated and toy graphs.
 - Add fixed-edge, degree-preserving swap, regular, expected-degree, geometric
   and two block models.
   Check generator parameters and preserve isolated ring vertices on older

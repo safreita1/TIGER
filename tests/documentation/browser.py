@@ -20,24 +20,46 @@ class Handler(SimpleHTTPRequestHandler):
 
 def check_search(page, url):
     topics = {
-        'combinations': ['edge weights', 'edge_fields', 'node failures', 'low rank', 'coupled'],
-        'network-inputs': ['weighted edges', 'read csv', 'file input'],
-        'plans': ['travel time', 'reachable pairs', 'degree preserving', 'edge rewiring',
-                  'EdgeRewire', 'monitoring', 'tutorials', 'beam search', 'detection delay'],
-        'measures': ['disconnected graphs', 'singletons'],
-        'epidemics': ['node vaccination', 'SIR', 'SIR prevalence'],
+        'fundamentals': ['working with networks'],
+        'processes': ['network simulations'],
+        'network-design': ['network defense and optimization'],
+        'experiment-design': ['experiment design'],
+        'research': ['research validation'],
+        'timelines': ['node failures'],
+        'acceleration': ['low rank'],
+        'dependencies': ['coupled'],
+        'case-studies': ['case studies'],
+        'study-roads': ['Seattle'],
+        'study-monitoring': ['network monitoring'],
+        'api-visualization': ['plot_timeline'],
+        'network-inputs': ['edge weights', 'edge_fields', 'weighted edges', 'read csv', 'file input'],
+        'tutorial-investments': ['travel time'],
+        'tutorial-measure': ['reachable pairs'],
+        'tutorial-swaps': ['degree preserving', 'edge rewiring'],
+        'research-edgerewire': ['EdgeRewire'],
+        'monitoring': ['monitoring'],
+        'plans': ['tutorials'],
+        'search-methods': ['beam search'],
+        'tutorial-response': ['detection delay'],
+        'measures': ['disconnected graphs', 'singletons', 'weighted graph'],
+        'study-households': ['node vaccination'],
+        'epidemics': ['SIR', 'SIR prevalence'],
         'influence': ['independent cascade', 'competitive cascade', 'voter'],
         'cascades': ['cascading failures', 'local load sharing', 'overload', 'beta'],
         'parallelism': ['parallelization', 'parallel simulations', 'parallel processing',
                         'multiprocessing', 'n_jobs', 'GPU support'],
-        'installation': ['install', 'installation', 'copy code'],
-        'reproducibility': ['confidence interval', 'MIOBI'],
-        'visualization': ['save plots'],
+        'installation': ['install', 'installation', 'checking the installation'],
+        'testing': ['testing an installed package'],
+        'reproducibility': ['confidence interval'],
+        'export': ['save plots'],
+        'research-miobi': ['MIOBI'],
+        'research-netshield': ['NetShield'],
         'api-graphs': ['load graph'],
         'api-measures': ['effective resistance'],
-        'api-attacks': ['NetShield', 'NetMelt'],
+        'api-attacks': ['NetMelt'],
         'api-defenses': ['NetGel', 'edge rewire', 'add edge'],
-        'api-plans': ['sample_failures', 'optimize', 'evaluate']
+        'api-failures': ['sample_failures'],
+        'api-plans': ['optimize', 'evaluate']
     }
     page.goto(url + 'search.html')
     first = page.locator('#search-results article a').first
@@ -46,29 +68,102 @@ def check_search(page, url):
             page.locator('#doc-search').fill(query)
             link = first.get_attribute('href')
             assert link.split('#')[0] == name + '.html', (query, link)
-    page.locator('#doc-search').fill('NetShield')
-    first.click()
+    page.locator('#doc-search').fill('get_node_ns')
+    first.focus()
+    page.keyboard.press('Enter')
     page.locator('details.api-entry:target[open]').wait_for()
     print(sum(map(len, topics.values())), 'searches and an API deep link passed')
 
 
+def check_installation(page, url):
+    page.goto(url + 'installation.html')
+    command = 'python -m graph_tiger.tests'
+    assert page.locator('#checking-the-installation pre').inner_text().strip() == command
+    page.locator('a[href="testing.html#installed-package-checks"]').click()
+    assert page.locator('#testing-an-installed-package pre').inner_text().strip() == command + ' --full'
+
+
+def check_navigation(page, url):
+    page.goto(url + 'index.html')
+    note = page.locator('.lead + p')
+    body = page.locator('#getting-started p').first
+    font_size = 'element => getComputedStyle(element).fontSize'
+    size = body.evaluate(font_size)
+    assert note.evaluate(font_size) == size
+    links = note.locator('a').all()
+    assert links and all(link.evaluate(font_size) == size for link in links)
+    assert body.evaluate('p => p.clientWidth === p.parentElement.clientWidth')
+    menu = page.locator('.wy-menu-vertical')
+    controls = menu.locator('.toctree-l1 > .tree-toggle')
+    assert controls.all_inner_texts() == ['+'] * 6
+    assert not menu.locator('.toctree-expand:visible').count()
+    guide = menu.get_by_role('button', name='Toggle User guide')
+    guide.focus()
+    page.keyboard.press('Enter')
+    menu.get_by_role('button', name='Toggle Working with networks').click()
+    assert menu.locator('a[href="first-analysis.html"]').is_visible()
+    menu.get_by_role('button', name='Toggle Installation').click()
+    assert menu.locator('a[href="installation.html#checking-the-installation"]').is_visible()
+    assert guide.get_attribute('aria-expanded') == 'true'
+    guide.click()
+    assert not menu.locator('a[href="first-analysis.html"]').is_visible()
+    menu.get_by_role('button', name='Toggle Reference', exact=True).click()
+    assert menu.get_by_role('link', name='Bibliography').is_visible()
+    menu.get_by_role('button', name='Toggle API', exact=True).click()
+    assert menu.locator('a[href^="api-"]:visible').count() == len(list((root / 'docs/source').glob('api-*.rst')))
+    menu.locator('a[href="installation.html"]').click()
+    assert menu.locator('.toctree-l1.current > .tree-toggle').inner_text() == '−'
+    assert menu.locator('a[href="api-measures.html"]').is_visible()
+    menu.locator('a[href="api-measures.html"]').click()
+    page.locator('#api-filter').fill('normalized')
+    assert page.locator('#api-measures-effective_resistance').is_visible()
+    assert not page.locator('#api-measures-spectral_gap').is_visible()
+
+    for bookmark, target in [('plans.html#plan-01', 'tutorial-measure.html#plan-01'),
+                             ('api-plans.html#graph_tiger.failures.sample_failures',
+                              'api-failures.html#graph_tiger.failures.sample_failures'),
+                             ('api-simulations.html#graph_tiger.simulations.plot_timeline',
+                              'api-visualization.html#graph_tiger.simulations.plot_timeline'),
+                             ('combinations.html#edge-weight-roles', 'network-inputs.html#edge-weight-roles'),
+                             ('measures.html#measure-normalization', 'api-measures.html#measure-normalization'),
+                             ('plans.html#migration-and-compatibility', 'configuration.html#migration-and-compatibility'),
+                             ('visualization.html#visualization-export', 'export.html#visualization-export')]:
+        page.goto(url + bookmark)
+        page.wait_for_url(url + target)
+
+    # A 1280-pixel display at double browser zoom has a 640 CSS-pixel viewport.
+    page.set_viewport_size({'width': 640, 'height': 450})
+    page.goto(url + 'cascades.html')
+    assert page.locator('.equation math').first.is_visible()
+    page.locator('.wy-nav-top [data-toggle="wy-nav-top"]').click()
+    link = page.locator('.wy-menu-vertical a[href="dependencies.html"]').first
+    link.focus()
+    page.keyboard.press('Enter')
+    page.wait_for_url(url + 'dependencies.html')
+    page.set_viewport_size({'width': 1280, 'height': 880})
+
+
 def check_downloads(page, url):
     page.goto(url + 'index.html')
-    page.get_by_role('link', name='Try the example', exact=True).click()
-    page.locator('#choosing-two-rail-links:target').wait_for()
-    assert page.url == url + 'plans.html#choosing-two-rail-links'
+    page.locator('.wy-menu-vertical a[href="plans.html"]').click()
+    assert page.url == url + 'plans.html'
     scripts = sorted((root / 'examples').glob('*.py'))
-    links = page.locator('a.download[href$=".py"]')
-    assert links.count() == len(scripts) > 0
-    for link, script in zip(links.all(), scripts):
-        section = link.locator('xpath=ancestor::section[1]')
-        section.locator('.copy-code').first.click()
-        assert page.evaluate('window.copied').strip() == script.read_text(encoding='utf8').strip(), script
-        # Chromium throttles repeated downloads. Fetch each individual link
-        # through the browser context and use the download UI for the bundle.
-        assert link.get_attribute('download') is not None
-        response = page.request.get(link.evaluate('link => link.href'))
-        assert response.ok and response.body() == script.read_bytes(), script
+    urls = page.locator('.toctree-wrapper a[href^="tutorial-"]').evaluate_all('links => links.map(a => a.href)')
+    assert len(urls) == 20
+    seen = set()
+    for lesson in urls:
+        page.goto(lesson)
+        for link in page.locator('a.download[href$=".py"]').all():
+            script = root / 'examples' / Path(link.get_attribute('href')).name
+            seen.add(script)
+            section = link.locator('xpath=ancestor::section[1]')
+            section.locator('.copy-code').first.click()
+            assert page.evaluate('window.copied').strip() == script.read_text(encoding='utf8').strip(), script
+            assert link.get_attribute('download') is not None
+            response = page.request.get(link.evaluate('link => link.href'))
+            assert response.ok and response.body() == script.read_bytes(), script
+    assert seen == set(scripts)
+    page.goto(url + 'plans.html')
     with page.expect_download() as event:
         page.locator('a[href="tiger-tutorials.zip"]').click()
     with ZipFile(event.value.path()) as bundle:
@@ -80,6 +175,12 @@ def check_page(page, url, name, widths):
     page.goto(url + name + '.html')
     article = page.locator('[itemprop="articleBody"]')
     assert article.locator('h1').is_visible(), name
+    missing = article.locator('img').evaluate_all("""async images => {
+        for (const image of images) image.loading = 'eager';
+        await Promise.allSettled(images.map(image => image.decode()));
+        return images.filter(i => !i.complete || !i.naturalWidth || !i.alt).map(i => i.src);
+    }""")
+    assert not missing, (name, missing)
     entries = article.locator('details.api-entry')
     if entries.count():
         search = article.locator('#api-filter')
@@ -90,12 +191,31 @@ def check_page(page, url, name, widths):
         search.fill('')
         entries.evaluate_all('items => items.forEach(item => item.open = true)')
 
-    # The page should fit even with every API entry expanded. Tables and code
-    # blocks may scroll inside their own containers.
+    # Long code may scroll, but the copy button must never cover the text.
     for width in widths:
         page.set_viewport_size({'width': width, 'height': 880})
-        actual = page.evaluate('document.documentElement.scrollWidth')
-        assert actual <= width + 1, (name, width, actual)
+        problem = article.evaluate("""article => {
+            if (document.documentElement.scrollWidth > innerWidth + 1) return 'page overflow';
+            for (const pre of article.querySelectorAll('pre')) {
+                if (!pre.offsetWidth) continue;
+                const button = pre.parentElement.querySelector('.copy-code');
+                if (pre.getBoundingClientRect().right > button.getBoundingClientRect().left)
+                    return 'copy button overlaps code';
+            }
+            for (const table of article.querySelectorAll('table')) {
+                if (!table.offsetWidth) continue;
+                if (table.scrollWidth > table.parentElement.clientWidth + 2)
+                    return 'table overflow';
+                if (getComputedStyle(table).display !== 'block' || !table.tHead) continue;
+                const headers = table.tHead.rows[0].cells;
+                for (const cell of table.querySelectorAll('tbody tr > *')) {
+                    if (cell.dataset.label !== headers[cell.cellIndex].textContent.trim() ||
+                        getComputedStyle(cell, '::before').content === 'none')
+                        return 'missing column label';
+                }
+            }
+        }""")
+        assert not problem, (name, width, problem)
 
     copied = article.locator('pre').evaluate_all("""async blocks => {
         for (const block of blocks) {
@@ -112,11 +232,11 @@ def check_page(page, url, name, widths):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('html', type=Path)
-    parser.add_argument('--full', action='store_true', help='check all twelve viewport widths')
+    parser.add_argument('--full', action='store_true', help='check all viewport widths')
     args = parser.parse_args()
-    widths = [360, 768, 1024, 1440]
+    widths = [360, 768, 769, 1024, 1440]
     if args.full:
-        widths = [360, 390, 412, 414, 768, 1024, 1200, 1280, 1366, 1440, 1536, 1920]
+        widths = sorted(widths + [320, 390, 412, 414, 1200, 1280, 1366, 1536, 1920])
 
     handler = partial(Handler, directory=str(args.html.resolve()))
     with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as playwright:
@@ -133,8 +253,10 @@ def main():
                 value: {writeText: async text => { window.copied = text; }}
             })""")
             check_search(page, url)
+            check_installation(page, url)
+            check_navigation(page, url)
             check_downloads(page, url)
-            pages = sorted((root / 'docs/source').glob('*.rst'))
+            pages = sorted(args.html.glob('*.html'))
             for path in pages:
                 check_page(page, url, path.stem, widths)
             assert not errors, errors

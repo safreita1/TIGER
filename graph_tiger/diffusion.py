@@ -57,17 +57,18 @@ class Diffusion(Simulation):
     """
     Simulates the propagation of a virus using either the SIS or SIR model :cite:`kermack1927contribution`.
 
-    :param graph: contact network
-    :param model: a string to set the model type (i.e., SIS or SIR)
-    :param runs: an integer number of times to run the simulation
-    :param steps: an integer number of steps to run a single simulation
-    :param b: probability per contact (default 0.00208), omitted with a mapped probability
-    :param d: float representing death rate of virus (probability of each infected node healing)
-    :param c: fraction of initially infected nodes
+    :param graph: contact network. Directed contacts follow outgoing arcs.
+    :param model: SIS for renewed susceptibility or SIR for permanent recovery
+    :param runs: positive number of independent realizations to average
+    :param steps: nonnegative transition count. Time zero adds one observation.
+    :param b: per-contact probability in [0, 1]. Omit with mapped edge probabilities.
+    :param d: probability in [0, 1] that an infected node recovers in one round
+    :param c: initial infected fraction in [0, 1]. Select floor(c × n) sites before vaccination.
     :param backend: cpu, gpu, or auto for synchronous state transitions
     :param kwargs: see parent class Simulation for additional options
     """
 
+    _allows_directed = True
     _batch_history = 'none'
 
     def __init__(self, graph, model='SIS', runs=10, steps=5000, b=..., d=0.01, c=1, **kwargs):
@@ -104,7 +105,7 @@ class Diffusion(Simulation):
         Divide the spectral radius of the transmission matrix by the recovery
         probability. Each contact uses 'b' or its mapped edge probability.
 
-        :return: a float for virus effective strength
+        :return: nonnegative ratio rounded to two decimals, or infinity if recovery probability is zero
         """
 
         if self.prm['d'] == 0:
@@ -120,6 +121,8 @@ class Diffusion(Simulation):
     def reset_simulation(self):
         """
         Resets the simulation between each run
+
+        :return: None. Restores initial conditions and advances the local random stream.
         """
 
         self.begin_reset()
@@ -182,6 +185,8 @@ class Diffusion(Simulation):
     def validate_parameters(self):
         """
         Validate discrete-time SIS/SIR parameters.
+
+        :return: None on success. Raises ValueError for invalid model inputs.
         """
 
         if self.prm['model'] not in ['SIS', 'SIR']:
@@ -205,10 +210,11 @@ class Diffusion(Simulation):
 
     def track_simulation(self, step):
         """
-          Keeps track of important simulation information at each step of the simulation
+        Record the current state and outcome for one step.
 
-          :param step: current simulation iteration
-          """
+        :param step: zero-based step, including the initial state at zero
+        :return: None. Updates sim_info at this step.
+        """
 
         self.sim_info[step] = {
             'status': [1 if n in self.infected else 0 for n in self.graph.nodes],
@@ -318,6 +324,9 @@ class Diffusion(Simulation):
         Every node infected at the start of the step recovers with probability 'd' and
         becomes susceptible again in SIS or permanently recovered in SIR. NumPy and
         CuPy use the same counter-based random values for exact seeded parity.
+
+        :return: list of steps + 1 values including time zero, with infected counts for SIS or recovered
+            counts including vaccinations for SIR
         """
 
         selected = select_backend(

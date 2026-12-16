@@ -1,4 +1,4 @@
-"""Compare legal rewires with equal replacement budgets."""
+"""Compare three ways to rewire a path while replacing two links."""
 
 import networkx as nx
 

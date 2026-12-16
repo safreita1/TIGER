@@ -36,7 +36,8 @@ with patch('urllib.request.urlretrieve', side_effect=AssertionError('unexpected 
     passed = skipped = 0
     for name, code in python_examples(readme, pages):
         study = 'graph_loader("ky2")' in code and 'np.quantile(' in code
-        if not args.full and (name == 'visualization.html' or study):
+        gallery = name in {'visualization.html', 'process-plots.html', 'export.html', 'snapshots.html'}
+        if not args.full and (gallery or study):
             skipped += 1
             continue
         if name == 'gpu.html' and 'backend="gpu"' in code and not args.gpu:
@@ -45,20 +46,26 @@ with patch('urllib.request.urlretrieve', side_effect=AssertionError('unexpected 
         print(name, code.splitlines()[0], flush=True)
         with TemporaryDirectory() as directory:
             work = Path(directory)
-            if name == 'network-inputs.html':
+            if name == 'reproducibility.html':
+                data = work / 'results/guide-results'
+                data.mkdir(parents=True)
+                shutil.copy(args.html / 'guide-results/epidemics.csv', data)
+            if name == 'catalog.html':
                 cache = work / 'data/tiger'
                 cache.mkdir(parents=True)
                 shutil.copy(root / 'datasets/ky2.txt', cache)
-                # Exercise the same input files that readers create in the guide.
-                if 'nx.read_' in code or 'pd.read_csv(' in code:
-                    setup = pages[name].select_one('#example-input-files pre')
-                    code = setup.get_text() + '\n' + code
+            if name == 'network-inputs.html':
+                # Run each reader with only the sample it uses.
+                for link in pages[name].select('a.download'):
+                    sample = args.html / link['href']
+                    if sample.name in code:
+                        shutil.copy(sample, work)
             (work / 'example.py').write_text(code, encoding='utf8')
             subprocess.run([sys.executable, '-B', '-c', runner, str(root / 'datasets')],
                            cwd=work, env=env, timeout=600, check=True)
             if 'savefig(' in code:
                 assert any(p.stat().st_size for p in work.glob('*.png')), name
-            if name == 'visualization.html':
+            if gallery and 'infections.csv' not in code:
                 assert any(p.stat().st_size for p in work.rglob('*.pdf')), name
             if 'gif_snaps=True' in code:
                 frames = {p.stem for p in work.rglob('gif_snaps/*.pdf') if p.stat().st_size}

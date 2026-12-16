@@ -1,4 +1,4 @@
-"""Generate the main documentation results with graph-tiger 0.6.0.
+"""Generate the main documentation results with graph-tiger 0.9.0.
 
 Run: python run-guide-studies.py [attacks|defenses|epidemics|cascades|visualization]
 Without an argument, run all studies. Install graph-tiger, numpy and matplotlib.
@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-sys.path[:0] = [str(ROOT / "public-0.6.0"), str(ROOT / "experiment-deps")]
 for variable in ["OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"]:
     os.environ[variable] = "1"
 import csv
@@ -26,12 +25,11 @@ from graph_tiger.defenses import Defense
 from graph_tiger.diffusion import Diffusion
 from graph_tiger.cascading import Cascading
 
-OUT = ROOT / "site" / "guide-results"
+plt.rcParams['svg.hashsalt'] = 'tiger'
+OUT = Path.cwd() / "guide-results"
 OUT.mkdir(parents=True, exist_ok=True)
-DATA = OUT / "datasets"
-DATA.mkdir(exist_ok=True)
-graphs.graph_dir = str(DATA) + os.sep
-os.chdir(OUT)
+if (ROOT.parent / "datasets").is_dir():
+    graphs.graph_dir = str(ROOT.parent / "datasets") + os.sep
 plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 12,
                      "svg.fonttype": "path", "axes.spines.top": False,
                      "axes.spines.right": False, "lines.linewidth": 2.1})
@@ -212,18 +210,8 @@ def cascades():
     save(fig, ax, "cascades-local-failed")
     save(fig2, ax2, "cascades-local-shed")
     record("cascades-local", rows, dict(graph="electrical", nodes=len(G), edges=G.number_of_edges(), r=.2, beta=[0,1,2], attack="id_node", k_a=1, seed=7, steps=20, capacity="(1+r) * intact degree"))
-    G = graphs.karate()
-    rows = []
-    for model, title, ylabel in [("motter_lai", "Motter–Lai: structural connectivity", "Largest component / original nodes"), ("crucitti", "Crucitti: weighted service", "Weighted efficiency / intact efficiency")]:
-        fig, ax = panel(title, ylabel, "Cascade rounds", (0, 1.1))
-        for r, color in zip([.2, .5, 1.], COLORS):
-            sim = Cascading(G, model=model, r=r, attack="id_node", k_a=1, runs=1, steps=20, seed=7)
-            values = np.asarray(sim.run_single_sim())
-            values = values / (sim.get_efficiency(G) if model == "crucitti" else len(G))
-            ax.plot(values, label=f"r = {r:g}", color=color, marker="o", markersize=3)
-            rows_for(rows, model, 7, values, r=r)
-        save(fig, ax, f"cascades-{model}")
-    record("cascades-global", rows, dict(graph="karate", nodes=len(G), r=[.2,.5,1.], attack="id_node", k_a=1, seed=7, steps=20, note="Different model-specific outcomes; step 0 is after initial attack. Crucitti denominator uses surviving nodes before division by intact efficiency."))
+
+
 def visualization():
     G = graphs.graph_loader("ky2")
     pos = nx.get_node_attributes(G, "pos")

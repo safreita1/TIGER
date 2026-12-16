@@ -35,11 +35,11 @@ def python_examples(readme, pages):
     for code in re.findall(r'```python\n(.*?)\n```', readme, re.S):
         yield 'README.md', code
     for name, page in pages.items():
-        if name.startswith('api-'):
-            continue
         for block in page.select('pre'):
+            if block.find_parent(class_=['source-code', 'highlight-console']):
+                continue
             code = block.get_text().strip()
-            if not code.startswith(('python ', 'tiger-gpu-status')):
+            if not code.startswith(('python ', 'pip install ', 'tiger-gpu-status')):
                 yield name, code
 
 
@@ -47,22 +47,71 @@ def check_navigation(pages, entries):
     """Catch links that resolve but land on a different example or topic."""
 
     guide = pages['plans.html']
-    start = next(a for a in pages['index.html'].select('a[href]')
-                 if a.get_text(strip=True) == 'Try the example')
-    assert start['href'] == 'plans.html#choosing-two-rail-links', start
-    example = guide.select_one('#choosing-two-rail-links pre').get_text()
+    menu = pages['index.html'].select('.wy-menu-vertical li.toctree-l1 > a')
+    assert [a['href'] for a in menu] == [
+        'installation.html', 'guide.html', 'plans.html', 'case-studies.html',
+        'research.html', 'reference.html']
+    reference = menu[-1].parent
+    api = reference.select_one('li.toctree-l2 > a')
+    assert api['href'] == 'api.html' and api.get_text(strip=True) == 'API'
+    assert {a['href'] for a in api.parent.select('li.toctree-l3 > a')} == {
+        name for name in pages if name.startswith('api-')}
+    assert reference.select_one('li.toctree-l2 > a[href="interfaces.html"]')
+    assert reference.select_one('a[href="references.html"]').get_text(strip=True) == 'Bibliography'
+    assert all(a.parent.find('ul') for a in menu)
+    for link in pages['index.html'].select('.wy-menu-vertical li > a'):
+        assert not re.match(r'^(?:[IVX]+|\d+)\. ', link.get_text(strip=True)), link
+    start = pages['index.html'].select_one('#getting-started')
+    assert start.select_one('a[href="installation.html"]') and not start.select('ul, ol')
+    overview = pages['processes.html'].select_one('[itemprop="articleBody"]')
+    for topic in ('simulations', 'epidemics', 'influence', 'cascades', 'attacks', 'defenses', 'timelines'):
+        assert overview.select_one(f'a[href="{topic}.html"]'), topic
+    example = pages['optimize-measures.html'].select_one('#choosing-two-rail-links pre').get_text()
     assert 'nx.path_graph' in example and 'reachable_pairs' in example
+    for name in ('service', 'study-roads', 'api-plans'):
+        body = pages[name + '.html'].select_one('[itemprop="articleBody"]')
+        assert body.select_one('a[href="api-service.html#trip-service-options"]'), name
+    lessons = guide.select('.toctree-wrapper a[href^="tutorial-"]')
+    assert len(lessons) == 20
+    assert len({a['href'] for a in lessons}) == len(lessons)
+    prerequisites = {'installation.html'}
+    for i, link in enumerate(lessons):
+        lesson = pages[link['href']]
+        assert link.get_text(strip=True) == lesson.h1.get_text(strip=True).rstrip('¶\uf0c1')
+        assert lesson.select_one('a.download[href$=".py"]'), link
+        assert lesson.select_one('#checking-the-result'), link
+        assert 'Try it.' in lesson.get_text(), link
+        assert lesson.select_one('p.lesson-start a')['href'] in prerequisites, link
+        prerequisites.add(link['href'])
+        assert lesson.select_one('a[href^="study-"]'), link
+        following = lessons[i + 1]['href'] if i + 1 < len(lessons) else 'case-studies.html'
+        assert lesson.select_one(f'p:last-child a[href="{following}"]'), link
+        for script in lesson.select('a.download[href$=".py"]'):
+            assert 'python ' + Path(script['href']).name in lesson.get_text(), link
+            filename = Path(script['href']).name
+            number = filename.split('_')[0]
+            if number.isdigit():
+                assert script.find_parent('section').find(id='plan-' + number), filename
 
-    for link in guide.select('a.download[href$=".py"]'):
-        filename = Path(link['href']).name
-        anchor = 'plan-' + filename.split('_')[0]
-        section = link.find_parent('section')
-        assert section.find(id=anchor) is not None, (filename, anchor)
+    chapters = {a['href'] for a in menu[1].parent.select('li.toctree-l3 > a')}
+    practice = {name for name, page in pages.items() if page.select_one('p.practice a[href^="tutorial-"]')}
+    assert chapters and chapters == practice, ('check chapter practice links', chapters ^ practice)
+    for prefix, count in [('study-', 8), ('research-', 7)]:
+        assert sum(p.startswith(prefix) for p in pages) == count
+    for name, page in pages.items():
+        # A link rendered as literal markup has no href for the link checker.
+        for text in page.find_all(string=re.compile(r'<a\s+href\s*=|:(?:doc|ref):`')):
+            assert text.find_parent(['pre', 'code', 'script', 'style']), (name, 'unrendered link', text)
+        for alias in page.select('a.moved'):
+            destination, anchor = alias['href'].split('#')
+            target = pages[destination].find(id=anchor)
+            assert target and 'moved' not in target.get('class', []), (name, alias)
 
     # A user searching by task should find a guide even without the API name.
-    for page, terms in [('plans', ['tutorials', 'edge rewiring']),
+    for page, terms in [('plans', ['tutorials']), ('tutorial-swaps', ['edge rewiring']),
                         ('measures', ['disconnected graphs', 'singletons']),
-                        ('combinations', ['edge weights', 'edge_fields', 'low-rank']),
+                        ('network-inputs', ['edge weights', 'edge_fields']),
+                        ('acceleration', ['low-rank']),
                         ('parallelism', ['parallel simulations', 'n_jobs'])]:
         titles = [entry['title'].lower() for entry in entries if entry['url'].split('#')[0] == page + '.html']
         for term in terms:
@@ -86,11 +135,15 @@ def check_navigation(pages, entries):
 def check_api(root, pages):
     """Compare rendered entries and option tables with the library being built."""
 
+    import networkx as nx
+
     from graph_tiger import attacks, defenses, graphs, measures, structure
+    from graph_tiger._edge_fields import _ROLES
     from graph_tiger.influence import Influence
 
     entries = {entry['id']: entry for name, page in pages.items() if name.startswith('api-')
-               for entry in page.select('details.api-entry[id], dt.sig[id]')}
+               for entry in page.select('details.api-entry[id]')}
+    measure_names = {fn.__name__: key for key, fn in measures.measures.items()}
     count = 0
     for path in sorted((root / 'graph_tiger').glob('[a-z]*.py')):
         module = path.stem
@@ -112,19 +165,50 @@ def check_api(root, pages):
         for name, item in definitions.items():
             count += 1
             key = 'graph_tiger.{}.{}'.format(module, name)
-            if key in entries:
-                continue
-            # The collapsible pages render their signatures from the package,
-            # but their explanatory parameter tables are maintained separately.
-            entry = entries.get('api-' + module + '-' + name.replace('.', '-'))
+            entry = entries.get(key) or entries.get('api-' + module + '-' + name.replace('.', '-'))
             assert entry is not None, 'missing API entry for ' + key
-            expected = {a.arg for a in item.args.args + item.args.kwonlyargs} - {'self'}
+            expected = {a.arg for a in item.args.posonlyargs + item.args.args + item.args.kwonlyargs} - {'self'}
+            assert entry['data-name'] == key and entry.select_one('p.api-return').get_text(strip=True), key
+            if item.args.kwarg:
+                expected.add(item.args.kwarg.arg)
+            if not expected:
+                assert entry.select_one('.no-parameters'), key
+            # Literal defaults in the parameter table should match the Python signature.
+            args = item.args
+            positional = args.posonlyargs + args.args
+            defaults = dict(zip(reversed(positional), reversed(args.defaults)))
+            defaults.update(zip(args.kwonlyargs, args.kw_defaults))
+            literals = {arg.arg: repr(value.value) for arg, value in defaults.items()
+                        if isinstance(value, ast.Constant) and value.value is not Ellipsis}
+            for row in entry.select('.api-parameters tbody tr'):
+                cells = [cell.get_text(strip=True) for cell in row.select('td')]
+                assert len(cells) == 4 and all(cells), key
+                param, _, default, _ = cells
+                if param in literals:
+                    assert default == literals[param], (key, param, default, literals[param])
             if name in ['Simulation', 'Attack', 'Defense', 'Cascading', 'Diffusion', 'Influence']:
                 expected.add('n_jobs')
                 if name != 'Simulation':
                     expected.update(['backend', 'min_gpu_nodes'])
             listed = {cell.get_text(strip=True) for cell in entry.select('tbody tr td:first-child')}
             assert expected <= listed, (key, 'missing parameters', sorted(expected - listed))
+            if module == 'measures' and name in measure_names:
+                assert entry.select_one('.api-range') and entry.select_one('.api-scale'), key
+                # Exercise the advertised option on a connected, non-bipartite graph.
+                graph = nx.complete_graph(4)
+                options = {}
+                if 'weight_bound' in listed:
+                    nx.set_edge_attributes(graph, 2, 'value')
+                    fields = {role: 'value' for role in ('distance', 'strength', 'conductance')}
+                    options.update(edge_fields=fields, weight_bound=2)
+                if 'ideal_efficiency' in listed:
+                    options['ideal_efficiency'] = 1
+                try:
+                    measures.run_measure(graph, measure_names[name], normalized=True, raw=True, **options)
+                except ValueError as exc:
+                    assert 'normalized' in str(exc) and 'normalized' not in listed, key
+                else:
+                    assert 'normalized' in listed, key
 
     def column(table, number):
         return {c.get_text(strip=True) for c in table.select('tbody tr td:nth-child({}) code'.format(number))}
@@ -149,10 +233,19 @@ def check_api(root, pages):
     assert gpu == measures._GPU_CAPABLE_MEASURES, 'GPU measure support table is out of date'
     assert column(policies, 2) == set(attacks.get_attack_methods())
     assert column(policies, 3) == set(defenses.get_defense_methods())
-    assert column(pages['api-plans.html'].select_one('#structural-keys'), 1) == set(structure.structural_scores)
-    models = column(pages['combinations.html'].select_one('#timeline-models'), 1)
+    assert column(pages['api-structure.html'].select_one('#structural-keys'), 1) == set(structure.structural_scores)
+    assert column(pages['network-inputs.html'].select_one('#using-edge-weights #edge-weight-roles'), 1) == _ROLES
+    models = column(pages['timelines.html'].select_one('#timeline-models'), 1)
     assert models == set(Influence.models) | {'SIS', 'SIR', 'motter_lai', 'crucitti', 'local_load_sharing', 'coupled'}
-    inputs = pages['network-inputs.html'].get_text(' ', strip=True)
+    datasets = pages['catalog.html'].select_one('#dataset-sources')
+    assert column(datasets, 1) == set(graphs.datasets)
+    for row in datasets.select('tbody tr'):
+        key = row.td.get_text(strip=True)
+        loader = graphs.datasets[key]
+        assert row.a and row.a['href'] in loader.__doc__, key
+        assert entries['api-graphs-' + loader.__name__].find('a', href=row.a['href']), key
+    inputs = ' '.join(pages[name + '.html'].get_text(' ', strip=True)
+                      for name in ['network-inputs', 'catalog', 'generating-networks'])
     for group in json.loads(graphs.get_graph_options()).values():
         assert all(re.search(r'(?<!\w)' + re.escape(key) + r'(?!\w)', inputs) for key in group)
     print(count, 'API entries checked against the source and registered options')
@@ -168,7 +261,12 @@ def main():
     release = re.search(r"^release = '([^']+)'", conf, re.M).group(1)
     assert release in pages['index.html'].title.get_text()
     pins = re.findall(r'graph-tiger(?:\[[^\]]+\])?==([\d.]+)', pages['installation.html'].get_text())
-    assert pins and set(pins) == {release}, pins
+    assert all(pin == release for pin in pins), pins
+    install = pages['installation.html'].select_one('pre').get_text().strip()
+    assert install == 'pip install graph-tiger', install
+
+    # All sidebar links occur on every page. Index each destination once.
+    anchors = {name: {tag['id'] for tag in page.select('[id]')} for name, page in pages.items()}
 
     def check(source, link):
         url = urlsplit(link)
@@ -178,7 +276,7 @@ def main():
         if not (html / page).is_file():
             errors.append((source, link))
         elif url.fragment and page in pages:
-            if pages[page].find(id=unquote(url.fragment)) is None:
+            if unquote(url.fragment) not in anchors[page]:
                 errors.append((source, link))
 
     for name, page in pages.items():
@@ -192,6 +290,7 @@ def main():
             check(name, tag.get('href', tag.get('src')))
 
     readme = (root / 'README.md').read_text(encoding='utf8')
+    assert install in readme.split('## Getting started', 1)[1].split('## ', 1)[0].splitlines()
     # Indented Markdown examples bypass the executable Python blocks below.
     outside = re.sub(r'^```.*?^```[ \t]*$', '', readme, flags=re.S | re.M)
     assert not re.search(r'^    (?:from graph_tiger|import networkx)', outside, re.M), \
@@ -220,7 +319,8 @@ def main():
             if not target.exists():
                 errors.append((name, link))
 
-    downloads = {Path(a['href']).name: html / a['href'] for a in pages['plans.html'].select('a.download')
+    lessons = [page for name, page in pages.items() if name.startswith('tutorial-')]
+    downloads = {Path(a['href']).name: html / a['href'] for page in lessons for a in page.select('a.download')
                  if a['href'].endswith('.py')}
     scripts = {p.name: p for p in (root / 'examples').glob('*.py')}
     assert set(downloads) == set(scripts)
@@ -229,16 +329,33 @@ def main():
         assert sorted(bundle.namelist()) == sorted(scripts)
         for name, download in downloads.items():
             assert bundle.read(name) == download.read_bytes(), name
+    studies = html / 'tiger-studies.zip'
+    with ZipFile(studies) as bundle:
+        for filename in ['studies.py', 'seattle.csv', 'contacts.csv', 'settings.json', 'sources.txt', 'junctions.svg']:
+            assert bundle.read(filename) == (root / 'docs/source/_extra/study-results' / filename).read_bytes()
+        for name, page in pages.items():
+            if not name.startswith('study-'):
+                continue
+            study = Path(name).stem[6:]
+            assert page.find('a', href='tiger-studies.zip')
+            comparisons = {Path(a['href']).name for a in page.select('a[href^="study-results/"][href$=".csv"]')}
+            assert len(comparisons) == 2, name
+            for filename in comparisons:
+                assert bundle.read(filename) == (html / 'study-results' / filename).read_bytes()
+            for suffix in ['.csv', '.svg']:
+                filename = study + suffix
+                assert page.find('a', href='study-results/' + filename)
+                assert bundle.read(filename) == (html / 'study-results' / filename).read_bytes()
     checksums = (html / 'checksums.txt').read_text(encoding='utf8').splitlines()
-    for path in [archive, *html.glob('*-results/*.csv'), *html.glob('*-results/*.py')]:
+    for path in [archive, studies, *html.glob('*-results/*.csv'), *html.glob('*-results/*.py')]:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         assert digest + '  ' + path.relative_to(html).as_posix() in checksums, path
-    snippets = {code.strip() for name, code in examples if name == 'plans.html'}
+    snippets = {code.strip() for name, code in examples if name.startswith('tutorial-')}
     for name, script in scripts.items():
         source = script.read_text(encoding='utf8')
         assert source == downloads[name].read_text(encoding='utf8'), name
         assert source.strip() in snippets, name
-    print(len(scripts), 'tutorials match the displayed and downloadable code')
+    print(len(scripts), 'tutorial scripts match the displayed and downloadable code')
     links = re.findall(r'\(https://graph-tiger\.readthedocs\.io/en/latest/([^)]+\.html[^)]*)\)', readme)
     for link in links:
         check('README.md', link)

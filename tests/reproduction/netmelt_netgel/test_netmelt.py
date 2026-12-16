@@ -1,7 +1,7 @@
 import networkx as nx
 import pytest
 
-from tests.reproduction.netmelt_netgel.run import (
+from .run import (
     approximation_correlation,
     read_oregon_graph,
     run_dataset,

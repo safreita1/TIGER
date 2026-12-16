@@ -9,9 +9,9 @@ import pandas as pd
 from graph_tiger import utils
 from graph_tiger.attacks import get_node_ib
 from graph_tiger.measures import run_measure
-from tests.experiments import gpu_application_benchmarks as applications
-from tests.experiments.robustness import gpu_benchmarks as benchmarks
-from tests.experiments.robustness import plot_gpu_benchmarks
+from ..experiments import gpu_application_benchmarks as applications
+from ..experiments.robustness import gpu_benchmarks as benchmarks
+from ..experiments.robustness import plot_gpu_benchmarks
 
 
 DEVICE = dict(available=True, device_name='Test GPU', free_memory=2 ** 30)

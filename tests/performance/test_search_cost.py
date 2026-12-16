@@ -1,6 +1,6 @@
 """Count exact evaluations on a fixed input, independent of runner speed."""
 
-from tests.performance.search_cost import compare
+from .search_cost import compare
 
 
 def test_search_evaluation_counts():

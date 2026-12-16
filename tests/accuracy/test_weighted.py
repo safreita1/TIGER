@@ -5,6 +5,7 @@ import math
 
 import networkx as nx
 import numpy as np
+import pytest
 
 from graph_tiger.attacks import run_attack_method
 from graph_tiger.defenses import run_defense_method
@@ -147,6 +148,7 @@ def test_weighted_probes_and_resistance_change():
     assert math.isclose(estimate['decrease'][0], scores['resistance_decrease'], rel_tol=.08)
 
 
+@pytest.mark.quick
 def test_weighted_paths_and_rankings():
     graph = nx.complete_graph(3)
     graph[0][1].update(length=1, flow=1)

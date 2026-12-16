@@ -1,4 +1,4 @@
-"""Share capacity, buy an upgrade or add a bypass. An intact graph can be overloaded."""
+"""Compare adding seats to a busy rail line with building a bypass."""
 
 import networkx as nx
 
@@ -19,21 +19,28 @@ pool = [{'capacity': [(0, 1, 2)], 'cost': 1},
 
 # Enumeration checks every feasible combination. Beam search keeps two
 # partial plans at a time and may miss the optimum.
+floor = 4
 for solver in ['enumerate', 'beam']:
     plan = optimize(graph, 'portfolio', 3, 'delivered', 'maximize', method='joint',
                     solver=solver, beam_width=2, candidates=pool, measure_options=options,
-                    edge_fields=fields, floors={'delivered': 4}, seed=29)
+                    edge_fields=fields, floors={'delivered': floor}, seed=29)
+    if plan['after'] is None:
+        assert floor > 6
+        assert plan['stop_reason'] == ('infeasible' if solver == 'enumerate' else 'incomplete')
+        print(solver, plan['stop_reason'])
+        continue
     assert (plan['before'], plan['after'], plan['spent']) == (2, 6, 3)
     assert plan['metadata']['optimal'] == (solver == 'enumerate')
     print(solver, 'passengers served', plan['before'], 'to', plan['after'], plan['actions'])
 
-# A five-minute bypass loses to the four-minute route, even with spare seats.
+# Passengers still take the four-minute route if the bypass takes five minutes.
 slow = {'added': [(0, 2)], 'attributes': [{'minutes': 5, 'seats': 4}]}
 result = evaluate(graph, {'actions': [slow]}, metrics='delivered',
                   edge_fields=fields, measure_options=options)
 assert result['scores']['delivered'] == 2
 
-# Replay the last (beam) plan under an outage. It remembers the fields and the one-minute bypass.
-report = evaluate(graph, plan, metrics='delivered', scenarios={'remove_edges': [(2, 3)]})
-assert report['scores']['delivered'] == 4
-print('Delivered under the held-out outage', report['scores']['delivered'])
+# Replay only if beam search found a plan.
+if plan['after'] is not None:
+    report = evaluate(graph, plan, metrics='delivered', scenarios={'remove_edges': [(2, 3)]})
+    assert report['scores']['delivered'] == 4
+    print('Passengers served after the closure', report['scores']['delivered'])

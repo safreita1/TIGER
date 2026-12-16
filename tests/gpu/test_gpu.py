@@ -15,7 +15,7 @@ from graph_tiger.utils import (
     select_networkx_backend,
     system_gpu_status
 )
-from tests.experiments.robustness import gpu_benchmarks
+from ..experiments.robustness import gpu_benchmarks
 
 
 def test_gpu_status_has_stable_fields():

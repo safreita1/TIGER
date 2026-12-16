@@ -107,13 +107,13 @@
   "c": 0.1,
   "steps": 300,
   "initial_infected": 3,
-  "fadeouts_without_secondary": 5,
-  "mean_outbreak": 0.5311764705882352,
+  "fadeouts_without_secondary": 2,
+  "mean_outbreak": 0.5626470588235294,
   "environment": {
-    "graph-tiger": "0.6.0",
+    "graph-tiger": "0.9.0",
     "networkx": "3.6.1",
-    "numpy": "2.5.2",
-    "matplotlib": "3.11.1"
+    "numpy": "2.5.3",
+    "matplotlib": "3.11.2"
   },
   "python": "3.12.14"
 }

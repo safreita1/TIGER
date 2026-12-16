@@ -1,5 +1,6 @@
-"""Compare SIS and SIR counts, then measure the effect of one added contact in SIS."""
+"""Compare SIS and SIR outbreaks, then add a contact during an SIS outbreak."""
 
+import matplotlib.pyplot as plt
 import networkx as nx
 
 from graph_tiger.diffusion import Diffusion
@@ -17,6 +18,23 @@ for model in ['SIS', 'SIR']:
     assert len(curve) == 26
     outcome = 'infected' if model == 'SIS' else 'recovered'
     print(model, 'mean number', outcome, 'after 25 steps', curve[-1])
+
+# Compare the same outcome for both processes, starting from site 0.
+for model in ['SIS', 'SIR']:
+    histories = []
+    for seed in range(10):
+        events = [{'start': model, 'infected': [0], 'b': .095, 'd': .2}, {'advance': 25}]
+        result = evaluate(graph, scenarios={'timeline': events}, metrics='infected_count',
+                          trace=True, seed=seed)
+        histories.append([step['outcomes']['infected_count'] for step in result['cases'][0]['trace']])
+    averages = [sum(values) / len(values) for values in zip(*histories)]
+    assert len(averages) == 26 and averages[0] == 1
+    line, = plt.plot(averages, label=model)
+    plt.plot(histories[0], '--', color=line.get_color(), alpha=.6)
+plt.xlabel('Round')
+plt.ylabel('Currently infected')
+plt.legend()
+plt.savefig('infections.png')
 
 
 # Use a higher risk within each group of 12 than between groups.

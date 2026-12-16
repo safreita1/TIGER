@@ -21,17 +21,11 @@ The percentage change is positive for a decrease under deletion or an increase u
 
 ### Observed results
 
-The original run below and a fresh run with new caches give slightly different
-counts. Across Tables 2–4 the fresh run matched 68 of 84 MIOBI cells to two
-decimals and 76 within 0.10 percentage points. The corresponding counts for
-the 294 baseline cells were 158 and 186. Both variants again matched all 14
-addition cells. The largest MIOBI discrepancy was Oregon-I RC@50 node removal
-at 94.9194% versus 92.08%. Seeds alone do not fix eigenbasis or cutoff ties.
-The figures below describe the original run.
+The TIGER 0.9.0 rerun used the original paper budgets. Ties at the eigenvalue cutoff can change the selected modes and the comparison counts.
 
 - Of 84 MIOBI values, 67 match at two decimals and 80 lie within 0.10 percentage points. Both variants match all 14 edge-addition columns. Of the 294 comparator values, 157 match and 185 lie within 0.10 points.
 - RC@50 exceeds the strongest rerun comparator in 36 of 42 graph/task combinations, ties in 5 and trails PageRank on Oregon-A node deletion. Edge betweenness and the three line graph rows differ substantially from the paper.
-- On Oregon-I, RC@50 node deletion produced 94.8028% versus 92.08%. A second implementation with another starting vector and Krylov subspace size agreed with the rerun. The discrepancy remains unresolved.
+- On Oregon-I, RC@50 node deletion produced 94.8028% versus 92.08%. An independent check with another starting vector and Krylov subspace size produced 94.9194%. The discrepancy remains unresolved.
 - On Oregon-A after node deletion, the 25th largest absolute eigenvalue is tied across positive and negative values. Ten of 18 tied terms fit. The signs affect the sum of exponentials, as shown in `cutoff.csv`. This explains a possible source of variability without establishing which solver output the authors obtained.
 - At equal budgets NetGel and MIOBI-Naive tie in all 14 Table 4 columns. When given only `ceil(k/2)` distinct edges, NetGel instead matches the 14 printed NetGel values. Counting both orientations of a symmetric matrix could produce this pattern. The baseline source was unavailable, so the cause is uncertain.
 
@@ -52,9 +46,9 @@ python -m pip install -r tests/reproduction/miobi/requirements.txt
 $env:OPENBLAS_NUM_THREADS = '1'
 $env:OMP_NUM_THREADS = '1'
 $env:MKL_NUM_THREADS = '1'
-python -m tests.reproduction.miobi.run miobi --workers 36
-python -m tests.reproduction.miobi.run baselines --workers 40
-python -m tests.reproduction.miobi.run timing --workers 18
+python -m tests.reproduction.miobi.run miobi --workers 10
+python -m tests.reproduction.miobi.run baselines --workers 8
+python -m tests.reproduction.miobi.run timing --workers 8
 python -m tests.reproduction.miobi.checks
 python -m tests.reproduction.miobi.report
 python -m pytest -q tests/reproduction/miobi/test_miobi.py

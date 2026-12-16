@@ -20,6 +20,10 @@ def cut_indices(graph, limit=16, edge_fields=None):
     Only separating cuts enter toughness, scattering and tenacity. With
     no separating cut their values are infinity, negative infinity and
     n-1 respectively. Increase limit explicitly for larger references.
+
+    :param limit: maximum number of vertices for exponential enumeration
+    :return: dictionary with edge_expansion, toughness, scattering_number, vertex_integrity and
+        vertex_tenacity
     """
 
     n = len(graph)
@@ -46,7 +50,11 @@ def cut_indices(graph, limit=16, edge_fields=None):
 
 
 def natural_bounds(graph, k, edge_fields=None):
-    """Bound log(mean(exp(eigenvalues))) by bounding every omitted exponential."""
+    """Bound log(mean(exp(eigenvalues))) by bounding every omitted exponential.
+
+    :param k: number of leading adjacency eigenvalues to retain
+    :return: pair of lower and upper natural connectivity bounds, equal for the full spectrum
+    """
 
     if graph.is_directed() or not isinstance(k, Integral) or not 1 <= k <= len(graph):
         raise ValueError('choose one to n modes of an undirected graph')
@@ -76,7 +84,7 @@ def resistance_bounds(graph, k, rtol=None, edge_fields=None):
     :param k: initial number of modes, between two and the node count
     :param rtol: optionally double k until the interval width is at most
         this fraction of its lower end. This can require a full dense solve.
-    :return: lower and upper bounds on the Kirchhoff index
+    :return: pair of lower and upper bounds on total effective resistance, in resistance units
     """
 
     graph, fields = validated_graph(graph, edge_fields)
@@ -115,7 +123,8 @@ def resistance_estimates(graph, edges, probes=30, seed=None, modes=0, edge_field
     :param seed: local NumPy random stream seed
     :param modes: compute this many lowest nonconstant modes explicitly
         and probe only the orthogonal residual for the total
-    :return: total, estimated pair resistance, resistance decrease and log-tree gain
+    :return: dictionary with scalar total and arrays resistance, decrease and log_tree_gain in input
+        edge order
     """
 
     graph, fields = validated_graph(graph, edge_fields)

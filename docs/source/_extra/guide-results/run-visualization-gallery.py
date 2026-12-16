@@ -1,17 +1,11 @@
 """Generate comparable drawings using TIGER's layout/bundling and SIR state rules.
 
-Install graph-tiger[visualization], then run this file. No experiment results are overwritten.
+Install graph-tiger[visualization], then run this file.
 ForceAtlas2 uses the same settings as TIGER with an explicit initialization seed.
 """
-import os,sys,json,csv,hashlib
+import os,json,csv,hashlib
 from pathlib import Path
-ROOT=Path(__file__).resolve().parent
-for folder in ['experiment-deps','visualization-deps']:
-    if (ROOT/folder).exists():sys.path.insert(0,str(ROOT/folder))
-if (ROOT/'public-0.6.0').exists():sys.path.insert(0,str(ROOT/'public-0.6.0'))
 for key in ['OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS']:os.environ[key]='1'
-if os.name=='nt' and os.environ.get('TIGER_VIS_DLLS'):
-    dll_handle=os.add_dll_directory(os.environ['TIGER_VIS_DLLS'])
 import numpy as np
 import networkx as nx
 import matplotlib
@@ -25,10 +19,10 @@ from fa2 import ForceAtlas2
 from graph_tiger.simulations import Simulation
 from graph_tiger.diffusion import Diffusion
 
-OUT=ROOT if ROOT.name=='guide-results' else ROOT/'site'/'guide-results'
-OUT.mkdir(parents=True,exist_ok=True)
-os.environ.setdefault('SOURCE_DATE_EPOCH', '1797206400')
-plt.rcParams.update({'svg.hashsalt':'tiger','font.family':'DejaVu Sans','svg.fonttype':'path','font.size':12})
+plt.rcParams['svg.hashsalt'] = 'tiger'
+OUT = Path.cwd() / "guide-results"
+OUT.mkdir(parents=True, exist_ok=True)
+plt.rcParams.update({'font.family':'DejaVu Sans','svg.fonttype':'path','font.size':12})
 G=nx.karate_club_graph()
 nx.set_edge_attributes(G,1.,'weight')
 original_edges=set(G.edges)
@@ -54,8 +48,14 @@ def draw(slug,title,pos,edge_pos=None,states=None):
     fig.tight_layout(pad=1.8)
     fig.canvas.draw()
     # Compare marker diameter and nearest centers in physical points.
-    spacing=pdist(ax.transData.transform(xy)).min()*72/fig.dpi
-    assert spacing > np.sqrt(nodes.get_sizes().max()) + .7, (slug, spacing)
+    spacing = pdist(ax.transData.transform(xy)).min() * 72 / fig.dpi
+    diameter = np.sqrt(nodes.get_sizes().max()) + .7
+    if spacing <= diameter:
+        # Compiled and pure Python ForceAtlas2 can give slightly different positions.
+        fig.set_size_inches(fig.get_size_inches() * (diameter + 1) / spacing)
+        fig.canvas.draw()
+        spacing = pdist(ax.transData.transform(xy)).min() * 72 / fig.dpi
+    assert spacing > diameter, (slug, spacing)
     for ext in ['svg','png','pdf']:fig.savefig(OUT/(slug+'.'+ext),dpi=130)
     # Keep generated SVG source free of trailing whitespace in the checkout.
     svg=OUT/(slug+'.svg')

@@ -40,18 +40,22 @@ def main():
     changelog = (root / 'CHANGELOG.md').read_text(encoding='utf8')
     assert re.search(r'^## (.+)', changelog, re.M).group(1).startswith(version + ' - '), version
     prefix = 'graph_tiger-' + version
-    files = [p.relative_to(root).as_posix() for p in (root / 'graph_tiger').glob('*.py')]
-    reference = 'tests/reproduction/miobi/published.csv'
+    files = {p.relative_to(root).as_posix(): p for p in (root / 'graph_tiger').rglob('*.py')}
+    for path in (root / 'tests').rglob('*'):
+        relative = path.relative_to(root / 'tests')
+        if relative.parts[0] != 'documentation' and path.suffix in ('.py', '.csv'):
+            files['graph_tiger/_tests/' + relative.as_posix()] = path
+    files['experiments/robustness/miobi/published.csv'] = root / 'tests/reproduction/miobi/published.csv'
+    assert 'graph_tiger/tests.py' in files
     with ZipFile(dist / (prefix + '-py3-none-any.whl')) as wheel, tarfile.open(dist / (prefix + '.tar.gz')) as source:
         assert not any(p.startswith('tests/') for p in wheel.namelist()), 'top-level tests package in wheel'
-        assert not any(Path(p).name.startswith('test_') for p in wheel.namelist())
-        data = (root / reference).read_bytes().replace(b'\r\n', b'\n')
-        assert wheel.read('experiments/robustness/miobi/published.csv').replace(b'\r\n', b'\n') == data
-        assert source.extractfile(prefix + '/' + reference).read().replace(b'\r\n', b'\n') == data
-        for name in files:
-            expected = (root / name).read_bytes().replace(b'\r\n', b'\n')
+        assert {p for p in wheel.namelist() if Path(p).name.startswith('test_')} == {
+            p for p in files if Path(p).name.startswith('test_')}
+        for name, path in files.items():
+            expected = path.read_bytes().replace(b'\r\n', b'\n')
             assert wheel.read(name).replace(b'\r\n', b'\n') == expected, name
-            assert source.extractfile(prefix + '/' + name).read().replace(b'\r\n', b'\n') == expected, name
+            original = prefix + '/' + path.relative_to(root).as_posix()
+            assert source.extractfile(original).read().replace(b'\r\n', b'\n') == expected, name
         for metadata in [wheel.read(prefix + '.dist-info/METADATA'), source.extractfile(prefix + '/PKG-INFO').read()]:
             message = BytesParser().parsebytes(metadata)
             assert message['Version'] == version
@@ -61,7 +65,7 @@ def main():
                 assert link.startswith(('https://', 'http://', '#')), link
             assert '/TIGER/' + version + '/images/tiger-logo.jpg' in body
             assert '/TIGER/tree/' + version + '/examples/' in body
-    print('Verified release', version, 'including both archives, README links and', len(files) + 1, 'package files')
+    print('Verified release', version, 'including both archives, README links and', len(files), 'package files')
 
 
 if __name__ == '__main__':

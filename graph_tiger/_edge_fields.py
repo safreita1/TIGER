@@ -38,16 +38,28 @@ def validate_data(data, fields):
     return result
 
 
-def validated_graph(graph, edge_fields):
-    """Validate the role mapping, copying the graph only if scalar types need widening."""
+def require_undirected(graph, operation):
+    """Reject a one-way input before any undirected calculation or early return."""
+    if graph.is_directed():
+        raise ValueError(f'{operation} requires an undirected graph')
 
+
+def field_names(edge_fields):
+    """Check the role names before dispatch without scanning all the edges."""
     if edge_fields is None:
-        return graph, {}
+        return {}
     if not isinstance(edge_fields, Mapping) or set(edge_fields) - _ROLES:
         raise ValueError('edge_fields must map supported edge roles to attribute names')
     fields = dict(edge_fields)
     if any(not isinstance(key, str) or not key.strip() for key in fields.values()):
         raise ValueError('edge attribute names must be nonempty strings')
+    return fields
+
+
+def validated_graph(graph, edge_fields):
+    """Validate the role mapping, copying the graph only if scalar types need widening."""
+
+    fields = field_names(edge_fields)
     result = graph
     if fields:
         for u, v, data in graph.edges(data=True):

@@ -1,4 +1,4 @@
-"""Generate a restricted set and compare estimates with measured gains."""
+"""Use eigenvectors to narrow the search for new links and check the estimated gains."""
 
 import networkx as nx
 

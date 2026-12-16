@@ -13,14 +13,25 @@ from graph_tiger.influence import Influence
 
 def test_dataset_projections_without_downloads(tmp_path, monkeypatch):
     monkeypatch.setattr(graphs, 'graph_dir', str(tmp_path) + '/')
-    inputs = [('ca-GrQc', graphs.ca_grqc), ('cit-HepTh', graphs.cit_hep_th),
-              ('wiki-Vote', graphs.wiki_vote), ('email-EuAll', graphs.email_eu_all),
-              ('dblp', graphs.dblp), ('ca-AstroPh', graphs.ca_astro_ph),
-              ('ca-HepTh', graphs.ca_hep_th), ('email-enron', graphs.enron_email)]
-    for name, load in inputs:
-        (tmp_path / (name + '.txt')).write_text('A B\nC B\nD E\n')
-        graph = load()
-        assert not graph.is_directed() and set(graph) == set('ABC') and graph.size() == 2
+    for key, (url, _) in graphs.graph_urls.items():
+        path = tmp_path / url.rsplit('/', 1)[1]
+        if key == 'ky2':
+            path.write_text('P-1\tJ-1\tJ-2\t1\t2\t3\t0\tOpen\t;\nJ-1\t2\t3\nJ-2\t3\t4\nJ-3\t5\t6\n')
+        elif key == 'electrical':
+            nx.write_gml(nx.Graph([(0, 1), (1, 2), (3, 4)]), path)
+        else:
+            path.write_text('A B\nC B\nD E\n')
+        graph = graphs.graph_loader(key)
+        assert not graph.is_directed() and nx.utils.graphs_equal(graph, graphs.datasets[key]())
+        largest = graphs.graph_loader(key, largest_component=True)
+        if key == 'ky2':
+            assert graph.nodes[2]['pos'] == [5., 6.] and graph.degree(2) == 0
+            assert set(largest) == {0, 1} and largest.nodes[0]['pos'] == [2., 3.]
+        else:
+            labels = list(range(5)) if key in ['as_733', 'electrical'] else list('ABCDE')
+            assert set(graph) == set(labels) and graph.size() == 3
+            assert graph.has_edge(*labels[3:])
+            assert set(largest) == set(labels[:3]) and largest.size() == 2
     with pytest.raises(ValueError, match='bundled'):
         graphs.download_dataset('karate')
     for generator in (graphs.erdos_reyni, graphs.barabasi_albert, graphs.clustered_scale_free):

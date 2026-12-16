@@ -17,12 +17,13 @@ class Influence(Simulation):
     The voter model follows :cite:`clifford1973model`; the competitive process is
     based on :cite:`bharathi2007competitive` with an explicit same-round tie rule.
 
-    :param graph: simple NetworkX graph or directed graph
+    :param graph: simple Graph or DiGraph. A voter run requires undirected edges.
     :param model: independent_cascade, linear_threshold, voter, or competitive_cascade
-    :param runs: number of simulation realizations
+    :param runs: positive number of independent realizations to average
     :param steps: number of synchronous rounds or asynchronous voter updates
     :param seeds: initially active nodes for independent cascade or linear threshold
-    :param probability: scalar probability (default 0.1) or competitive message mapping
+    :param probability: per-contact probability in [0, 1] or a competitive message mapping. Omit
+        with mapped edge probabilities.
     :param edge_fields: strength for linear threshold and voter, probability for cascades
     :param threshold: scalar, node-attribute name, or node-to-threshold mapping
     :param initial_state: complete node-to-state mapping for the voter model
@@ -41,6 +42,7 @@ class Influence(Simulation):
         'competitive_cascade'
     }
 
+    _allows_directed = True
     _batch_history = 'none'
 
     def __init__(self, graph, model='independent_cascade', runs=10, steps=100,
@@ -82,7 +84,10 @@ class Influence(Simulation):
         self.reset_simulation()
 
     def validate_parameters(self):
-        """Validate graph, model, initial-state, and model-specific parameters."""
+        """Validate graph, model, initial-state, and model-specific parameters.
+
+        :return: None on success. Raises ValueError for invalid model inputs.
+        """
         if self.prm['model'] not in self.models:
             raise ValueError('unknown influence model')
         if self.prm['backend'] not in {'auto', 'cpu', 'gpu'}:
@@ -103,11 +108,11 @@ class Influence(Simulation):
                 raise ValueError('seeds must belong to the graph')
 
         if model == 'voter':
+            if self.graph_og.is_directed():
+                raise ValueError('the voter model currently requires an undirected graph')
             state = self.prm['initial_state']
             if state is None or set(state) != nodes:
                 raise ValueError('initial_state must assign every graph node')
-            if self.graph_og.is_directed():
-                raise ValueError('the voter model currently requires an undirected graph')
             try:
                 state_values = set(state.values())
             except TypeError as error:
@@ -186,7 +191,10 @@ class Influence(Simulation):
             raise ValueError('linear-threshold values must be positive')
 
     def reset_simulation(self):
-        """Reset graph state and advance to the next reproducible random stream."""
+        """Reset graph state and advance to the next reproducible random stream.
+
+        :return: None. Restores initial conditions and advances the local random stream.
+        """
         self.begin_reset()
         # Array transitions read the graph. Only expose an independent copy outside a batch.
         self.graph = self.graph_og.copy() if self._record_history else self.graph_og
@@ -549,7 +557,11 @@ class Influence(Simulation):
             self.track_simulation(step + 1)
 
     def track_simulation(self, step):
-        """Store node states, counts, changes, and frontiers for one step."""
+        """Record the current state and outcome for one step.
+
+        :param step: zero-based step, including the initial state at zero
+        :return: None. Updates sim_info at this step.
+        """
         counts = Counter(self.state.values())
         if not self._record_history:
             self.sim_info[step] = {'active': counts.get(1, 0),
@@ -580,7 +592,9 @@ class Influence(Simulation):
     def run_single_sim(self):
         """Run one realization for the configured number of steps.
 
-        :return: active or tracked-state counts, or their population fractions when normalized
+        :return: list of steps + 1 values including time zero, with active counts for progressive models
+            or tracked-state counts for voter and competitive models. With normalized=True,
+            return the corresponding fractions of the initial population.
         """
         if self.prm['model'] == 'voter':
             self.track_simulation(0)
@@ -605,16 +619,28 @@ class Influence(Simulation):
         return self._count_series([self.sim_info[step][field] for step in range(self.prm['steps'] + 1)])
 
     def get_plot_title(self, step):
-        """Return a stable filename stem for an influence plot."""
+        """Return a stable filename stem for an influence plot.
+
+        :param step: zero-based index of the stored state
+        :return: string used as the filename stem
+        """
         return 'Influence--model={},step={}'.format(self.prm['model'], step)
 
     def plot_results(self, results):
-        """Plot a normalized active-state or tracked-state trajectory."""
+        """Plot a normalized active-state or tracked-state trajectory.
+
+        :param results: ordered simulation values including the initial observation
+        :return: None. Writes a trajectory figure.
+        """
         progressive = self.prm['model'] in ['independent_cascade', 'linear_threshold']
         self._plot_series(results, 'Active fraction' if progressive else 'Tracked-state fraction', True)
 
     def get_visual_settings(self, step):
-        """Return node and edge styles for a stored influence state."""
+        """Return node and edge styles for a stored influence state.
+
+        :param step: zero-based index of the stored state
+        :return: tuple of node colors, node sizes, edge colors, edge widths and color map
+        """
         colors = ['#d9e0e3', '#cf6636', '#5765b0', '#157a79', '#a65f9e']
         if len(self.state_values) > len(colors):
             tab20 = plt.get_cmap('tab20')
@@ -634,7 +660,11 @@ class Influence(Simulation):
         return node_colors, node_sizes, '#9aa8ae', 1, cmap
 
     def plot_graph_transition(self, sim_info):
-        """Save representative snapshots from one influence realization."""
+        """Save representative snapshots from one influence realization.
+
+        :param sim_info: step-indexed state history from a single realization
+        :return: None. Saves snapshots from the supplied history.
+        """
         steps = sorted(sim_info)
         if not steps:
             return

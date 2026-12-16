@@ -1,4 +1,4 @@
-"""Black-box usage checks. Run as a script from outside the checkout with a wheel installed."""
+"""Independent comparisons against enumeration, spectra and simulated trajectories."""
 
 from itertools import combinations
 import math
@@ -6,6 +6,7 @@ from random import Random
 
 import networkx as nx
 import numpy as np
+import pytest
 
 from graph_tiger.evaluation import evaluate
 from graph_tiger.failures import sample_failures
@@ -79,7 +80,8 @@ def check_portfolios(trials):
     return 2 * trials
 
 
-def check_timelines():
+@pytest.mark.quick
+def test_timelines():
     checked = 0
     for seed in [3, 19, 41]:
         graph = nx.watts_strogatz_graph(12, 4, 0.15, seed=seed)
@@ -103,7 +105,7 @@ def check_timelines():
                     assert report['scores'][metric] == len(active)
                     assert report['cases'][0]['trace'][-1]['time'] == 5
                     checked += 1
-    return checked
+    assert checked == 108
 
 
 def check_delivery(trials):
@@ -128,23 +130,20 @@ def check_delivery(trials):
     return trials
 
 
-def test_independent_usage():
+def test_failure_sampling():
+    regimes = sample_failures(nx.path_graph(10), regimes=[(3, 0), (1, 1)], trials=20000, seed=29)
+    probability = sum(bool(case['remove_nodes']) for case in regimes) / len(regimes)
+    assert abs(probability - 0.25) < .015, probability
+
+
+@pytest.mark.quick
+def test_plans():
     assert check_atlas(5)[0] > 80
     check_portfolios(10)
     check_delivery(15)
-    assert check_timelines() == 108
 
 
-def main():
-    print('Atlas comparisons and maximum error', check_atlas(6))
-    print('Portfolio comparisons', check_portfolios(250))
-    print('Weighted demand comparisons', check_delivery(500))
-    print('Timed interventions', check_timelines())
-    regimes = sample_failures(nx.path_graph(10), regimes=[(3, 0), (1, 1)], trials=20000, seed=29)
-    probability = sum(bool(case['remove_nodes']) for case in regimes) / len(regimes)
-    assert abs(probability - 0.25) < .015
-    print('Shared-regime empirical rate', probability)
-
-
-if __name__ == '__main__':
-    main()
+def test_extended_plans():
+    assert check_atlas(6)[0] == 798
+    check_portfolios(250)
+    check_delivery(500)

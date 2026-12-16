@@ -1,14 +1,12 @@
 """Render approximation plots from saved measurements without rerunning timings."""
-import sys
 from pathlib import Path
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "experiment-deps"))
 import csv
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-OUT = ROOT / "site" / "approximation-results"
+plt.rcParams['svg.hashsalt'] = 'tiger'
+OUT = Path.cwd() / "approximation-results"
 with (OUT / "measurements.csv").open(newline="") as handle:
     rows = list(csv.DictReader(handle))
 names = ["average_vertex_betweenness", "average_edge_betweenness",

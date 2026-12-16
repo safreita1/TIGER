@@ -1,18 +1,28 @@
 # TIGER tests and experiments
 
-Run commands from a source checkout. The wheel provides the library and the
-installed `experiments` commands. The `tests` namespace belongs to this checkout.
+With TIGER 0.9.0 or later, `python -m graph_tiger.tests` runs the tests
+marked `@pytest.mark.quick`. Use `python -m graph_tiger.tests --full` to run
+all package tests. Add `-v` to see each result. Both commands run offline.
+
+The package includes pytest and uses this directory as its test suite.
+Only `tests/documentation/` needs the checkout. Add new cases to the
+appropriate `test_*.py` file and use relative imports for test helpers so
+they work both here and in the installed package.
 
 ## Choose a check
 
 From the directory containing `setup.py`, install the test dependencies
-with `python -m pip install -e ".[test]"`. Start with
-`python -m pytest tests/documentation` to check the documented commands
-and gallery. Then run the CPU tests with
-`python -m pytest tests --ignore=tests/integration/test_visualizations.py`.
-For the full suite, install `python -m pip install -e ".[test,visualization]"`
-and FFmpeg outside Windows, then run `python -m pytest`. CUDA checks skip on
-machines without the required hardware or backend.
+and run the suite.
+
+```sh
+python -m pip install -e ".[test]"
+python -m pytest tests
+```
+
+Use `python -m pytest tests -rs` to see why a test was skipped. For the
+optional plotting tests, run `python -m pip install -e ".[test,visualization]"`.
+On Linux and macOS, install FFmpeg for video tests. CUDA checks require a
+compatible GPU and backend.
 
 | From the repository root | What runs |
 |---|---|
@@ -122,8 +132,8 @@ Use fresh file names for new measurements. Run with assertions enabled. Never ov
 | `test_interactions_matrix.py` | Every policy pair on two small graphs in both execution orders. Checks legal topology, surviving endpoints and expected domain errors. |
 | `test_pairwise.py` | Covers the pairs in the declared factor grid. Also tests costed traffic and attempted versus successful removals. |
 | `test_foundations.py`, `test_numerics.py` | Path and ring arithmetic, temporal contacts, dense and sparse boundaries, rebuilt Laplacians, signed edits and verified shortlist results. |
-| `test_datasets.py` | Stored input hashes, triangle counts and spectral anchors. Checks top-five plans and inverse edits on the bundled largest connected components. |
-| `test_independent_usage.py` | Full adjacency and Laplacian spectra, enumeration, capacitated tree cuts, scheduled interventions and a known mixture law. Run the script directly for the larger installed-package study. |
+| `test_datasets.py` | Check full Gnutella counts and replay outages on all components. Use `largest_component=True` for historical input hashes, triangle counts, spectral anchors, top-five plans and inverse edits. |
+| `test_independent_usage.py` | Full adjacency and Laplacian spectra, enumeration, capacitated tree cuts, scheduled interventions and a known failure probability. |
 | `expert_review.py` | Run `python -m tests.experiments.scenarios.expert_review` for 264 objective and replay checks, 1,296 serial and parallel policy comparisons on string and mixed labels, and 11,664 policy and timing combinations. The checks distinguish infeasible graph states from unexpected errors. |
 | `measure_matrix.py` | Run `python -m tests.experiments.scenarios.measure_matrix 4` for all policy pairs in ten timeline settings. Repeat with `4 native` for direct attack, defense and cascade curves. The number sets the worker count. The study compares all 17 ordinary scores and the supported normalized scores against the observed graphs, with and without seven mapped edge roles. It reports disconnected-policy and node-only restrictions separately. |
 | `process_cohort.py` | Compare the competitive cascade with the observed Zachary club split using only the two leaders as seeds. Score the other 32 members against the NetworkX club labels with both priority orders. Use the majority count as a baseline. The regression checks the propagation rule independently of empirical fit. Also run 1,200 paired local overload cases and two groups of 1,000 SIS runs. Differences in termination or prevalence require checking the workload, scalar types, tolerance, graph and seeds. |
@@ -204,10 +214,11 @@ python -m tests.documentation.browser docs/_build/html
 python docs/check_examples.py docs/_build/html
 ```
 
-The browser checks search ranking, deep links, filters, page width, copied
-text and tutorial downloads. It uses a temporary local server and intercepts
-clipboard writes. Add `--full` to the browser command for twelve widths
-instead of four. Add `--full` to the example command for the longer KY-2
+The browser checks search ranking, deep links, filters, page and table widths,
+column labels, copy buttons, copied text and tutorial downloads. It uses a
+temporary local server and intercepts clipboard writes. The five default widths
+include both sides of the sidebar breakpoint. Add `--full` to test fourteen
+widths from 320 to 1920 pixels. Add `--full` to the example command for the longer KY-2
 studies and visualization examples after installing `.[visualization]`
 and FFmpeg. Nightly and manually dispatched documentation runs do both.
 

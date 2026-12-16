@@ -4,10 +4,8 @@ os.environ["OMP_NUM_THREADS"] = "1"
 import sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent
-sys.path[:0] = [str(ROOT / "public-0.6.0"), str(ROOT / "experiment-deps")]
 import csv
 import json
-import random
 import platform
 from time import perf_counter
 import importlib.metadata
@@ -17,7 +15,7 @@ import matplotlib
 matplotlib.use("Agg")
 from graph_tiger.measures import run_measure
 
-OUT = ROOT / "site" / "approximation-results"
+OUT = Path.cwd() / "approximation-results"
 OUT.mkdir(parents=True, exist_ok=True)
 names = ["average_vertex_betweenness", "average_edge_betweenness",
          "natural_connectivity", "number_spanning_trees", "effective_resistance"]
@@ -30,10 +28,8 @@ for seed in range(5):
         if exact is None or not np.isfinite(exact):
             raise RuntimeError(f"Nonfinite reference: {seed}, {name}")
         for k in ks:
-            random.seed(seed)
-            np.random.seed(seed)
             start = perf_counter()
-            estimate = run_measure(G, name, k=k)
+            estimate = run_measure(G, name, k=k, seed=seed)
             seconds = perf_counter() - start
             if estimate is None or not np.isfinite(estimate):
                 raise RuntimeError(f"Nonfinite result: {seed}, {name}, {k}")

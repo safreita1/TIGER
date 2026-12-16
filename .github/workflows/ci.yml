@@ -75,12 +75,13 @@ jobs:
           do
             python -m pip install --force-reinstall "$package"
             python -m pip check
+            python -m graph_tiger.tests
+            python -m graph_tiger.tests --full -v
             python "$GITHUB_WORKSPACE/tests/regression/check_release.py" --installed
             for example in "$GITHUB_WORKSPACE"/examples/*.py
             do
               python "$example"
             done
-            python "$GITHUB_WORKSPACE/tests/accuracy/test_independent_usage.py"
           done
 
   windows-video:

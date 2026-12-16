@@ -4,8 +4,8 @@ import networkx as nx
 import numpy as np
 
 from graph_tiger.optimization import optimize
-from tests.experiments.scalability import probe_study
-from tests.performance.quality import compare, exact, pools
+from ..experiments.scalability import probe_study
+from .quality import compare, exact, pools
 
 
 def test_full_spectrum_quality_and_screening():

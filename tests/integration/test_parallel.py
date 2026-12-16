@@ -41,7 +41,7 @@ def _check_threads(graph):
 
 
 def test_native_worker_limits():
-    from tests.experiments.robustness import scalability_experiments as sweep
+    from ..experiments.robustness import scalability_experiments as sweep
 
     measure_time = sweep.measure_time
 
@@ -244,7 +244,7 @@ def _replay_policies():
 
 
 def test_replay_across_hash_seeds():
-    command = [sys.executable, '-c', 'from tests.integration.test_parallel import _replay_policies; _replay_policies()']
+    command = [sys.executable, '-c', f'from {__spec__.name} import _replay_policies; _replay_policies()']
     first, second = [subprocess.check_output(command, env=dict(os.environ, PYTHONHASHSEED=seed))
                      for seed in ['1', '29']]
     assert first and first == second

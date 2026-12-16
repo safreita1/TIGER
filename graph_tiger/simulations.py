@@ -12,7 +12,7 @@ from matplotlib.lines import Line2D
 from matplotlib import animation
 from matplotlib.colors import LinearSegmentedColormap
 
-from graph_tiger._edge_fields import validated_graph
+from graph_tiger._edge_fields import require_undirected, validated_graph
 from graph_tiger._parallel import simulation_batches, simulation_workers
 from graph_tiger.measures import run_measure, _normalized, _positive_reference, _validate_references
 from graph_tiger.utils import get_sparse_graph
@@ -112,6 +112,7 @@ def plot_timeline(report, path, case=0, trial=0, steps=None):
     :param case: scenario index
     :param trial: realization index within that scenario
     :param steps: event indices, default first, middle and last
+    :return: None. Saves a figure to path.
     """
 
     record = report['cases'][case]
@@ -141,7 +142,8 @@ def plot_timeline(report, path, case=0, trial=0, steps=None):
                 i, event['time'], len(graph), graph.size()))
             _frame_limits(ax, pos)
         fig.suptitle('Operating sites in teal · unavailable sites in gray', fontsize=10)
-        fig.tight_layout()
+        # Reserve space for the key above the two-line panel titles.
+        fig.tight_layout(rect=(0, 0, 1, 1 - .4 / fig.get_figheight()))
         fig.savefig(path)
     finally:
         plt.close(fig)
@@ -149,20 +151,24 @@ def plot_timeline(report, path, case=0, trial=0, steps=None):
 
 class Simulation:
     """
-    The parent class for all simulation classes i.e., attack, defense, cascading failure and diffusion models.
-    Provides a shared set of functions, largely for network visualization and plotting of results
+    Share repeated runs, seeding and plotting across the five simulation classes.
 
-    :param graph: undirected NetworkX graph
-    :param runs: number of times to run the simulation
-    :param steps: number of time steps to run each simulation
+    :param graph: NetworkX graph with directions supported by the selected model
+    :param runs: positive number of independent realizations to average
+    :param steps: nonnegative transition count. Time zero adds one observation.
     :param n_jobs: CPU workers for repetitions (1 for serial, -1 for all CPUs or 'auto' for a model-based estimate)
     :param normalized: use the selected measure's normalization or return population fractions for counts
     :param measure_options: options keyed by robust_measure, as in evaluate
     :param kwargs: optional parameters to change visualization settings
     """
+    _allows_directed = False
+
     def __init__(self, graph, runs, steps, **kwargs):
         self._prepared = graph if isinstance(graph, _PreparedGraph) else None
-        self.graph_og = self._prepared.graph if self._prepared else graph.copy()
+        source = self._prepared.graph if self._prepared else graph
+        if not self._allows_directed:
+            require_undirected(source, type(self).__name__)
+        self.graph_og = source if self._prepared else source.copy()
         self.graph = self.graph_og if self._prepared else graph
         self._record_history = True
 
@@ -276,17 +282,25 @@ class Simulation:
         Pass the returned object as the graph argument to a simulation class.
         Diffusion reuses contacts and CPU cascades reuse matching intact loads.
         Prepare a new snapshot after changing the input graph or its attributes.
+
+        :param graph: NetworkX graph to snapshot before repeating an experiment
+        :return: prepared topology accepted in place of graph by simulation constructors
         """
         return _PreparedGraph(graph)
 
     @cached_property
     def sparse_graph(self):
-        """Return the original adjacency matrix, building it only on first access."""
+        """Return the original adjacency matrix, building it only on first access.
+
+        :return: cached SciPy CSR adjacency matrix of shape (n, n)
+        """
         return get_sparse_graph(self.graph_og, self.edge_fields)
 
     def begin_reset(self):
         """
         Start the next reproducible simulation run.
+
+        :return: None. Advances the seed and resets local generators.
         """
 
         seed = int(self._reset_rng.randint(0, np.iinfo(np.int32).max))
@@ -305,27 +319,25 @@ class Simulation:
     def get_random_seed(self):
         """
         Return the next reproducible seed for a child operation.
+
+        :return: nonnegative integer seed
         """
 
         return int(self.rng.randint(0, np.iinfo(np.int32).max))
 
     def child_class(self):
         """
-        Gets the child class name
+        Identify the simulation class used for plotting.
         :return: string
         """
         return self.__class__.__name__
 
     def get_graph_coordinates(self):
         """
-        Gets the graph coordinates, which can be:
-        (1) set in the graph itself with the 'pos' tag on the vertices,
-        (2) positioned according to the force atlas2 algorithm,
-        (3) placed automatically using a spectral, spring or spiral layout.
+        Reuse complete node positions from pos, or compute a layout for all frames.
 
-        Then lays out the edges, can be curved, bundled, or straight
-
-        :return: Tuple containing node and edge positions
+        :return: tuple of node positions and bundled edge coordinates. The second item
+            is None for straight edges.
         """
         edge_pos = None
 
@@ -351,9 +363,10 @@ class Simulation:
 
     def plot_results(self, results):
         """
-        Plots the compiled simulation results
+        Save a plot of the supplied trajectory.
 
-        :param results: a list of floats representing each simulation output
+        :param results: ordered simulation values including the initial observation
+        :return: None. Writes a trajectory figure.
         """
         if self.child_class() == 'Diffusion':
             label = 'Infected fraction' if self.prm['model'] == 'SIS' else 'Recovered fraction'
@@ -387,7 +400,7 @@ class Simulation:
 
     def get_plot_title(self, step):
         """
-        Gets the title for each plot
+        Build a filename stem from the model settings and step.
 
         :param step: the current simulation iteration
         :return: title string
@@ -411,9 +424,10 @@ class Simulation:
 
     def plot_graph_transition(self, sim_info):
         """
-        Helper function to decide which snapshots to take for network visualization
+        Choose early, midpoint and final snapshots from the failure history.
 
-        :param sim_info: the information stored at each step in the simulation
+        :param sim_info: step-indexed state history from a single realization
+        :return: None. Saves snapshots from the supplied history.
         """
         history = [info['failed'] for step, info in sim_info.items()]
 
@@ -432,7 +446,7 @@ class Simulation:
         Sets the visual settings for the network visualization
 
         :param step: current iteration of the simulation
-        :return: four lists, each containing a number corresponding to the size or color of each node in the graph + cmap representing color scheme
+        :return: tuple of node colors, node sizes, edge colors, edge widths and color map
         """
         if self.child_class() == 'Cascading':
             nc, ns = [], []
@@ -500,7 +514,10 @@ class Simulation:
         return self.graph
 
     def draw_graph(self, step):
-        """Draw the current links and states at fixed positions, marking failed sites."""
+        """Draw the current links and states at fixed positions, marking failed sites.
+
+        :return: Matplotlib artist for the nodes, or None for an empty drawing
+        """
 
         if not hasattr(self, 'node_pos'):
             self.node_pos, self.edge_pos = self.get_graph_coordinates()
@@ -593,9 +610,10 @@ class Simulation:
 
     def plot_network(self, step):
         """
-        Plots the compiled simulation results
+        Save one network snapshot.
 
         :param step: current iteration of the simulation
+        :return: None. Writes the figure to disk.
         """
         fig = plt.figure(figsize=(9, 9))
 
@@ -609,6 +627,8 @@ class Simulation:
     def create_simulation_gif(self):
         """
         Save MP4 on supported platforms and optional PDF frames on all platforms.
+
+        :return: None. Writes an MP4 or individual frames according to the visualization settings.
         """
         fig = plt.figure(figsize=(9, 9))
 
@@ -737,10 +757,11 @@ class Simulation:
 
     def run_simulation(self, n_jobs=None):
         """
-        Averages the simulation over the number of 'runs'.
+        Run independent realizations and average each observation.
 
-        :param n_jobs: override the configured worker count for this call.
-        :return: a mean per step, or None at steps with any undefined observations
+        :param n_jobs: override the worker count for this call. None keeps the configured value.
+        :return: list of steps + 1 means including time zero. A step with any undefined observation
+            gives None.
         """
         print('Running simulation {} times'.format(self.prm['runs']))
 
@@ -780,18 +801,24 @@ class Simulation:
 
     def reset_simulation(self):
         """
-        Implemented by child class
+        Restore state for a new run.
+
+        :return: None in the base class. See the corresponding model method for its implementation.
         """
         pass
 
     def run_single_sim(self):
         """
-        Implemented by child class
+        Compute one trajectory.
+
+        :return: None in the base class. See the corresponding model method for its implementation.
         """
         pass
 
     def get_effective_strength(self):
         """
-        Implemented by child class
+        Calculate the transmission-to-recovery ratio for a diffusion model.
+
+        :return: None in the base class. See the corresponding model method for its implementation.
         """
         pass

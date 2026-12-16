@@ -1,329 +1,390 @@
-graph_tiger.measures
-====================
+.. _graph-tiger-measures:
 
-Use ``run_measure`` with a key from the table to score one graph. For a comparison across scenarios use :ref:`evaluation-entry`. The :doc:`measure guide <measures>` explains which population, weights and accuracy settings each score uses.
+Robustness measures API
+=======================
 
-See :ref:`weighted-plans` for the shared ``edge_fields`` argument, supported
-roles and a worked example.
-See :ref:`measure-normalization` for the keys that accept
-``normalized=True``, their divisors and restrictions on edge weights.
-Use ``weight_bound`` for bounded weights and ``ideal_efficiency`` for
-the reference mean inverse distance over the same pairs.
+``graph_tiger.measures``
+
+Use ``run_measure(graph, "diameter")`` to find the longest shortest path.
+For a different score, choose a key under :ref:`measure-functions-table`. To compare several scenarios, see :ref:`evaluation-entry`. The :doc:`measure guide <measures>` explains which population, weights and accuracy settings each score uses.
+
+Map :ref:`edge attributes <edge-weight-roles>` according to the quantity
+being measured. Shortest paths use ``distance``, the adjacency matrix uses
+``strength`` and the Laplacian uses ``conductance``. The :doc:`spectral
+tutorial <tutorial-spectra>` shows how the last two change the result.
+
+Reading a score
+---------------
+
+The bounds in each entry apply to an exact calculation on a simple,
+undirected, unweighted graph with n nodes. They describe the mathematical
+value before rounding. Weighted and approximate cases are stated separately.
+Use ``normalized=True`` when a measure offers a second scale. Supply
+``weight_bound`` for bounded weights or ``ideal_efficiency`` for an ideal
+mean inverse distance. For example,
+component size becomes a fraction of the observed population. Effective
+resistance becomes a mean per pair, which can exceed one. Each entry
+gives the divisor and the range on that scale. Unsupported requests
+raise ``ValueError``.
+
+On a four-site path, removing the middle link leaves two sites in
+the largest component. The count is two and the fraction is one half.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.measures import run_measure
+
+   graph = nx.path_graph(4)
+   graph.remove_edge(1, 2)
+   size = run_measure(graph, 'largest_connected_component')
+   assert size == 2
+   fraction = run_measure(graph, 'largest_connected_component', normalized=True)
+   assert fraction == size / len(graph) == 0.5
+
+In ``evaluate`` and ``optimize``, set
+``measure_options={'largest_connected_component': {'normalized': True}}``.
+The denominator follows the graph being scored. Restricting the
+observation to its largest component makes that fraction one whenever
+any site survives. To track losses against a fixed population, use
+:ref:`a reference score <additional-evaluator-keys>`.
+
+Use ``raw=True`` for full precision. It also propagates timeouts and
+NetworkX exceptions that would otherwise give ``None``. An undefined
+value, an infinite resistance and a measured zero have different meanings.
+When summing path lengths or degrees, TIGER widens fixed-width NumPy
+edge values without changing the attributes on the input graph.
+See :ref:`divisors for each measure <measure-normalization>` for a
+comparison on graphs of different sizes.
+
+.. _directed-measure-rules:
+
+Directed graphs
+---------------
+
+For a one-way link, count A to B and B to A separately. On the
+one-way cycle A → B → C → A, three trips take one hop and the
+three return trips take two. Mean distance is 9/6 = **1.5 hops**.
+Ignoring direction would give one hop for every trip.
+
+See :doc:`graph-support` for the direction, weight and connectivity
+requirements of individual scores, simulations and plan searches.
+
+On the CPU, directed inputs to ``run_measure`` support ``spectral_radius``,
+``diameter``, ``average_distance`` and ``average_inverse_distance``.
+
+The spectral radius is the maximum eigenvalue modulus. Its computation uses the
+strong components of the positive-strength graph. The normalized radius
+uses the same ceiling as the undirected formula, attained with both
+directions present at full strength. Other spectral measures require
+an undirected graph.
+
+Mean distance and diameter require all ordered pairs to be reachable.
+With a route in both directions between every pair of nodes, the maximum mean hop count on *n* nodes is *n*/2,
+attained by a directed cycle. With bounded lengths, multiply this bound
+by the shared length ceiling. See
+`Digraphs with large maximum Wiener index <https://www.sciencedirect.com/science/article/pii/S0096300316301990>`_.
+Inverse distance gives unreachable pairs zero.
+
+.. _measure-functions-table:
+
+Measure functions
+-----------------
+
+Use the left column for the key passed to ``run_measure``. Follow the
+function link to check the inputs, scale and behavior on disconnected
+graphs. For example, ``average_distance`` requires a route between every
+pair, while ``average_inverse_distance`` gives unreachable pairs zero.
 
 .. raw:: html
 
-   <p>Expand an entry for parameters, return values and source code. <a href="api.html">All modules</a>.</p><label for="api-filter">Filter functions and methods</label><input id="api-filter" type="search" placeholder="Name, parameter, or description"><p id="api-count" aria-live="polite"></p><div class="api-module" id="module-measures"><details class="method-keys"><summary>Accepted method names (17)</summary><div class="table-scroll"><table><thead><tr><th>Method key</th><th>Function</th></tr></thead><tbody><tr><td><code>node_connectivity</code></td><td><a href="#api-measures-node_connectivity">node_connectivity</a></td></tr><tr><td><code>edge_connectivity</code></td><td><a href="#api-measures-edge_connectivity">edge_connectivity</a></td></tr><tr><td><code>diameter</code></td><td><a href="#api-measures-diameter">diameter</a></td></tr><tr><td><code>average_distance</code></td><td><a href="#api-measures-avg_distance">avg_distance</a></td></tr><tr><td><code>average_inverse_distance</code></td><td><a href="#api-measures-avg_inverse_distance">avg_inverse_distance</a></td></tr><tr><td><code>average_vertex_betweenness</code></td><td><a href="#api-measures-avg_vertex_betweenness">avg_vertex_betweenness</a></td></tr><tr><td><code>average_edge_betweenness</code></td><td><a href="#api-measures-avg_edge_betweenness">avg_edge_betweenness</a></td></tr><tr><td><code>average_clustering_coefficient</code></td><td><a href="#api-measures-average_clustering_coefficient">average_clustering_coefficient</a></td></tr><tr><td><code>largest_connected_component</code></td><td><a href="#api-measures-largest_connected_component">largest_connected_component</a></td></tr><tr><td><code>spectral_radius</code></td><td><a href="#api-measures-spectral_radius">spectral_radius</a></td></tr><tr><td><code>spectral_gap</code></td><td><a href="#api-measures-spectral_gap">spectral_gap</a></td></tr><tr><td><code>natural_connectivity</code></td><td><a href="#api-measures-natural_connectivity">natural_connectivity</a></td></tr><tr><td><code>spectral_scaling</code></td><td><a href="#api-measures-spectral_scaling">spectral_scaling</a></td></tr><tr><td><code>generalized_robustness_index</code></td><td><a href="#api-measures-generalized_robustness_index">generalized_robustness_index</a></td></tr><tr><td><code>algebraic_connectivity</code></td><td><a href="#api-measures-algebraic_connectivity">algebraic_connectivity</a></td></tr><tr><td><code>number_spanning_trees</code></td><td><a href="#api-measures-num_spanning_trees">num_spanning_trees</a></td></tr><tr><td><code>effective_resistance</code></td><td><a href="#api-measures-effective_resistance">effective_resistance</a></td></tr></tbody></table></div></details><details class="api-entry" id="api-measures-run_measure"><summary><code>run_measure(graph, measure, k=inf, backend='cpu', use_gpu=None, min_gpu_nodes=None, timeout=None, seed=None, distance_block_size=1024, raw=False)</code></summary><div class="api-body"><p>Dispatch one structural measure by its accepted key. k controls sampling/truncation only for supported measures. Validate the measure on the graph states expected in your study.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph to measure</td></tr><tr><td><code>measure</code></td><td>string containing the robustness measure to evaluate</td></tr><tr><td><code>k</code></td><td>Sampled sources or retained eigenpairs for supported measures; default infinity. Small k does not guarantee faster execution.</td></tr><tr><td><code>timeout</code></td><td>Optional seconds to wait. The default has no time limit. A timeout does not stop work already running.</td></tr><tr><td><code>use_gpu</code></td><td>Legacy Boolean alias for device selection, default <code>None</code>. Prefer <code>backend</code>. Both adjacency and Laplacian spectra support CuPy.</td></tr><tr><td><code>backend</code></td><td>Default <code>cpu</code>. Use <code>auto</code> or <code>gpu</code> for <a href="parallelism.html#measure-devices">supported operations</a> with one TIGER worker.</td></tr><tr><td><code>min_gpu_nodes</code></td><td>Minimum graph order for automatic device eligibility. Default <code>None</code> uses the operation threshold. Runtime checks still apply.</td></tr><tr><td><code>seed</code></td><td>Optional seed for sampled vertex or edge betweenness.</td></tr><tr><td><code>distance_block_size</code></td><td>Maximum number of sources per GPU distance batch, default 1024. Reduce this to use less device memory.</td></tr><tr><td><code>raw</code></td><td>Default <code>False</code>. Set to <code>True</code> for full precision and to propagate timeouts and NetworkX errors.</td></tr></tbody></table></div><p><strong>Returns</strong> A scalar or an undefined value. In default mode a timeout or NetworkX error returns <code>None</code>.</p><details class="source-code"><summary>View source code</summary><pre><code>def run_measure(graph, measure, k=np.inf, use_gpu=False, timeout=None):
-       &quot;&quot;&quot;
-       Evaluates graph robustness according to a specified measure
+   <span id="module-measures"></span>
 
-       :param graph: undirected NetworkX graph to measure
-       :param measure: string containing the robustness measure to evaluate
-       :param k: an integer for fast approximation of certain robustness measures. small k = fast, large k = precise
-       :param timeout: optional number of seconds to wait for the measure.
-       :return: a float representing the robustness of the graph, or None if it times out or a NetworkX error occurs
-       &quot;&quot;&quot;
+.. py:module:: graph_tiger.measures
 
-       if measure not in measures:
-           raise ValueError(&quot;measure '{}' is not implemented&quot;.format(measure))
-       if timeout is not None and timeout &lt; 0:
-           raise ValueError('timeout must be nonnegative')
+.. tiger-api::
 
-       executor = None
+   measures.run_measure
+   measures.get_measures
+   measures.node_connectivity
+   measures.edge_connectivity
+   measures.avg_distance
+   measures.avg_inverse_distance
+   measures.diameter
+   measures.avg_vertex_betweenness
+   measures.avg_edge_betweenness
+   measures.average_clustering_coefficient
+   measures.largest_connected_component
+   measures.spectral_radius
+   measures.spectral_gap
+   measures.natural_connectivity
+   measures.odd_subgraph_centrality
+   measures.spectral_scaling
+   measures.generalized_robustness_index
+   measures.algebraic_connectivity
+   measures.num_spanning_trees
+   measures.effective_resistance
 
-       try:
-           if timeout is None:
-               return measures[measure](graph, k=k, use_gpu=use_gpu)
+.. _measure-normalization:
 
-           executor = ThreadPoolExecutor(max_workers=1)
-           result = executor.submit(measures[measure], graph, k=k, use_gpu=use_gpu)
-           return result.result(timeout=timeout)
+Normalization rules
+-------------------
 
-       except FutureTimeoutError:
-           print('timed out', measure)
-           return None
+Normalization changes the question a score answers. For example,
+:doc:`effective resistance <laplacian>` adds the resistance of every
+pair. A smaller network can have a lower total even when every
+remaining pair is worse off.
 
-       except nx.NetworkXException as e:
-           print('error', e, measure)
-           return None
+Give every link in a complete five-node network a resistance of one
+ohm. All ten pairs are equivalent, so the total resistance of 4 ohms
+gives 4 / 10 = 0.4 ohms per pair. Remove any node and the total falls
+to 3 ohms across six pairs, or 3 / 6 = 0.5 ohms per pair.
 
-       finally:
-           if executor is not None:
-               executor.shutdown(wait=False)</code></pre></details></div></details><details class="api-entry" id="api-measures-get_measures"><summary><code>get_measures()</code></summary><div class="api-body"><p>Returns a list of strings representing all of the available graph robustness measures</p><p><strong>Returns</strong> list of strings</p><details class="source-code"><summary>View source code</summary><pre><code>def get_measures():
-       &quot;&quot;&quot;
-       Returns a list of strings representing all of the available graph robustness measures
+Use ``normalized=True`` for this mean. By default, ``optimize`` can
+leave the budget unused. Here every removal makes the mean worse.
 
-       :return: list of strings
-       &quot;&quot;&quot;
+.. code-block:: python
 
-       return list(measures.keys())</code></pre></details></div></details><details class="api-entry" id="api-measures-node_connectivity"><summary><code>node_connectivity(graph, **kwargs)</code></summary><div class="api-body"><p>Minimum node-removal count needed to disconnect the graph or reduce it to a trivial graph. A worst-case structural cut measure, not the expected damage under a random process.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr></tbody></table></div><p><strong>Returns</strong> an integer</p><p>References: <a href="references.html#ref-esfahanian2013connectivity">Connectivity algorithms (2013)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def node_connectivity(graph, **kwargs):
-       &quot;&quot;&quot;
-       Measures the minimal number of vertices that can be removed to disconnect the graph.
-       Larger vertex (node) connectivity --&gt; harder to disconnect graph
-       --&gt; more robust graph :cite:`esfahanian2013connectivity`.
+   import networkx as nx
+   from graph_tiger.measures import run_measure
+   from graph_tiger.evaluation import evaluate
+   from graph_tiger.optimization import optimize
 
-       :param graph: undirected NetworkX graph
-       :return: an integer
-       &quot;&quot;&quot;
+   graph = nx.complete_graph(5)
+   name = "effective_resistance"
+   print(run_measure(graph, name, normalized=True, raw=True))  # 0.4
 
-       return nx.algorithms.node_connectivity(graph)</code></pre></details></div></details><details class="api-entry" id="api-measures-edge_connectivity"><summary><code>edge_connectivity(graph, **kwargs)</code></summary><div class="api-body"><p>Minimum edge-removal count needed to disconnect the graph. This is a worst-case structural cut measure.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr></tbody></table></div><p><strong>Returns</strong> an integer</p><p>References: <a href="references.html#ref-esfahanian2013connectivity">Connectivity algorithms (2013)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def edge_connectivity(graph, **kwargs):
-       &quot;&quot;&quot;
-       Measures the minimal number of edges that can be removed to disconnect the graph.
-       Larger edge connectivity --&gt; harder to disconnect graph --&gt;
-       more robust graph :cite:`esfahanian2013connectivity`.
+   options = {name: {"normalized": True}}
+   report = evaluate(graph, metrics=name, scenarios=[{"remove_nodes": [0]}],
+                     measure_options=options)
+   print(report["scores"][name])  # 0.5
+   plan = optimize(graph, "remove_node", 1, name, "minimize", measure_options=options)
+   assert plan["spent"] == 0  # Every removal increases the mean.
 
-       :param graph: undirected NetworkX graph
-       :return: an integer
-       &quot;&quot;&quot;
+By default, ``run_measure`` uses the usual scale and rounds most
+results to two decimals. With ``normalized=True``, TIGER divides
+before rounding. Use ``raw=True`` to keep the full precision.
+Both ``evaluate`` and ``optimize`` use full precision and accept
+``normalized`` per metric. Replaying a plan inherits those options.
 
-       return nx.algorithms.edge_connectivity(graph)</code></pre></details></div></details><details class="api-entry" id="api-measures-avg_distance"><summary><code>avg_distance(graph, **kwargs)</code></summary><div class="api-body"><p>Mean shortest-path hop distance. Defined only for connected graphs; a smaller value alone does not establish greater robustness.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-ellens2013graph">Graph measures and network robustness (2013)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def avg_distance(graph, **kwargs):
-       &quot;&quot;&quot;
-       The average distance between all pairs of nodes in the graph.
-       The smaller the average shortest path distance, the more robust the graph.
-       This can be viewed through the lens of network connectivity i.e.,
-       smaller avg. distance --&gt; better connected graph :cite:`ellens2013graph`.
+Here :math:`n` counts nodes **at the observation**, after edits, failures
+and any restriction to the largest component. For a fraction of the
+original network, divide the size of the largest remaining component by the original
+node count. Simulation curves that already use this denominator need
+no additional scaling.
 
-       Undefined for disconnected graphs.
+To compare two networks, find the score in the first column and
+check which quantity supplies its denominator. For component size
+that is the number of observed sites. For diameter the denominator
+also depends on the longest allowed link.
 
-       :param graph: undirected NetworkX graph
-       :return: a float
-       &quot;&quot;&quot;
+In the table, :math:`b` is a common upper bound on the relevant edge
+weight. It is one for unit weights. Use the same bound for all networks
+you compare.
 
-       return round(nx.average_shortest_path_length(graph), 2)</code></pre></details></div></details><details class="api-entry" id="api-measures-avg_inverse_distance"><summary><code>avg_inverse_distance(graph, **kwargs)</code></summary><div class="api-body"><p>Mean reciprocal shortest-path hop distance. Unreachable pairs contribute zero. Node removal changes the averaging population unless you apply an original-node normalization.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-ellens2013graph">Graph measures and network robustness (2013)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def avg_inverse_distance(graph, **kwargs):
-       &quot;&quot;&quot;
-       The average inverse distance between all pairs of nodes in the graph.
-       The larger the average inverse shortest path distance, the more robust the graph.
-       This can be viewed through the lens of network connectivity i.e., larger average inverse distance
-       --&gt; better connected graph --&gt; more robust graph :cite:`ellens2013graph`.
+.. list-table:: Divisors for simple undirected graphs without loops
+   :header-rows: 1
+   :widths: 44 23 33
 
-       Resolves the issue of not working for disconnected graphs in the avg_distance() function.
+   * - Measure
+     - Divide by
+     - Edge role
+   * - ``node_connectivity``, ``edge_connectivity``
+     - :math:`n-1`
+     - Topology only
+   * - ``largest_connected_component``
+     - :math:`n`
+     - Topology only
+   * - ``average_vertex_betweenness``
+     - :math:`(n-1)(n-2)/2`
+     - Optional ``distance``
+   * - ``average_edge_betweenness``
+     - :math:`n(n-1)/2`
+     - Optional ``distance``
+   * - ``effective_resistance``
+     - :math:`n(n-1)/2`
+     - Optional ``conductance``
+   * - ``log_spanning_trees``
+     - :math:`n`
+     - Optional ``conductance``
+   * - ``diameter``
+     - :math:`(n-1)b`
+     - Length bound
+   * - ``average_distance``
+     - :math:`(n+1)b/3`
+     - Length bound
+   * - ``spectral_radius``
+     - :math:`(n-1)b`
+     - Strength bound
+   * - ``natural_connectivity``
+     - Complete graph at strength :math:`b`
+     - Strength bound
+   * - ``algebraic_connectivity``
+     - :math:`nb`
+     - Conductance bound
+   * - ``average_inverse_distance``
+     - ``ideal_efficiency``
+     - Positive ideal mean for the same pairs
+   * - ``average_clustering_coefficient``
+     - Shared strength bound in each triangle
+     - Mapped strengths and ``weight_bound``
 
-       :param graph: undirected NetworkX graph
-       :return: a float
-       &quot;&quot;&quot;
+Choosing the reference
+~~~~~~~~~~~~~~~~~~~~~~
 
-       return round(nx.global_efficiency(graph), 2)</code></pre></details></div></details><details class="api-entry" id="api-measures-diameter"><summary><code>diameter(graph, **kwargs)</code></summary><div class="api-body"><p>Maximum shortest-path hop distance of a connected graph. Fragmentation can remove distant nodes without improving operational service.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr></tbody></table></div><p><strong>Returns</strong> an integer</p><p>References: <a href="references.html#ref-ellens2013graph">Graph measures and network robustness (2013)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def diameter(graph, **kwargs):
-       &quot;&quot;&quot;
-       The diameter of a connected graph is the longest shortest path between all pairs of nodes.
-       The smaller the diameter the more robust the graph i.e., smaller diameter --&gt;
-       better connected graph --&gt; more robust graph :cite:`ellens2013graph`.
+For hop counts and unit spectral weights use :math:`b=1` implicitly.
+When the corresponding role is mapped, supply ``weight_bound=b``,
+a positive finite ceiling on the intact graph and every scored graph.
+Search checks proposed links before screening, including candidates
+that never reach the shortlist.
+A missing or exceeded bound raises ``ValueError``. A bound on strength
+does not apply to travel time. Changing a network's maximum weight can
+change candidate rankings if the scale is recalculated after each edit.
 
-       :param graph: undirected NetworkX graph
-       :return: an integer
-       &quot;&quot;&quot;
+Suppose a train takes two minutes per link on a four-station line.
+For comparison with other lines, allow up to four minutes per link.
+The three links take six minutes in total. The reference trip takes
+3 × 4 = 12 minutes, so the normalized diameter is 6 / 12 = 0.5.
 
-       return nx.diameter(graph)</code></pre></details></div></details><details class="api-entry" id="api-measures-avg_vertex_betweenness"><summary><code>avg_vertex_betweenness(graph, k=np.inf, **kwargs)</code></summary><div class="api-body"><p>Mean unnormalized node betweenness, excluding endpoints. A mean does not describe the concentration of routing load.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr><tr><td><code>k</code></td><td>Number of sampled source nodes. Validate approximation error; no fixed fraction is universally adequate.</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-ellens2013graph">Graph measures and network robustness (2013)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def avg_vertex_betweenness(graph, k=np.inf, **kwargs):
-       &quot;&quot;&quot;
-       The average vertex betweenness of a graph is the summation of vertex betweenness for every node in the graph.
-       The smaller the average vertex betweenness, the more robust the graph.
-       We can view this as the load of the network being better distributed and
-       less dependent on a few nodes :cite:`ellens2013graph`.
+.. code-block:: python
 
-       :param graph: undirected NetworkX graph
-       :param k: the number of nodes used to approximate betweenness centrality (k=10% of nodes is usually good)
-       :return: a float
-       &quot;&quot;&quot;
+   import networkx as nx
+   from graph_tiger.measures import run_measure
 
-       if len(graph) == 0:
-           return 0
+   graph = nx.path_graph(4)
+   nx.set_edge_attributes(graph, 2, "minutes")
+   score = run_measure(graph, "diameter", normalized=True, weight_bound=4,
+                       edge_fields={"distance": "minutes"}, raw=True)
+   assert score == 0.5  # Six minutes out of a possible twelve.
 
-       samples = None if np.isinf(k) or k &gt;= len(graph) else int(k)
-       node_centralities = nx.betweenness_centrality(graph, k=samples, normalized=False, endpoints=False)
-       avg_betw = sum(list(node_centralities.values())) / len(node_centralities)
+The path maximizes hop diameter and
+`mean hop distance <https://dmtcs.episciences.org/articles/7533/download#page=2>`_.
+With an edge length ceiling, use at most that length per hop.
+For the adjacency spectrum, express dimensional strengths and their
+bound in a **common unit** before calling TIGER. The complete graph
+at strength :math:`b` maximizes
+`natural connectivity <https://arxiv.org/pdf/0802.2564#page=3>`_:
+each factor in a closed-walk product is nonnegative and bounded by :math:`b`.
+Its eigenvalues give the divisor
+:math:`\log((e^{(n-1)b}+(n-1)e^{-b})/n)`. This applies to the
+full spectrum. Finite-rank estimates use the same divisor and can fall
+outside the exact range.
 
-       return round(avg_betw, 2)</code></pre></details></div></details><details class="api-entry" id="api-measures-avg_edge_betweenness"><summary><code>avg_edge_betweenness(graph, k=np.inf, **kwargs)</code></summary><div class="api-body"><p>Mean unnormalized edge betweenness. Inspect individual values when studying concentrated brokerage.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr><tr><td><code>k</code></td><td>Number of sampled source nodes. Validate approximation error; no fixed fraction is universally adequate.</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-ellens2013graph">Graph measures and network robustness (2013)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def avg_edge_betweenness(graph, k=np.inf, **kwargs):
-       &quot;&quot;&quot;
-       Similar to vertex betweenness, edge betweenness is defined as the number of shortest paths
-       that pass through an edge *e* out of the total possible shortest paths.
-       The smaller the average edge betweenness, the more robust the graph. We can view this as the
-       load of the network being better distributed and less dependent on a few edges :cite:`ellens2013graph`.
+The ``average_clustering_coefficient`` default uses each graph's own
+maximum for weighted triangles. With a supplied ceiling, normalized
+clustering uses the `same geometric mean <https://arxiv.org/abs/cond-mat/0408629>`_
+with the fixed scale. For ``average_inverse_distance``, supply
+``ideal_efficiency`` as the mean of reciprocal positive ideal lengths
+for the same pairs. The `ideal comparison <https://arxiv.org/abs/cond-mat/0204089>`_
+is bounded by one only if the supplied lengths are lower bounds.
+TIGER cannot infer that condition from an aggregate.
 
-       :param graph: undirected NetworkX graph
-       :param k: the number of nodes used to approximate betweenness centrality (k=10% of nodes is usually good)
-       :return: a float
-       &quot;&quot;&quot;
+`Mean resistance <https://www.nas.ewi.tudelft.nl/people/Piet/papers/EPJb2014_ImprovingRobustnessviaEffectiveGraphResistance.pdf#page=2>`_
+retains resistance units. For ``log_spanning_trees`` through ``evaluate``
+or ``optimize``, ``normalized=True`` gives the
+`log tree count per node <https://rdlyons.pages.iu.edu/pdf/est-published.pdf#page=2>`_.
+Here :math:`\tau_w` is the weighted tree count.
+Set ``weight_unit`` to a positive conductance unit :math:`w_0` to obtain
+:math:`(\log\tau_w-(n-1)\log w_0)/n`. This can be negative.
+The default unit is one. The count ``number_spanning_trees`` never takes
+a logarithm and does not accept normalization.
 
-       samples = None if np.isinf(k) or k &gt;= len(graph) else int(k)
-       edge_centralities = nx.edge_betweenness_centrality(graph, k=samples, normalized=False)
+Additional comparisons in evaluate and optimize
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-       if len(edge_centralities) &gt; 0:
-           avg_betweenness = sum(list(edge_centralities.values())) / len(edge_centralities)
+**How fragmented is the network?** Two pieces could mean two
+isolated stations or two groups of a hundred stations each. The
+normalized component count asks how far a network has moved from
+one group to all singletons. Let :math:`c` count the components and
+:math:`n` the sites. The score is :math:`(c-1)/(n-1)`. Splitting a
+four-site line into two pairs gives (2 − 1) / (4 − 1) = **1/3**.
 
-           return round(avg_betweenness, 2)
-       else:
-           return 0</code></pre></details></div></details><details class="api-entry" id="api-measures-average_clustering_coefficient"><summary><code>average_clustering_coefficient(graph, **kwargs)</code></summary><div class="api-body"><p>Mean local clustering coefficient, not global transitivity. More triangles need not improve every robustness outcome.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-ellens2013graph">Graph measures and network robustness (2013)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def average_clustering_coefficient(graph, **kwargs):
-       &quot;&quot;&quot;
-       The global clustering coefficient is based on the number of triplets of nodes in the graph,
-       and provides an indication of how well nodes tend to cluster together.
-       The larger the average global clustering coefficient, the more robust the graph i.e., more triangles --&gt;
-       better connected --&gt; more robust graph :cite:`ellens2013graph`.
+Set ``normalized=True`` in the metric’s ``measure_options``. For
+``component_count`` this gives the score above. For ``vertex_integrity``
+and ``articulation_points`` the divisor is :math:`n`. For ``bridges``
+it is the edge count, and for ``triangle_support`` of a specified
+``edge`` it is :math:`n-2`. A zero divisor leaves these shares undefined.
 
-       :param graph: undirected NetworkX graph
-       :return: a float
-       &quot;&quot;&quot;
-       return round(nx.average_clustering(graph), 2) if len(graph) &gt; 0 else 0</code></pre></details></div></details><details class="api-entry" id="api-measures-largest_connected_component"><summary><code>largest_connected_component(graph, **kwargs)</code></summary><div class="api-body"><p>Number of nodes in the largest connected component; zero for an empty graph. Divide by the original node count for retained-connectivity curves.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr></tbody></table></div><p><strong>Returns</strong> an integer</p><details class="source-code"><summary>View source code</summary><pre><code>def largest_connected_component(graph, **kwargs):
-       &quot;&quot;&quot;
-       This measure provides an indication of a graph's connectivity by measuring the number
-       of nodes contained in the largest connected component. The larger the value, the more robust the graph.
+.. _weighted-wedges:
 
-       :param graph: undirected NetworkX graph
-       :return: an integer
-       &quot;&quot;&quot;
-       if len(graph) == 0:
-           return 0
+**Do the strongest links form triangles?** A pair of links meeting
+at a site is a **wedge**. It is closed if the other two sites are
+also linked. A triangle has three closed wedges, one at each corner.
+Attach one more site to a corner and it creates two open wedges.
+Ordinary ``transitivity`` is the fraction closed, **3/5**.
 
-       lcc = max(nx.connected_components(graph), key=len)
-       return len(lcc)</code></pre></details></div></details><details class="api-entry" id="api-measures-spectral_radius"><summary><code>spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs)</code></summary><div class="api-body"><p>Largest algebraic adjacency eigenvalue. Map <code>strength</code> to weight the links. Otherwise each link contributes one. Its effect depends on the process; larger values can facilitate epidemic spread.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr><tr><td><code>use_gpu</code></td><td>Legacy Boolean alias for device selection, default <code>None</code>. Prefer <code>backend</code>. Both adjacency and Laplacian spectra support CuPy.</td></tr><tr><td><code>backend</code></td><td>Default <code>cpu</code>. Use <code>auto</code> or <code>gpu</code> for <a href="parallelism.html#measure-devices">supported operations</a> with one TIGER worker.</td></tr><tr><td><code>min_gpu_nodes</code></td><td>Minimum graph order for automatic device eligibility. Default <code>None</code> uses the operation threshold. Runtime checks still apply.</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-chen2015node">Node immunization on large graphs: Theory and algorithms (2015)</a>; <a href="references.html#ref-tong2010vulnerability">On the vulnerability of large graphs (2010)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def spectral_radius(graph, use_gpu=False, **kwargs):
-       &quot;&quot;&quot;
-       The largest eigenvalue :math:`\lambda_1` of an adjacency matrix **A** is called the spectral radius.
-       The larger the spectral radius, the more robust the graph. This can be viewed from its close relationship to the
-       &quot;path&quot; or &quot;loop&quot; capacity in a network :cite:`chen2015node,tong2010vulnerability`.
+Give each triangle link strength one and the new link strength two.
+``weighted_transitivity`` weights each wedge by the mean strength
+of its two links. The three closed wedges still weigh one each.
+The two open wedges now weigh 1.5 each, so the score falls to
+**3 / (3 + 2 × 1.5) = 0.5**. Only positive-strength links count
+in the weighted calculation. Without an eligible wedge the score is zero.
 
-       :param graph: undirected NetworkX graph
-       :param use_gpu: defaults to False; set to True to use GPU (if available)
-       :return: a float
-       &quot;&quot;&quot;
-       if len(graph) == 0:
-           return 0
+**How strong is one site relative to its potential?** The corner
+where we attached the new link has total strength 1 + 1 + 2 = 4.
+With three possible neighbors and strength at most two per link,
+the maximum is six. For ``vertex_score``, use ``kind="strength"``,
+``normalized=True`` and ``weight_bound=2`` to obtain **4/6**.
 
-       lam = get_adjacency_spectrum(graph, k=1, which='LA', eigvals_only=True, use_gpu=use_gpu)
+Other :doc:`centrality scores <centrality>` use different divisors.
+The normalized harmonic score averages reciprocal distances over
+other nodes. Supply
+``ideal_efficiency`` for the corresponding mean ideal value from that node.
+For Katz and eigenvector scores, ``sum_one=True`` divides each entry by
+the vector sum. A zero total gives ``None``. Signed Katz inputs can
+produce negative shares or shares above one. Uniformly changing strength
+units preserves the eigenvector shares. For Katz, account for the change
+in units when choosing the attenuation parameter.
 
-       idx = lam.argsort()[::-1]  # sort descending algebraic
-       lam = lam[idx]
+**Which spectral scale do you need?** Consider the
+:doc:`four-site ring <laplacian>` with unit links. Its adjacency
+eigenvalues are 2, 0, 0 and −2. Its Laplacian eigenvalues are
+0, 2, 2 and 4. Use the same ring to compare the following scores,
+with :math:`b=1` as the upper bound on each link weight.
 
-       return round(lam[0], 2)</code></pre></details></div></details><details class="api-entry" id="api-measures-spectral_gap"><summary><code>spectral_gap(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs)</code></summary><div class="api-body"><p>Difference between the largest and second-largest algebraic adjacency eigenvalues. Not the normalized random-walk spectral gap, and not a universal robustness ranking.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr><tr><td><code>use_gpu</code></td><td>Legacy Boolean alias for device selection, default <code>None</code>. Prefer <code>backend</code>. Both adjacency and Laplacian spectra support CuPy.</td></tr><tr><td><code>backend</code></td><td>Default <code>cpu</code>. Use <code>auto</code> or <code>gpu</code> for <a href="parallelism.html#measure-devices">supported operations</a> with one TIGER worker.</td></tr><tr><td><code>min_gpu_nodes</code></td><td>Minimum graph order for automatic device eligibility. Default <code>None</code> uses the operation threshold. Runtime checks still apply.</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-chan2016optimizing">Optimizing network robustness by edge rewiring: a general framework (2016)</a>; <a href="references.html#ref-malliaros2012fast">Fast robustness estimation in large social graphs: Communities and anomaly detection (2012)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def spectral_gap(graph, use_gpu=False, **kwargs):
-       &quot;&quot;&quot;
-       The difference between the largest and second largest eigenvalues of the adjacency matrix
-       (:math:`\lambda_1 - \lambda_2`) is called the spectral gap :math:`\lambda_d`.
-       The larger the spectral gap, the more robust the graph.
-       Has an advantage over spectral radius since it accounts for
-       undesirable bridges in the network :cite:`chan2016optimizing,malliaros2012fast`.
+* ``relative_spectral_gap`` divides the adjacency gap by a positive
+  spectral radius. Here the ratio is (2 − 0) / 2 = **1**.
+  Its range is zero to two.
+* ``normalized_laplacian_connectivity`` uses the second eigenvalue of the
+  `normalized Laplacian <https://networkx.org/documentation/stable/reference/generated/networkx.linalg.laplacianmatrix.normalized_laplacian_matrix.html>`_.
+  The range is zero to two. Every site on the ring has degree two,
+  so dividing the Laplacian by two gives eigenvalues 0, 1, 1 and 2.
+  The second is **1**. Calling ``algebraic_connectivity`` with
+  ``normalized=True`` divides the ordinary value by :math:`nb`,
+  giving **2/4 = 0.5**. This fixed divisor preserves the ranking
+  across graphs of the same order and bound.
+* ``relative_conductance`` returns :math:`(n-1)/(b K_f)` for connected
+  graphs with at least two vertices. Here :math:`K_f` is the total effective
+  resistance. Specify ``weight_bound`` for mapped
+  conductance. The ring has total resistance five, giving
+  **3/5 = 0.6**. At fixed order and bound a larger score means
+  lower total resistance.
 
-       :param graph: undirected NetworkX graph
-       :param use_gpu: defaults to False; set to True to use GPU (if available)
-       :return: a float
-       &quot;&quot;&quot;
-       if len(graph) &lt; 2:
-           return 0
+Service retained after failures
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-       lam = get_adjacency_spectrum(graph, k=2, which='LA', eigvals_only=True, use_gpu=use_gpu)
+A surviving link can lose most of its capacity. To tell those two
+losses apart, consider two links with two and eight seats. If the
+eight-seat link closes, **1/2** of the links remain but only **2/10**
+of the seats are available.
 
-       idx = lam.argsort()[::-1]  # sort descending algebraic
-       lam = lam[idx]
+``operating_edge_fraction`` divides the number of surviving original
+links by the original link count. It is undefined if there were no links.
+``available_capacity_fraction`` credits at most each link's original
+capacity and divides by the positive original total. Use
+the :ref:`service history example <service-history-example>` to calculate
+availability, recovery time and unmet demand over several intervals.
+At a target of one, the full requested amount must be served. Boolean
+observations are invalid. Rescale the inputs if the absolute unmet amount
+or recovery time exceeds the floating-point range.
 
-       return round(lam[0] - lam[1], 2)</code></pre></details></div></details><details class="api-entry" id="api-measures-natural_connectivity"><summary><code>natural_connectivity(graph, k=inf, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs)</code></summary><div class="api-body"><p>Logarithm of the mean exponentiated adjacency eigenvalue. Full-spectrum structural redundancy diagnostic; truncation omits contributions.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr><tr><td><code>use_gpu</code></td><td>Legacy Boolean alias for device selection, default <code>None</code>. Prefer <code>backend</code>. Both adjacency and Laplacian spectra support CuPy.</td></tr><tr><td><code>k</code></td><td>Number of retained eigenpairs. The default uses the full spectrum.</td></tr><tr><td><code>backend</code></td><td>Default <code>cpu</code>. Use <code>auto</code> or <code>gpu</code> for <a href="parallelism.html#measure-devices">supported operations</a> with one TIGER worker.</td></tr><tr><td><code>min_gpu_nodes</code></td><td>Minimum graph order for automatic device eligibility. Default <code>None</code> uses the operation threshold. Runtime checks still apply.</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-chan2014make">Make it or break it: Manipulating robustness in large networks (2014)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def natural_connectivity(graph, k=np.inf, use_gpu=False, **kwargs):
-       &quot;&quot;&quot;
-       Natural connectivity has a physical and structural interpretation that is tied to the connectivity properties
-       of a network, identifying alternative pathways in a network through the weighted number of closed walks.
-       The larger the natural connectivity (average eigenvalue of adjacency matrix), the more robust the graph :cite:`chan2014make`.
+Disconnected and very small graphs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-       :param graph: undirected NetworkX graph
-       :param use_gpu: defaults to False; set to True to use GPU (if available)
-       :return: a float
-       &quot;&quot;&quot;
-       if len(graph) == 0:
-           return 0
-
-       lam = get_adjacency_spectrum(graph, k=k, which='LA', eigvals_only=True, use_gpu=use_gpu)
-
-       return round(logsumexp(lam.real) - math.log(len(graph)), 2)</code></pre></details></div></details><details class="api-entry" id="api-measures-odd_subgraph_centrality"><summary><code>odd_subgraph_centrality(i, lam, u)</code></summary><div class="api-body"><p>Odd closed-walk contribution at a node from the supplied adjacency eigenpairs. Used internally by spectral scaling.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>i</code></td><td>node index</td></tr><tr><td><code>lam</code></td><td>Array of retained adjacency eigenvalues.</td></tr><tr><td><code>u</code></td><td>Matrix whose columns are the corresponding eigenvectors.</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-estrada2005spectral">Spectral measures of bipartivity in complex networks (2005)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def odd_subgraph_centrality(i, lam, u):
-       &quot;&quot;&quot;
-       Calculates the number of odd length closed walks that a node participates in :cite:`estrada2005spectral`.
-       Used in the calculation of spectral scaling and generalized robustness index.
-
-       :param i: node index
-       :param lam: largest eigenvalue
-       :param u: largest eigenvector
-       :return: a float
-       &quot;&quot;&quot;
-
-       sc = 0
-       for j in range(len(lam)):
-           sc += np.power(u[i, j], 2) * np.sinh(lam[j])
-
-       return sc</code></pre></details></div></details><details class="api-entry" id="api-measures-spectral_scaling"><summary><code>spectral_scaling(graph, k=inf, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs)</code></summary><div class="api-body"><p>Root-mean-square log residual linking a leading eigenvector to odd subgraph centrality. Undefined logarithms can produce None; do not interpret that as zero vulnerability.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr><tr><td><code>use_gpu</code></td><td>Legacy Boolean alias for device selection, default <code>None</code>. Prefer <code>backend</code>. Both adjacency and Laplacian spectra support CuPy.</td></tr><tr><td><code>k</code></td><td>Number of retained eigenpairs. The default uses the full spectrum.</td></tr><tr><td><code>backend</code></td><td>Default <code>cpu</code>. Use <code>auto</code> or <code>gpu</code> for <a href="parallelism.html#measure-devices">supported operations</a> with one TIGER worker.</td></tr><tr><td><code>min_gpu_nodes</code></td><td>Minimum graph order for automatic device eligibility. Default <code>None</code> uses the operation threshold. Runtime checks still apply.</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-estrada2006network">Network robustness to targeted attacks. The interplay of expansibility and degree distribution (2006)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def spectral_scaling(graph, k=np.inf, use_gpu=False, **kwargs):
-       &quot;&quot;&quot;
-       Spectral scaling is a combination of the spectral gap and subgraph centrality. Spectral scaling takes into account
-       if a graph has many bridges. The smaller the value, the more robust the graph :cite:`estrada2006network`.
-
-       :param graph: undirected NetworkX graph
-       :param use_gpu: defaults to False; set to True to use GPU (if available)
-       :return: a float
-       &quot;&quot;&quot;
-       lam, u = get_adjacency_spectrum(graph, k=k, which='LM', eigvals_only=False, use_gpu=use_gpu)
-
-       idx = np.abs(lam).argsort()[::-1]  # sort descending magnitude
-       lam = lam[idx]
-       u = u[:, idx]
-
-       u[:, 0] = np.abs(u[:, 0])  # first eigenvector should be positive
-
-       sc = 0
-       for i in range(len(graph)):
-           sc += np.power(np.log10(u[:, 0][i]) - (np.log10(np.power(np.sinh(lam[0]), -0.5)) + 0.5 * np.log10(odd_subgraph_centrality(i, lam, u))), 2)
-
-       sc = np.sqrt(sc / len(graph))
-       if np.isnan(sc) or np.isinf(sc): sc = None
-
-       return sc</code></pre></details></div></details><details class="api-entry" id="api-measures-generalized_robustness_index"><summary><code>generalized_robustness_index(graph, k=30, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs)</code></summary><div class="api-body"><p>Spectral scaling using a truncated set of eigenpairs. Direct calls default to k=30; run_measure supplies its own k default.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr><tr><td><code>use_gpu</code></td><td>Legacy Boolean alias for device selection, default <code>None</code>. Prefer <code>backend</code>. Both adjacency and Laplacian spectra support CuPy.</td></tr><tr><td><code>k</code></td><td>Number of retained eigenpairs. This direct helper defaults to 30. The measure dispatcher defaults to the full spectrum.</td></tr><tr><td><code>backend</code></td><td>Default <code>cpu</code>. Use <code>auto</code> or <code>gpu</code> for <a href="parallelism.html#measure-devices">supported operations</a> with one TIGER worker.</td></tr><tr><td><code>min_gpu_nodes</code></td><td>Minimum graph order for automatic device eligibility. Default <code>None</code> uses the operation threshold. Runtime checks still apply.</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-malliaros2012fast">Fast robustness estimation in large social graphs: Communities and anomaly detection (2012)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def generalized_robustness_index(graph, k=30, use_gpu=False, **kwargs):
-       &quot;&quot;&quot;
-       This can be considered a fast approximation of spectral scaling. The smaller the value, the more robust the graph.
-       Also helps determine if a graph has many bridges (bad for robustness) :cite:`malliaros2012fast`.
-
-       :param graph: undirected NetworkX graph
-       :param use_gpu: defaults to False; set to True to use GPU (if available)
-       :return: a float
-       &quot;&quot;&quot;
-       return spectral_scaling(graph, k=k, use_gpu=use_gpu, kwargs=kwargs)</code></pre></details></div></details><details class="api-entry" id="api-measures-algebraic_connectivity"><summary><code>algebraic_connectivity(graph, **kwargs)</code></summary><div class="api-body"><p>Second-smallest combinatorial Laplacian eigenvalue. Zero for disconnected nonnegative-weight graphs. Do not interpret it as an unconditional strict bound on node connectivity.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-fiedler1973algebraic">Algebraic connectivity of graphs (1973)</a>; <a href="references.html#ref-ellens2013graph">Graph measures and network robustness (2013)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def algebraic_connectivity(graph, **kwargs):
-       r&quot;&quot;&quot;
-       The larger the algebraic connectivity, the more robust the graph.
-       This is due to it's close connection to edge connectivity, where it serves as a lower bound:
-       0 &lt; :math:`u_2` &lt; node connectivity &lt; edge connectivity. This means that a network with larger algebraic connectivity
-       is harder to disconnect :cite:`fiedler1973algebraic,ellens2013graph`.
-
-       :param graph: undirected NetworkX graph
-       :return: a float
-       &quot;&quot;&quot;
-       if len(graph) &lt; 2:
-           return 0
-
-       lam = get_laplacian_spectrum(graph, k=2, use_gpu=kwargs.get('use_gpu', False))
-
-       return round(lam[1], 2)</code></pre></details></div></details><details class="api-entry" id="api-measures-num_spanning_trees"><summary><code>num_spanning_trees(graph, k=inf, **kwargs)</code></summary><div class="api-body"><p>Product of nonzero Laplacian eigenvalues divided by graph order. Full spectrum gives a tree count for unit weights, or a weighted tree-product sum. A partial product is not a generally reliable count estimate.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr><tr><td><code>k</code></td><td>Number of retained eigenpairs. The default uses the full spectrum.</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-baras2009efficient">Efficient and robust communication topologies for distributed decision making in networked systems (2009)</a>; <a href="references.html#ref-ellens2013graph">Graph measures and network robustness (2013)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def num_spanning_trees(graph, k=np.inf, **kwargs):
-       &quot;&quot;&quot;
-       The number of spanning trees *T* is the number of unique spanning trees that can be found in a graph.
-       The larger the number of spanning trees, the more robust the graph.
-       This can be viewed from the perspective of network connectivity, where a larger set of
-       spanning trees means more alternative pathways in the network :cite:`baras2009efficient,ellens2013graph`.
-
-       :param graph: undirected NetworkX graph
-       :return: a float
-       &quot;&quot;&quot;
-       if len(graph) == 0:
-           return 0
-       if len(graph) == 1:
-           return 1
-       if not nx.is_connected(graph):
-           return 0
-
-       lam = get_laplacian_spectrum(graph, k=k, use_gpu=kwargs.get('use_gpu', False))
-       num_trees = np.prod(lam[1:]) / len(graph)
-
-       return round(float(num_trees), 2)</code></pre></details></div></details><details class="api-entry" id="api-measures-effective_resistance"><summary><code>effective_resistance(graph, k=inf, **kwargs)</code></summary><div class="api-body"><p>Sum of effective resistances over unordered node pairs. Map <code>conductance</code> to supply link conductances. The default is one per link. Infinity on disconnected graphs; zero for zero or one node.</p><div class="table-scroll"><table><thead><tr><th>Parameter</th><th>Meaning / default</th></tr></thead><tbody><tr><td><code>graph</code></td><td>undirected NetworkX graph</td></tr><tr><td><code>k</code></td><td>Number of retained eigenpairs. The default uses the full spectrum.</td></tr></tbody></table></div><p><strong>Returns</strong> a float</p><p>References: <a href="references.html#ref-ellens2013graph">Graph measures and network robustness (2013)</a>; <a href="references.html#ref-ellens2011effective">Effective graph resistance (2011)</a>; <a href="references.html#ref-ghosh2008minimizing">Minimizing effective resistance of a graph (2008)</a></p><details class="source-code"><summary>View source code</summary><pre><code>def effective_resistance(graph, k=np.inf, **kwargs):
-       &quot;&quot;&quot;
-       This measure views a graph as an electrical circuit where an edge :math:`(i, j)`
-       corresponds to a resister of :math:`r_{ij} = 1` Ohm and a node *i* corresponds to a junction.
-       We say the *effective graph resistance* *R* is the sum of resistances for all distinct pairs of vertices
-       The smaller the effective resistance, the more robust the graph :cite:`ellens2013graph,ellens2011effective,ghosh2008minimizing`.
-
-       :param graph: undirected NetworkX graph
-       :return: a float
-       &quot;&quot;&quot;
-       if len(graph) &lt;= 1:
-           return 0
-       if not nx.is_connected(graph):
-           return np.inf
-
-       lam = get_laplacian_spectrum(graph, k=k, use_gpu=kwargs.get('use_gpu', False))
-       resistance = len(graph) * np.sum(1.0 / lam[1:])
-
-       return round(float(resistance), 2)</code></pre></details></div></details></div>
+Check the graph left after each removal. Disconnected graphs retain infinite resistance, negative infinite log
+tree count and undefined diameter and mean distance. With fewer than
+two nodes, mean resistance is undefined. The empty graph has undefined
+log tree count and distances, and its largest component has size zero.
+A singleton has log tree count zero and component fraction one.
+Connectivity counts, betweenness and adjacency scores with zero
+divisors return zero.

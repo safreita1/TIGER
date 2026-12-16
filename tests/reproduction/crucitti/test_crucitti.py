@@ -2,7 +2,7 @@ import networkx as nx
 import pytest
 
 from graph_tiger.evaluation import evaluate
-from tests.reproduction.motter_lai.reference import reference
+from ..motter_lai.reference import reference
 
 
 @pytest.mark.parametrize('margin', [.125, .25, 1.])

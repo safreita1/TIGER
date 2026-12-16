@@ -8,7 +8,7 @@ from scipy.special import logsumexp
 from graph_tiger.evaluation import evaluate
 from graph_tiger.measures import get_measures
 from graph_tiger.optimization import optimize
-from tests.fixtures.graphs import joined_cliques
+from ..fixtures.graphs import joined_cliques
 
 
 def actions(graph):

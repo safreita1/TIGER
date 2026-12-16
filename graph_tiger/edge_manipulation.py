@@ -10,7 +10,7 @@ from scipy.sparse.linalg import eigs, eigsh, LinearOperator, splu
 from graph_tiger._edge_fields import attribute_source, validated_graph
 
 
-def _validate_graph(graph):
+def _validate_graph(graph, support=False):
     """Validate the assumptions required by the NetMelt/NetGel analysis."""
 
     if not isinstance(graph, (nx.Graph, nx.DiGraph)) or graph.is_multigraph():
@@ -24,6 +24,8 @@ def _validate_graph(graph):
                  else nx.is_connected(graph))
     if not connected:
         kind = 'strongly connected' if graph.is_directed() else 'connected'
+        if support:
+            raise ValueError(f'positive-strength edges must form a {kind} graph')
         raise ValueError('NetMelt and NetGel require a {} graph'.format(kind))
 
 
@@ -56,6 +58,17 @@ def _perron_vector(vector):
     return np.maximum(vector, 0.0)
 
 
+def _perron_input(graph, edge_fields):
+    """A zero-strength edge cannot make the adjacency matrix irreducible."""
+    _validate_graph(graph)
+    graph, fields = validated_graph(graph, edge_fields)
+    key = fields.get('strength')
+    if key and any(data[key] == 0 for _, _, data in graph.edges(data=True)):
+        support = nx.subgraph_view(graph, filter_edge=lambda u, v: graph[u][v][key] > 0)
+        _validate_graph(support, support=True)
+    return graph, key
+
+
 def leading_eigenpair(graph, edge_fields=None):
     """Return the Perron eigenvalue, left/right eigenvectors, and node order.
 
@@ -63,16 +76,11 @@ def leading_eigenpair(graph, edge_fields=None):
     Each edge contributes its strength, or one by default.
 
     :param graph: connected simple graph or strongly connected simple digraph
-    :return: ``(eigenvalue, left, right, nodes)``
+    :return: tuple (eigenvalue, left, right, nodes). Both eigenvectors use the returned node order.
     """
 
-    _validate_graph(graph)
+    graph, key = _perron_input(graph, edge_fields)
     nodes = list(graph.nodes)
-    graph, fields = validated_graph(graph, edge_fields)
-    key = fields.get('strength')
-    if key and any(data[key] == 0 for _, _, data in graph.edges(data=True)):
-        support = nx.subgraph_view(graph, filter_edge=lambda u, v: graph[u][v][key] > 0)
-        _validate_graph(support)
     matrix = _adjacency_matrix(graph, nodes, key)
     n = len(nodes)
 
@@ -121,9 +129,10 @@ def leading_eigenpair(graph, edge_fields=None):
 def get_edge_spectral_scores(graph, candidates=None, edge_fields=None, edge_attributes=None):
     """Return first-order leading-eigenvalue changes for candidate edges.
 
-    For a directed edge ``(i, j)``, the score is
-    ``u[i] * v[j] / (u.T @ v)``.  An undirected edge changes both symmetric
-    adjacency entries, so its score is the sum of the two directed scores.
+    For a directed edge ``(i, j)`` with strength w, the score is
+    ``w * u[i] * v[j] / (u.T @ v)``, where u and v are the leading left
+    and right eigenvectors. Unit links use w = 1. An undirected link
+    changes both adjacency entries, so sum the two directed scores.
 
     :param graph: connected simple graph or strongly connected simple digraph
     :param candidates: iterable of edge tuples; defaults to existing edges
@@ -167,6 +176,7 @@ def get_edge_netmelt(graph, k=3, edge_fields=None):
     if k > graph.number_of_edges():
         raise ValueError('k exceeds the number of available edges')
     if k == 0:
+        _perron_input(graph, edge_fields)
         return []
 
     scores = get_edge_spectral_scores(graph, edge_fields=edge_fields)
@@ -200,6 +210,7 @@ def get_edge_netgel(graph, k=3, edge_fields=None, edge_attributes=None, excluded
     if k > available:
         raise ValueError('k exceeds the number of available nonedges')
     if k == 0:
+        _perron_input(graph, edge_fields)
         return []
 
     _, left, right, nodes = leading_eigenpair(graph, edge_fields)
@@ -302,7 +313,7 @@ def spectral_candidates(graph, modes=5, per_end=10, minimum_degree=2, retirement
     :param per_end: extreme sites at each end of each mode
     :param minimum_degree: smallest eligible endpoint degree
     :param retirement_cap: maximum evenly spaced edges per path
-    :return: added pairs, replacement candidates and aligned signed predictions
+    :return: dictionary with additions, replacements and estimates aligned with the candidate order
     """
 
     from graph_tiger.utils import get_laplacian

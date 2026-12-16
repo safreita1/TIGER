@@ -1,8 +1,7 @@
-"""Generate the extended documentation experiments with graph-tiger 0.6.0.
+"""Generate the extended documentation experiments with graph-tiger 0.9.0.
 
 The published download is named run-extended-studies.py. Keep it beside
 run-guide-studies.py and run_guide_bootstrap.py.
-Each function's experiment block is also displayed in the guide.
 """
 from run_guide_bootstrap import (
     COLORS, OUT, Cascading, Diffusion, band, graphs, np, nx, panel, plt,
@@ -129,8 +128,6 @@ def network_panel(G,pos,colors,title,slug,added=None):
     ax.set_aspect('equal')
     if slug.startswith('sir-state'):
         legend=[('#157a79','Susceptible'),('#cf6636','Infected'),('#5765b0','Recovered')]
-    elif slug.startswith('cascade-state'):
-        legend=[('#157a79','Functioning'),('#bb4670','Failed')]
     else:
         legend=[('#157a79','Node')]
     handles=[Line2D([],[],color=color,marker='o',linestyle='',label=label) for color,label in legend]
@@ -162,21 +159,6 @@ def process_snapshots():
     for t, colors in states.items():
         network_panel(G,pos,colors,f'SIR · step {t}',f'sir-state-{t}')
     record('sir-snapshots',counts,dict(graph='BA',n=60,m=2,graph_seed=17,seed=17,b=.15,d=.08,c=.1,steps=30,selection='Fixed seed and snapshot times; same realization rerun to each horizon.'))
-    # DOC-BEGIN cascade-snapshots
-    G = nx.karate_club_graph()
-    nx.set_edge_attributes(G, 1.0, "weight")
-    pos = nx.spring_layout(G, seed=17, weight=None)
-    cascade = Cascading(G, model="local_load_sharing", beta=0, r=0.2,
-                        attack="id_node", k_a=1, runs=1, steps=3, seed=7)
-    states = {}
-    for t in range(4):
-        states[t] = {n: "#bb4670" if n in cascade.failed else "#157a79" for n in G}
-        if t < 3:
-            cascade.run_local_load_sharing_step()
-    # DOC-END
-    for t, colors in states.items():
-        network_panel(G,pos,colors,f'Local cascade · round {t}',f'cascade-state-{t}')
-    record('cascade-snapshots',[dict(step=t,failed=sum(c=='#bb4670' for c in colors.values())) for t,colors in states.items()],dict(graph='unweighted karate',beta=0,r=.2,seed=7,attack='id_node',k_a=1,manual_steps='Public local-step method; captures failed-node identities before the next transition.'))
 
 
 if __name__=='__main__':

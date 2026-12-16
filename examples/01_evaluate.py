@@ -1,4 +1,4 @@
-"""Compare surviving pairs with retention over the original population."""
+"""Count the station pairs that can still reach each other after a closure."""
 
 import networkx as nx
 

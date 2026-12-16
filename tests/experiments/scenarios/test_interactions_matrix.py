@@ -3,7 +3,7 @@ import numpy as np
 
 from graph_tiger.attacks import Attack, get_attack_methods, get_attack_category, run_attack_method
 from graph_tiger.defenses import Defense, get_defense_methods, get_defense_category, run_defense_method
-from tests.fixtures.graphs import joined_cliques
+from ...fixtures.graphs import joined_cliques
 
 
 def topology(graph):

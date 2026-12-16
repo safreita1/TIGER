@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 from scipy import sparse
 
-from tests.reproduction.miobi import baselines, core, data
-from tests.reproduction.miobi.run import jobs
+from . import baselines, core, data
+from .run import jobs
 
 
 @pytest.fixture
@@ -153,7 +153,7 @@ def test_validate_cached_results():
     import json
     from pathlib import Path
     from tempfile import TemporaryDirectory
-    from tests.reproduction.miobi.run import execute
+    from .run import execute
 
     job = ('O-A', 2, 'MIOBI-Naive', 0, (1,))
     with TemporaryDirectory() as directory:
@@ -171,7 +171,7 @@ def test_validate_cached_results():
 
 def test_netgel_report_requires_one_valid_comparison_per_graph():
     import pandas as pd
-    from tests.reproduction.miobi.report import check_netgel
+    from .report import check_netgel
 
     table = data.TARGETS[4]
     rows = [dict(graph=g, k=k, unique_edges=(k + 1) // 2, paper_pct=table['NetGel'][g],

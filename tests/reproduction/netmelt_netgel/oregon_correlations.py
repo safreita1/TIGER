@@ -7,8 +7,8 @@ from pathlib import Path
 import networkx as nx
 
 from graph_tiger._parallel import ordered, workers
-from tests.reproduction.miobi.data import load_graph
-from tests.reproduction.netmelt_netgel.run import run_dataset
+from ..miobi.data import load_graph
+from .run import run_dataset
 
 
 def compare(job):

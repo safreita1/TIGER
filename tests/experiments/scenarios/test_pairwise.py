@@ -10,7 +10,7 @@ import numpy as np
 
 from graph_tiger.evaluation import evaluate
 from graph_tiger.optimization import optimize
-from tests.experiments.scenarios import road_service
+from . import road_service
 
 
 def graphs():

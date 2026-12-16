@@ -8,7 +8,7 @@ import pytest
 
 from graph_tiger.evaluation import evaluate
 from graph_tiger.measures import get_measures
-from tests.experiments.scenarios.profiles import check_profile, network, profiles, reference
+from .profiles import check_profile, network, profiles, reference
 
 
 def test_graphml_round_trip():

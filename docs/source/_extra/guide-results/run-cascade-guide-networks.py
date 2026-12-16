@@ -1,12 +1,11 @@
 """Generate the cascade guide's illustrative chain and empirical routing study.
 
-Run beside run-guide-studies.py with graph-tiger 0.6.0 installed.
+Run beside run-guide-studies.py with graph-tiger 0.9.0 installed.
 """
 from run_guide_bootstrap import (
     COLORS, OUT, Cascading, Path, graphs, json, np, nx, panel, plt,
     record, rows_for, run_attack_method, save
 )
-import shutil
 
 
 def chain():
@@ -99,5 +98,4 @@ def routing():
 if __name__ == '__main__':
     chain()
     routing()
-    shutil.copyfile(Path(__file__), OUT / Path(__file__).name)
     print('Validated chain propagation, workload conservation, and six power-subnetwork trajectories.')

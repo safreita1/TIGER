@@ -1,4 +1,4 @@
-"""Compare three search strategies at equal cost."""
+"""Compare ranked, greedy and joint search with a budget of three links."""
 
 import networkx as nx
 

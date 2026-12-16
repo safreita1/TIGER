@@ -1,14 +1,25 @@
-CPU workers and GPU acceleration
-================================
+.. _cpu-workers-and-gpu-acceleration:
 
-TIGER supports parallel processing on the CPU and selected operations
-on the GPU. For CPU parallelization, ``n_jobs`` controls the number of
-workers. This multiprocessing option lets independent tasks overlap.
+Parallelization and performance
+===============================
 
-Choose the unit of work first. Use **CPU workers** when independent trials,
-cases or candidates dominate the runtime. Use a **GPU backend** when most
-time goes into a supported operation on one graph. For a small graph, start
-with the serial CPU result and time the complete call before scaling up.
+For parallel processing on a CPU, set ``n_jobs`` to the number of workers.
+Each worker can run an independent trial, evaluate a scenario or score
+a proposed change. TIGER uses multiprocessing for CPU parallelization.
+
+A GPU can speed up a single calculation, such as finding eigenvalues
+on a large graph. Copying data to the device takes time, so compare
+the full call with the same calculation on one CPU worker.
+
+.. contents:: On this page
+   :local:
+   :backlinks: none
+   :depth: 1
+   :class: page-toc
+
+Start with one worker, the default. For longer CPU experiments try
+two or four. Use ``n_jobs=-1`` to request all available CPUs. The table
+shows which calls can use workers and when you can select a GPU.
 
 .. list-table:: Execution settings
    :class: support-table
@@ -48,12 +59,16 @@ automatic thresholds.
 
 .. _timing-workers:
 
-Choose a starting configuration
--------------------------------
+.. _choose-a-starting-configuration:
 
-Starting processes, copying the graph and returning results all take time.
-Independent runs can overlap only after each worker has received its inputs.
-Choose a starting configuration based on the amount of work in each task.
+Worker startup costs
+--------------------
+
+Each worker needs a copy of the inputs before it can start. For a short
+simulation, starting the workers and copying the graph can take longer
+than the simulation itself. To choose a first timing test, ask whether
+you spend most of the time repeating a small calculation or solving
+one large problem.
 
 .. list-table::
    :class: support-table
@@ -81,19 +96,24 @@ Choose a starting configuration based on the amount of work in each task.
      - Fix the sampling or eigenpair budget across devices. Check
        :ref:`accuracy against a full calculation <gpu-accuracy>` first.
 
-Measure the first call separately from subsequent calls in the same
-process. For example, a study of 32 single-node outages measured average
-distance on a 500-node Barabasi–Albert graph. On the test machine, the
-first call took 3.54 seconds serially and 3.87 seconds with 16 workers.
-With the pool ready, the next three calls had median times of 3.14 and
-0.23 seconds, respectively. The pool startup cost matters for a one-off run.
+The first parallel call includes worker startup. Consider 32 SIR
+runs on the same prepared 1,000-node graph. For 20 steps, one worker
+took 0.088 seconds on its first call. Four workers took 1.44 seconds.
+Once the pool was ready, the median of three more calls was 0.087
+seconds with one worker and 0.029 with four.
+
+**Speedup** divides the one-worker time by the parallel time. Here
+the warm speedup was about 3.0. For 1,000 steps the same four workers
+took 1.05 seconds against 4.00 seconds with one worker, a speedup of
+about 3.8. The `recorded timings <timing-results/cpu.csv>`_ include
+the trajectory fingerprints. Use the :ref:`worker comparison <worker-comparison>`
+below to measure your machine.
 
 A simulation step can mean one voter copying a neighbor or a whole
 network recomputing shortest paths. The second task gives each worker
 much more to do. To measure the benefit, keep the model, seed and
-prepared graph fixed. Divide the median one-worker time by the median
-time for each worker count. Values below one mean the parallel call
-took longer.
+prepared graph fixed. Compare median times across repeated calls
+and report startup separately.
 
 .. _simulation-sweeps:
 
@@ -122,9 +142,15 @@ per contact (``b``) changes. Compare the mean number recovered by round
        curve = sim.run_simulation(n_jobs='auto')
        print(probability, curve[-1])  # Mean number recovered at step 20
 
-All five simulation classes accept a prepared snapshot. Prepare it again
-after changing the input topology or attributes. Treat the snapshot as
-read-only. It follows NetworkX copy semantics for nested attribute values.
+For this seed, the mean recovered counts are about 178 at the lower
+transmission probability and 304 at the higher one. Both runs reuse
+the same contacts. These numbers count recoveries by round 20, so
+people still infected at that point are missing from both totals.
+
+All five simulation classes accept a prepared snapshot. It lets several
+runs share the topology while keeping routing fields separate.
+Prepare it again after changing the input topology or attributes.
+Treat the snapshot as read-only. It follows NetworkX copy semantics for nested attribute values.
 Ordinary NetworkX inputs still work. The original sparse adjacency matrix
 is built only when you access ``sim.sparse_graph``.
 
@@ -143,7 +169,11 @@ seed. Changing either triggers a fresh calculation. Each realization has
 its own mutable loads and capacities. The model still recomputes loads
 on the damaged network whenever its rules require it.
 
-Choosing a worker count
+.. _choosing-a-worker-count:
+
+.. _worker-comparison:
+
+How many workers to use
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 The default is one worker. For ``n_jobs='auto'``, TIGER estimates work
@@ -183,7 +213,7 @@ suite. A full sweep can take several minutes.
 .. _where-to-set-the-worker-count:
 
 Parallel simulations and experiments with n_jobs
---------------------------------------------------
+------------------------------------------------
 
 Choose the outermost call with enough independent work. For example, four outage scenarios can run on four workers even if each simulation has to advance one step at a time.
 
@@ -222,7 +252,10 @@ Choose the outermost call with enough independent work. For example, four outage
        to ``run_single_sim`` and ``sample_failures``.
 
 Use a seed and the same graph order for paired runs. This example checks
-every trial record and reports uncertainty for the mean peak infection.
+every trial record and reports the standard error of the mean peak
+number infected. Each trial starts with sites 0 and 12 infected.
+During each of eight SIS rounds, transmission has probability 0.4
+per infectious contact and recovery has probability 0.2 per infected site.
 
 .. code-block:: python
 
@@ -239,10 +272,54 @@ every trial record and reports uncertainty for the mean peak infection.
    assert serial == parallel
    print(parallel['scores'], parallel['cases'][0]['standard_error'])
 
+The mean peak is about 9.08 people with a standard error of 0.90.
+The assertion checks each of the twelve trial records as well as
+the mean. Changing how the work is divided leaves both unchanged.
+
 Set ``n_jobs`` again when replaying a plan. A replay inherits the plan's
 backend, so override it with ``backend='cpu'`` to use CPU workers after a
-GPU search. For candidate selection and replay see :ref:`parallel-experiments`.
-For direct simulations see :download:`the epidemic script <../../examples/06_process.py>`.
+GPU search. See :download:`the epidemic script <../../examples/06_process.py>`
+for repeated simulations.
+
+.. _parallel-experiments:
+
+Checking a plan in serial and in parallel
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The search below divides the candidate links between two workers.
+When replaying the plan, the workers divide the three outages.
+
+This example checks that serial and parallel replay produce the same
+case records and aggregate score.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.evaluation import evaluate
+   from graph_tiger.optimization import optimize
+
+   graph = nx.path_graph(12)
+   cases = [{'remove_nodes': [v]} for v in (2, 5, 9)]
+   settings = dict(scenarios=cases, aggregate='mean', seed=29)
+   plan = optimize(graph, action='add_edge', budget=2, direction='maximize',
+                   objective='reachable_pairs', n_jobs=2, **settings)
+   report = evaluate(graph, plan, metrics='reachable_pairs', n_jobs=2, **settings)
+   assert report == evaluate(graph, plan, metrics='reachable_pairs', **settings)
+   print(plan['actions'], report['scores'])
+
+Why did the search spend only one of its two links? Adding 0–10
+bypasses every proposed closure. In each case all eleven surviving
+sites can reach each other, giving 11 × 10 / 2 = 55 pairs. With the
+default ``spend='up_to'`` a second link cannot improve that count.
+
+Set ``n_jobs`` on each top-level call. Keep the same graph order, software
+environment and seed for comparisons. Workers receive the same seeds and
+the caller reduces results in submission order. Use a single BLAS thread
+for numerical reference runs. Floating-point libraries can differ slightly
+across environments.
+
+Use serial execution for callbacks that depend on shared mutable state
+or objects that cannot be serialized.
 
 .. _native-threads:
 
@@ -303,17 +380,15 @@ and `Joblib worker settings <https://joblib.readthedocs.io/en/stable/generated/j
 GPU support by operation
 ------------------------
 
-Once you know which steps must run in order, check whether a GPU can accelerate the individual calculation. A policy chooses
-assets, an edit changes the graph and a measure scores that graph. These
-are separate operations. For example, degree selection can run on the CPU
-while a spectral measurement of the edited graph uses CuPy.
+Suppose you rank stations by betweenness, close the top one and measure
+the detour for the remaining passengers. Can the GPU do both jobs?
+TIGER chooses a device separately for the ranking and the measure.
 
-Mapped strength and conductance use the same dense and sparse spectral
-kernels on CPU and GPU. Weighted shortest paths, betweenness, clustering,
-PageRank and eigenvector rankings use the CPU. Select ``auto`` or ``cpu`` for
-those operations. Standalone epidemic and synchronous influence simulations
-align edge values with contacts on either device. Prepared graphs share
-topology across sweeps and keep routing fields separate. See :ref:`weighted-plans`.
+Start with the measure. If you count hops on a connected network,
+CuPy can calculate ``average_distance``. If you measure travel time
+in minutes, use the CPU for the weighted paths. Spectral measures
+can use mapped strength or conductance on either device. See the
+:ref:`edge_fields options <edge-weight-roles>`.
 
 .. list-table:: Standalone measures and plan objectives
    :name: measure-devices
@@ -335,6 +410,12 @@ topology across sweeps and keep routing fields separate. See :ref:`weighted-plan
        ``average_clustering_coefficient``
    * - CPU
      - ``node_connectivity``, ``edge_connectivity``
+
+Now check the ranking. For unweighted routes, betweenness (``ib_node``)
+can use nx-cugraph. Ranking by degree (``id_node``) stays on the CPU.
+If you want to protect the station, look for the key in the defense
+column. Weighted betweenness, clustering, PageRank and eigenvector
+calculations use the CPU. Choose ``auto`` or ``cpu`` for those calls.
 
 .. list-table:: Named attacks and defenses
    :name: policy-devices
@@ -365,6 +446,13 @@ NetShield uses the GPU for the eigenpair on a NetworkX input. Line-graph
 attacks build the line graph before dispatch. NetMelt and NetGel use the
 CPU. For the two policy selectors, passing ``backend='gpu'`` alone does
 not demonstrate device use. Check the operation in the table above.
+
+If an outbreak follows the closure, the way you run it matters too.
+A direct SIR simulation can update infections on a GPU. A timeline
+that schedules the closure during the outbreak updates infections on
+the CPU. In direct epidemic and synchronous influence simulations,
+both devices can use contact-specific values such as transmission
+probabilities. Check the column that matches where the process runs.
 
 .. list-table:: Simulation and planning paths
    :class: support-table
@@ -399,8 +487,10 @@ or ``reference_efficiency_ratio``, use the CPU. These reject an explicit
 GPU backend. Service calculations and custom Python callbacks have no
 automatic GPU implementation. See :ref:`search-numerics` for search restrictions.
 
-Check dispatch and compare results
-----------------------------------
+.. _check-dispatch-and-compare-results:
+
+Checking which backend ran
+--------------------------
 
 Run ``tiger-gpu-status`` in the environment that runs the study. CuPy and
 nx-cugraph have separate readiness checks. This example works on a CPU
@@ -442,7 +532,7 @@ After confirming that both paths agree on a small case, time the full workload a
   spectral scores. For reference runs set ``OPENBLAS_NUM_THREADS``,
   ``OMP_NUM_THREADS`` and ``MKL_NUM_THREADS`` to ``1`` before starting Python.
 * Measure the first call separately from repeated calls. Include graph
-  conversion, worker startup and transfers when they matter to the user.
+  conversion, worker startup and data transfers in the total runtime.
   Small calls can be faster serially. Increase the worker count gradually.
 * Each process needs memory for its graph and solver. TIGER batches work,
   but a long trace still stores every requested event.
@@ -451,3 +541,11 @@ After confirming that both paths agree on a small case, time the full workload a
   ``--workers`` for the process count. The MIOBI reproduction runner also
   limits the baseline calculation to a single native thread to match its
   workers. See :ref:`miobi-reproduction`.
+
+The :doc:`tutorials <plans>` put these choices into practice. The last
+lesson compares worker counts on the same prepared graph and checks
+that every step agrees.
+
+.. rst-class:: practice
+
+   **Practice**  :doc:`Accelerating calculations <tutorial-estimates>` · :doc:`Running reproducible experiments <tutorial-workers>`

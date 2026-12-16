@@ -1,0 +1,5 @@
+{% extends "!layout.html" %}
+{% block menu %}
+  <a class="intro-link" href="{{ pathto('index') }}"{% if pagename == 'index' %} aria-current="page"{% endif %}>Introduction</a>
+  {{ super() }}
+{% endblock %}

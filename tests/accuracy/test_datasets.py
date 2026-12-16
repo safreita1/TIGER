@@ -11,7 +11,7 @@ from graph_tiger.evaluation import evaluate
 from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import run_measure
 from graph_tiger.optimization import optimize
-from tests.experiments.simulations.process_cohort import club_split
+from ..experiments.simulations.process_cohort import club_split
 
 
 def test_observed_club_split():
@@ -24,11 +24,17 @@ def test_observed_club_split():
     assert abs(correct[0] - correct[1]) <= result['tied']
 
 
-def offline_graph(name):
+def offline_graph(name, largest_component=False):
     folder = Path(__file__).resolve().parents[2] / 'datasets'
     with patch('graph_tiger.graphs.graph_dir', str(folder) + '/'), \
             patch('urllib.request.urlretrieve', side_effect=AssertionError('offline fixture is missing')):
-        return graph_loader(name)
+        return graph_loader(name, largest_component=largest_component)
+
+
+def test_full_gnutella():
+    graph = offline_graph('p2p_gnuetella08')
+    assert (len(graph), graph.size()) == (6301, 20777)
+    assert sorted(map(len, nx.connected_components(graph))) == [2, 6299]
 
 
 def test_offline_graphs():
@@ -45,7 +51,7 @@ def test_offline_graphs():
         else:
             raw = (here.parents[1] / 'datasets' / row['source']).read_bytes()
             assert sha256(raw.replace(b'\r\n', b'\n')).hexdigest() == row['source_sha256_lf_or_mat']
-            graph = offline_graph(name)
+            graph = offline_graph(name, largest_component=True)
         assert nx.is_connected(graph)
         assert (len(graph), graph.size()) == (int(row['nodes']), int(row['edges']))
         edges = sorted(tuple(sorted((int(a), int(b)))) for a, b in graph.edges)
@@ -62,7 +68,7 @@ def test_low_mode_candidates():
     expected = {'p2p_gnuetella08': (40921.03838995603, .035322089327075354),
                 'oregon_1': (60057.80291521008, .0013570453566675161)}
     for name, additions, replacements in [('p2p_gnuetella08', 498, 2466), ('oregon_1', 419, 2095)]:
-        graph = offline_graph(name)
+        graph = offline_graph(name, largest_component=True)
         pool = spectral_candidates(graph)
         assert len(pool['additions']) == additions
         assert len(pool['replacements']) == len(pool['estimates']) == replacements
@@ -113,7 +119,8 @@ def test_empirical_outages():
                            candidates=nodes, scenarios=scenario, seed=17)
         protected = evaluate(graph, defense, metrics='reachable_pairs', scenarios=scenario)
         assert defense['before'] == plan['after']
-        assert protected['scores']['reachable_pairs'] == len(graph) * (len(graph) - 1) // 2
+        assert protected['scores']['reachable_pairs'] == sum(
+            len(c) * (len(c) - 1) // 2 for c in nx.connected_components(graph))
         assert all(v in graph for v in nodes)
 
 
@@ -140,6 +147,7 @@ def test_empirical_processes():
 
 def main():
     test_observed_club_split()
+    test_full_gnutella()
     test_offline_graphs()
     test_low_mode_candidates()
     test_empirical_outages()

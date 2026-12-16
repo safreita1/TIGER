@@ -6,11 +6,13 @@ from math import prod, sqrt
 
 import networkx as nx
 import numpy as np
+import pytest
 
 from graph_tiger.cascading import Cascading
 from graph_tiger.evaluation import evaluate
 
 
+@pytest.mark.quick
 def test_legacy_redistribution_rounds():
     # Rebuild the transfer matrix each round using only surviving recipients.
     for graph in [nx.path_graph(7), nx.cycle_graph(8), nx.ladder_graph(4), nx.star_graph(6)]:

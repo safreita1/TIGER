@@ -1,4 +1,4 @@
-"""Observe the same route improvement at a common five-round deadline."""
+"""Open a bypass immediately or wait one or two rounds after a failure."""
 
 import networkx as nx
 

@@ -31,8 +31,13 @@ def test_failure_sampling_domains():
 def test_service_requires_valid_trips_and_lengths():
     graph = nx.path_graph(3)
     trips = [(0, 2, 1)]
-    with pytest.raises(ValueError, match='undirected'):
-        delivery(graph.to_directed(), trips)
+    directed = graph.to_directed()
+    assert delivery(directed, trips)['delivery_fraction'] == 1
+    directed.remove_edge(1, 2)
+    assert delivery(directed, trips)['delivery_fraction'] == 0
+    assert delivery(directed, [(2, 0, 1)])['delivery_fraction'] == 1
+    with pytest.raises(ValueError, match='simple'):
+        delivery(nx.MultiDiGraph(directed), trips)
     with pytest.raises(ValueError, match='undirected'):
         pair_service(graph, graph.to_directed())
     with pytest.raises(ValueError, match='distance'):
@@ -163,6 +168,11 @@ def test_defense_helpers_report_exhausted_candidate_pools():
     with pytest.raises(ValueError, match='not implemented'):
         defenses.get_central_edges(nx.path_graph(4), 1, method='unknown')
     error = nx.PowerIterationFailedConvergence(1)
-    with patch.object(nx, 'eigenvector_centrality', side_effect=error):
+    directed = nx.DiGraph([(0, 1), (1, 2)])
+    with patch.object(nx, 'eigenvector_centrality', side_effect=error) as solver:
+        with pytest.raises(ValueError, match='undirected'):
+            defenses.get_central_edges(directed, 1)
+        solver.assert_not_called()
         with pytest.raises(nx.PowerIterationFailedConvergence):
-            defenses.get_central_edges(nx.DiGraph([(0, 1), (1, 2)]), 1)
+            defenses._eigenvector_centrality(directed, 'cpu', None)
+        assert len(defenses.get_central_edges(nx.path_graph(4), 1)) == 1

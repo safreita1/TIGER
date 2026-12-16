@@ -61,7 +61,7 @@ def test_interrupted_download_is_retryable():
 
 
 def test_defense_study_uses_one_edit_per_step():
-    from tests.experiments.defenses import defense_experiments as study
+    from ..experiments.defenses import defense_experiments as study
 
     with patch.object(study, 'graph_loader', return_value=nx.path_graph(60)), \
             patch.object(study, 'plot_results'), patch.object(study, 'Defense') as model:

@@ -1,14 +1,71 @@
+function initializeNavigation(){
+ const menu=document.querySelector('.wy-menu-vertical');
+ if(!menu)return;
+ const storage='tiger-navigation:'+new URL(menu.querySelector('.intro-link').href).pathname;
+ let expanded=new Set();
+ try{expanded=new Set(JSON.parse(sessionStorage.getItem(storage)));}catch{}
+ // Keep page headings on the current page. Installation and tutorial groups
+ // also have section links that serve as their main navigation.
+ for(const item of menu.querySelectorAll('li')){
+  const link=item.querySelector(':scope > a'),list=item.querySelector(':scope > ul');
+  if(!link||!list)continue;
+  const key=link.pathname+link.hash;
+  if(!item.classList.contains('current')&&!link.pathname.endsWith('/installation.html')&&
+     !list.querySelector('a:not([href*="#"])')){
+   list.remove();
+   continue;
+  }
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='tree-toggle';
+  button.setAttribute('aria-label','Toggle '+link.textContent.trim());
+  link.before(button);
+  const show=open=>{
+   item.classList.toggle('branch-open',open);
+   button.setAttribute('aria-expanded',String(open));
+   button.textContent=open?'−':'+';
+  };
+  show(item.classList.contains('current')||expanded.has(key));
+  button.addEventListener('click',()=>{
+   const open=button.getAttribute('aria-expanded')!=='true';
+   show(open);
+   if(open)expanded.add(key);else expanded.delete(key);
+   try{sessionStorage.setItem(storage,JSON.stringify([...expanded]));}catch{}
+  });
+ }
+ menu.classList.add('tree-ready');
+}
+
 function initializeDocumentationControls(){
+ initializeNavigation();
+ // Preserve the column labels when a narrow screen stacks the cells of a row.
+ for(const table of document.querySelectorAll('.document table:not(.api-parameters)')){
+  if(!table.tHead||table.tHead.rows.length!==1)continue;
+  const labels=Array.from(table.tHead.rows[0].cells,cell=>cell.textContent.trim());
+  for(const body of table.tBodies){
+   for(const row of body.rows){
+    for(const cell of row.cells)cell.dataset.label=labels[cell.cellIndex];
+   }
+  }
+  table.classList.add('labeled-rows');
+ }
  const api=document.querySelector('#api-filter'),count=document.querySelector('#api-count');
  if(api){
   const entries=[...document.querySelectorAll('.api-entry')];
-  const filter=()=>{let visible=0;for(const e of entries){e.hidden=!e.textContent.toLowerCase().includes(api.value.toLowerCase());if(!e.hidden)visible++;}count.textContent=visible+' of '+entries.length+' entries';};
+  const names=entries.map(e=>[e.dataset.name,...e.querySelectorAll('.api-parameters td:first-child')]
+   .map(item=>item.textContent||item).join(' ').toLowerCase());
+  const filter=()=>{
+   const query=api.value.trim().toLowerCase();
+   entries.forEach((entry,i)=>{entry.hidden=!names[i].includes(query);});
+   count.textContent=entries.filter(entry=>!entry.hidden).length+' of '+entries.length+' entries';
+  };
   api.addEventListener('input',filter);filter();
  }
  const reveal=()=>{
   let id;
   try{id=decodeURIComponent(location.hash.slice(1));}catch{return;}
   const el=document.getElementById(id);
+  if(el?.matches('a.moved')){location.replace(el.href);return;}
   if(!el?.matches('details'))return;
   if(el.hidden&&api){api.value='';api.dispatchEvent(new Event('input'));}
   el.open=true;el.scrollIntoView();

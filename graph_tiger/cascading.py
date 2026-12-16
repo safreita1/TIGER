@@ -60,7 +60,7 @@ def _largest_surviving_component(graph, remaining):
 
 class Cascading(Simulation):
     """
-    This class simulates cascading failures on a network.
+    Simulate how load moves through a network after a disruption.
 
     The default Motter-Lai model uses unnormalized shortest-path betweenness as
     node load and fixes capacity at ``(1 + r)`` times the initial load. After an
@@ -72,14 +72,12 @@ class Cascading(Simulation):
     over the most efficient weighted paths and results report average network
     efficiency :cite:`crucitti2004model`.
 
-    The local-load-sharing model gives node ``i`` initial load equal to its degree
-    and fixed capacity ``(1 + r) L_i(0)``. A failed node redistributes its complete
-    current load among functioning neighbors with weights proportional to
-    ``degree ** beta``. Thus ``beta=0`` gives equal sharing, while larger values
-    increasingly favor high-degree recipients :cite:`wei2012analysis`.
-    Alternatively, ``allocation`` selects greedy or proportional spare-capacity
-    sharing, or coordinated maximum flow. Every policy transfers the full load
-    when a recipient exists. Only work with no recipient becomes lost service.
+    In local load sharing the initial load defaults to intact degree or mapped
+    strength. Each failed site transfers its load once. The exponent beta
+    controls how strongly the degree rule favors well-connected neighbors.
+    Zero splits the load equally :cite:`wei2012analysis`. Other policies use
+    spare capacity or maximum flow. Work without a recipient and transfers
+    above a link's capacity count as lost load.
 
     The historical TIGER redistribution rule remains available as
     ``model='legacy_redistribution'``. It is a TIGER-specific model.
@@ -87,12 +85,12 @@ class Cascading(Simulation):
     :param graph: an undirected NetworkX graph
     :param model: cascading model (``motter_lai``, ``crucitti``, ``local_load_sharing``,
         or ``legacy_redistribution``)
-    :param runs: an integer number of times to run the simulation
-    :param steps: an integer number of steps to run a single simulation
-    :param l: a float representing the maximum initial load in the legacy model
-    :param r: a float representing the amount of redundancy in the network
+    :param runs: positive number of independent realizations to average
+    :param steps: nonnegative transition count. Time zero adds one observation.
+    :param l: maximum initial load fraction in [0, 1] for legacy redistribution
+    :param r: nonnegative spare capacity fraction. Crucitti requires a positive value.
     :param beta: a nonnegative degree-preference exponent for local load sharing
-    :param allocation: local policy: degree (default), greedy, proportional, or
+    :param allocation: local policy, one of degree, greedy, proportional or
         max_flow. Greedy ties follow graph node insertion order. Maximum flow
         uses Edmonds-Karp with that order; ties can affect subsequent failures.
     :param initial_load: optional complete node-to-load mapping for local sharing;
@@ -105,7 +103,8 @@ class Cascading(Simulation):
     :param overload_tolerance: local overload margin scaled by max(1, capacity), zero for strict comparison
     :param initial_failures: optional iterable of initially failed nodes for local
         sharing; replaces attack selection and its budget, including when empty
-    :param backend: cpu, gpu, or auto. Motter--Lai uses nx-cugraph on GPU;
+    :param robust_measure: measure recorded after each round. Crucitti always reports network efficiency.
+    :param backend: cpu, gpu, or auto. Unweighted Motter–Lai can use nx-cugraph.
         Crucitti weighted betweenness and local allocation remain CPU operations
     :param kwargs: see parent class Simulation for additional options
     """
@@ -178,6 +177,8 @@ class Cascading(Simulation):
     def validate_parameters(self):
         """
         Validate cascading-model parameters.
+
+        :return: None on success. Raises ValueError for invalid model inputs.
         """
 
         models = ['motter_lai', 'crucitti', 'local_load_sharing', 'legacy_redistribution']
@@ -307,7 +308,10 @@ class Cascading(Simulation):
 
     @property
     def shed_load(self):
-        """Backward-compatible alias for lost_load; no deliberate shedding."""
+        """Read the cumulative lost load under its earlier name.
+
+        :return: nonnegative amount in the same units as initial_load
+        """
         return self.lost_load
 
     @shed_load.setter
@@ -389,6 +393,8 @@ class Cascading(Simulation):
     def reset_simulation(self):
         """
         Resets the simulation between each run.
+
+        :return: None. Restores initial conditions and advances the local random stream.
         """
 
         self.begin_reset()
@@ -477,9 +483,10 @@ class Cascading(Simulation):
 
     def track_simulation(self, step):
         """
-        Keeps track of important simulation information at each step of the simulation.
+        Record the current state and outcome for one step.
 
-        :param step: current simulation iteration
+        :param step: zero-based step, including the initial state at zero
+        :return: None. Updates sim_info at this step.
         """
 
         nodes_functioning = set(self.graph.nodes).difference(self.failed)
@@ -579,8 +586,8 @@ class Cascading(Simulation):
         maximum-flow leftovers are divided equally among eligible recipients;
         proportional sharing uses equal shares when all headroom is zero.
         last_transfers maps (failed source, recipient) to the completed transfer.
-        lost_load accumulates work with no functioning neighbor; shed_load is
-        retained as a compatibility alias, not a deliberate shedding control.
+        lost_load includes work with no recipient and any excess above link capacity.
+        The older name shed_load reads the same value.
 
         :return: set of nodes that fail in this step
         """
@@ -702,6 +709,9 @@ class Cascading(Simulation):
     def run_single_sim(self):
         """
         Run the cascading-failure simulation.
+
+        :return: list of steps + 1 values including time zero, with efficiency for Crucitti or the
+            chosen robustness score for the other models
         """
 
         if 0 not in self.sim_info:

@@ -11,7 +11,7 @@ from scipy.special import logsumexp
 from scipy.sparse.linalg import eigsh
 
 
-from graph_tiger._edge_fields import validated_graph
+from graph_tiger._edge_fields import require_undirected, validated_graph
 
 
 _BACKENDS = {'auto', 'cpu', 'gpu'}
@@ -49,6 +49,8 @@ def automatic_gpu_threshold(operation, exact=False):
 
     ``None`` means automatic execution stays on the CPU. Unknown operations
     retain the historical 1,000-node threshold for compatibility.
+
+    :return: minimum node count or None to stay on the CPU
     """
 
     if operation is None:
@@ -60,7 +62,10 @@ def automatic_gpu_threshold(operation, exact=False):
 
 
 def system_gpu_status():
-    """Detect NVIDIA hardware through ``nvidia-smi`` without importing CuPy."""
+    """Detect NVIDIA hardware through ``nvidia-smi`` without importing CuPy.
+
+    :return: dictionary of device availability and diagnostic information
+    """
 
     status = {
         'available': False,
@@ -103,7 +108,10 @@ def system_gpu_status():
 
 @lru_cache(maxsize=1)
 def gpu_status():
-    """Return information about the first CUDA device visible to CuPy."""
+    """Return information about the first CUDA device visible to CuPy.
+
+    :return: dictionary with availability and CUDA diagnostics
+    """
 
     status = {
         'available': False,
@@ -148,14 +156,20 @@ def gpu_status():
 
 
 def gpu_available():
-    """Return whether CuPy can execute work on a visible CUDA device."""
+    """Return whether CuPy can execute work on a visible CUDA device.
+
+    :return: Boolean CUDA availability flag
+    """
 
     return gpu_status()['available']
 
 
 @lru_cache(maxsize=1)
 def networkx_gpu_status():
-    """Return whether NetworkX can dispatch algorithms to nx-cugraph."""
+    """Return whether NetworkX can dispatch algorithms to nx-cugraph.
+
+    :return: dictionary with NetworkX dispatch availability and diagnostics
+    """
 
     status = gpu_status().copy()
     status['backend'] = 'cugraph'
@@ -235,7 +249,10 @@ def select_networkx_backend(
 
 def networkx_backend(
         graph, backend='auto', min_gpu_nodes=None, operation=None, exact=True):
-    """Return the explicit NetworkX backend name for one graph algorithm."""
+    """Return the explicit NetworkX backend name for one graph algorithm.
+
+    :return: string 'networkx' or 'cugraph'
+    """
 
     selected = select_networkx_backend(
         graph, backend=backend, min_gpu_nodes=min_gpu_nodes,
@@ -250,8 +267,10 @@ def networkx_backend_kwargs(
 
     NetworkX releases before backend dispatch do not accept a ``backend``
     keyword. CPU execution therefore omits it on those releases, while an
-    explicit GPU request still fails through :func:`select_networkx_backend`
+    explicit GPU request still fails through ``select_networkx_backend``
     with a useful availability error.
+
+    :return: keyword dictionary, empty when the installed version needs no explicit CPU backend
     """
 
     selected = networkx_backend(
@@ -263,7 +282,14 @@ def networkx_backend_kwargs(
 
 
 def counter_random(xp, size, seed, offset=0):
-    """Return reproducible uniforms computed identically by NumPy and CuPy."""
+    """Return reproducible uniforms computed identically by NumPy and CuPy.
+
+    :param xp: NumPy or CuPy module
+    :param size: number of draws
+    :param seed: integer key for the random stream
+    :param offset: number of draws to skip
+    :return: float64 array of size values in [0, 1)
+    """
 
     values = xp.arange(size, dtype=xp.uint64)
     values = values + xp.uint64(seed) + xp.uint64(offset)
@@ -378,7 +404,11 @@ def _legacy_backend(backend, use_gpu):
 
 
 def get_sparse_graph(graph, edge_fields=None):
-    """Return the adjacency matrix in SciPy CSR format."""
+    """Return the adjacency matrix in SciPy CSR format.
+
+    :param graph: Graph or DiGraph. Rows are sources and columns are targets.
+    :return: SciPy CSR adjacency matrix of shape (n, n) in graph order, using strength
+    """
 
     graph, fields = validated_graph(graph, edge_fields)
     return _sparse_matrix(graph, fields.get('strength'))
@@ -405,8 +435,12 @@ def get_largest_component_size(
     Explicit GPU execution remains available for parity checks and future
     crossover calibration.  ``auto`` deliberately stays on NetworkX because
     measured GPU end-to-end time is slower through 20,000 nodes.
+
+    :param min_gpu_nodes: ignored for this operation. Automatic selection always uses the CPU.
+    :return: integer vertex count in [0, n], zero for an empty graph
     """
 
+    require_undirected(graph, 'largest connected component')
     if len(graph) == 0:
         return 0
 
@@ -440,10 +474,17 @@ def get_shortest_path_statistics(
     The returned sums count ordered source-target pairs and exclude self-pairs.
     GPU execution processes sources in bounded dense blocks while retaining the
     sparse graph and every reduction on the device.
+
+    :param graph: Graph or DiGraph. Directed paths and mapped distances require the CPU.
+    :return: dictionary of distance_sum, inverse_distance_sum, diameter, reachable_pairs and backend
     """
 
     graph, fields = validated_graph(graph, edge_fields)
     distance = fields.get('distance')
+    if graph.is_directed():
+        if backend == 'gpu':
+            raise ValueError('directed shortest paths require the CPU')
+        backend = 'cpu'
     if distance:
         if backend == 'gpu':
             raise ValueError('weighted shortest paths require the CPU')
@@ -649,13 +690,17 @@ def get_adjacency_spectrum(
     :param graph: undirected NetworkX graph
     :param k: number of eigenpairs; infinity requests the full spectrum
     :param eigvals_only: return eigenvalues without eigenvectors
-    :param which: eigenpairs requested by the sparse solver
+    :param which: sparse eigenpair selection. LA selects the largest algebraic values, LM the largest magnitudes.
     :param backend: cpu, gpu, or auto
     :param min_gpu_nodes: auto-selection threshold
     :param use_gpu: backward-compatible Boolean alias for backend
     :param operation: measure name used by the automatic backend policy
+    :return: NumPy eigenvalue vector or (values, vectors) with one column per eigenvalue, in graph
+        order. Dense solves can return all n modes.
     """
 
+    if graph.is_directed():
+        raise ValueError('symmetric spectral routines require an undirected graph')
     n = len(graph)
     if n == 0:
         if eigvals_only:
@@ -705,15 +750,19 @@ def get_laplacian_spectrum(
 
     :param graph: undirected NetworkX graph
     :param k: number of eigenpairs; infinity requests the full spectrum
-    :param which: eigenpairs requested by the sparse solver
+    :param which: sparse eigenpair selection. SM selects the smallest magnitudes.
     :param tol: sparse-solver tolerance
     :param eigvals_only: return eigenvalues without eigenvectors
     :param backend: cpu, gpu, or auto
     :param min_gpu_nodes: auto-selection threshold
     :param use_gpu: backward-compatible Boolean alias for backend
     :param operation: measure name used by the automatic backend policy
+    :return: NumPy eigenvalue vector or (values, vectors) with one column per eigenvalue, in graph
+        order. Dense solves can return all n modes.
     """
 
+    if graph.is_directed():
+        raise ValueError('symmetric spectral routines require an undirected graph')
     n = len(graph)
     if n == 0:
         if eigvals_only:
@@ -775,8 +824,13 @@ def get_laplacian_spectrum(
 
 
 def get_laplacian(graph, edge_fields=None):
-    """Return the graph Laplacian in SciPy CSR format."""
+    """Return the graph Laplacian in SciPy CSR format.
 
+    :return: SciPy CSR combinatorial Laplacian of shape (n, n) in graph order, using conductance
+    """
+
+    if graph.is_directed():
+        raise ValueError('the conductance Laplacian requires an undirected graph')
     graph, fields = validated_graph(graph, edge_fields)
     key = fields.get('conductance')
     adjacency = _sparse_matrix(graph, key)

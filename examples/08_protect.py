@@ -1,4 +1,4 @@
-"""Optimize one common investment against the worse of two outages."""
+"""Protect one link before you know which of two links will fail."""
 
 import networkx as nx
 

@@ -9,7 +9,7 @@ import numpy as np
 from scipy.sparse.linalg import eigsh
 
 from graph_tiger.edge_manipulation import get_edge_netgel
-from tests.reproduction.miobi.data import load_graph
+from ..miobi.data import load_graph
 
 
 def leading(matrix):

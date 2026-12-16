@@ -10,7 +10,7 @@ from graph_tiger.defenses import run_defense_method
 from graph_tiger.edge_manipulation import get_edge_netgel, get_edge_netmelt
 from graph_tiger.evaluation import evaluate
 from graph_tiger.structure import subgraph_size
-from tests.accuracy.test_objectives import min_vertex_cut, reference
+from .test_objectives import min_vertex_cut, reference
 
 
 def test_vertex_regions_against_induced_subgraphs():

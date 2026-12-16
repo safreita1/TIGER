@@ -35,7 +35,8 @@ def test_visualization_gallery(tmp_path, monkeypatch):
         assert int(row['recovered']) == state['recovered']
         assert int(row['susceptible']) == len(graph) - state['failed'] - state['recovered']
 
-    guide = (source / 'visualization.rst').read_text(encoding='utf8')
+    guide = '\n'.join((source / (page + '.rst')).read_text(encoding='utf8')
+                      for page in ['visualization', 'process-plots', 'export'])
     assets = set(re.findall(r'guide-results/(vis-[\w.-]+\.(?:svg|pdf|csv|gif))', guide))
     assert assets == set(settings['files'])
     for name in assets:

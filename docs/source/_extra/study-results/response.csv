@@ -1,0 +1,321 @@
+comparison,observation,value,seed,b,source,detected
+No response,1,6,40,0.5,0,9
+Block on detection,1,5,40,0.5,0,9
+No response,2,4,40,0.5,8,
+Block on detection,2,4,40,0.5,8,
+No response,3,8,40,0.75,0,7
+Block on detection,3,5,40,0.75,0,7
+No response,4,8,40,0.75,8,4
+Block on detection,4,5,40,0.75,8,4
+No response,5,6,41,0.5,0,9
+Block on detection,5,5,41,0.5,0,9
+No response,6,7,41,0.5,8,6
+Block on detection,6,5,41,0.5,8,6
+No response,7,8,41,0.75,0,6
+Block on detection,7,5,41,0.75,0,6
+No response,8,9,41,0.75,8,4
+Block on detection,8,5,41,0.75,8,4
+No response,9,8,42,0.5,0,5
+Block on detection,9,5,42,0.5,0,5
+No response,10,5,42,0.5,8,9
+Block on detection,10,5,42,0.5,8,9
+No response,11,9,42,0.75,0,5
+Block on detection,11,5,42,0.75,0,5
+No response,12,9,42,0.75,8,4
+Block on detection,12,5,42,0.75,8,4
+No response,13,6,43,0.5,0,7
+Block on detection,13,5,43,0.5,0,7
+No response,14,6,43,0.5,8,8
+Block on detection,14,5,43,0.5,8,8
+No response,15,9,43,0.75,0,6
+Block on detection,15,5,43,0.75,0,6
+No response,16,9,43,0.75,8,4
+Block on detection,16,5,43,0.75,8,4
+No response,17,8,44,0.5,0,5
+Block on detection,17,5,44,0.5,0,5
+No response,18,7,44,0.5,8,6
+Block on detection,18,5,44,0.5,8,6
+No response,19,8,44,0.75,0,4
+Block on detection,19,5,44,0.75,0,4
+No response,20,8,44,0.75,8,4
+Block on detection,20,5,44,0.75,8,4
+No response,21,6,45,0.5,0,6
+Block on detection,21,5,45,0.5,0,6
+No response,22,8,45,0.5,8,6
+Block on detection,22,5,45,0.5,8,6
+No response,23,7,45,0.75,0,6
+Block on detection,23,5,45,0.75,0,6
+No response,24,8,45,0.75,8,6
+Block on detection,24,5,45,0.75,8,6
+No response,25,6,46,0.5,0,5
+Block on detection,25,5,46,0.5,0,5
+No response,26,6,46,0.5,8,6
+Block on detection,26,5,46,0.5,8,6
+No response,27,9,46,0.75,0,4
+Block on detection,27,5,46,0.75,0,4
+No response,28,8,46,0.75,8,6
+Block on detection,28,5,46,0.75,8,6
+No response,29,6,47,0.5,0,9
+Block on detection,29,5,47,0.5,0,9
+No response,30,5,47,0.5,8,9
+Block on detection,30,5,47,0.5,8,9
+No response,31,9,47,0.75,0,5
+Block on detection,31,5,47,0.75,0,5
+No response,32,7,47,0.75,8,6
+Block on detection,32,5,47,0.75,8,6
+No response,33,6,48,0.5,0,9
+Block on detection,33,5,48,0.5,0,9
+No response,34,6,48,0.5,8,7
+Block on detection,34,5,48,0.5,8,7
+No response,35,9,48,0.75,0,5
+Block on detection,35,5,48,0.75,0,5
+No response,36,9,48,0.75,8,4
+Block on detection,36,5,48,0.75,8,4
+No response,37,7,49,0.5,0,4
+Block on detection,37,5,49,0.5,0,4
+No response,38,6,49,0.5,8,6
+Block on detection,38,5,49,0.5,8,6
+No response,39,8,49,0.75,0,4
+Block on detection,39,5,49,0.75,0,4
+No response,40,8,49,0.75,8,4
+Block on detection,40,5,49,0.75,8,4
+No response,41,6,50,0.5,0,8
+Block on detection,41,5,50,0.5,0,8
+No response,42,9,50,0.5,8,5
+Block on detection,42,5,50,0.5,8,5
+No response,43,8,50,0.75,0,6
+Block on detection,43,5,50,0.75,0,6
+No response,44,9,50,0.75,8,5
+Block on detection,44,5,50,0.75,8,5
+No response,45,8,51,0.5,0,6
+Block on detection,45,5,51,0.5,0,6
+No response,46,4,51,0.5,8,
+Block on detection,46,4,51,0.5,8,
+No response,47,8,51,0.75,0,5
+Block on detection,47,5,51,0.75,0,5
+No response,48,9,51,0.75,8,5
+Block on detection,48,5,51,0.75,8,5
+No response,49,6,52,0.5,0,9
+Block on detection,49,5,52,0.5,0,9
+No response,50,5,52,0.5,8,8
+Block on detection,50,5,52,0.5,8,8
+No response,51,7,52,0.75,0,5
+Block on detection,51,5,52,0.75,0,5
+No response,52,9,52,0.75,8,4
+Block on detection,52,5,52,0.75,8,4
+No response,53,7,53,0.5,0,6
+Block on detection,53,5,53,0.5,0,6
+No response,54,6,53,0.5,8,4
+Block on detection,54,5,53,0.5,8,4
+No response,55,9,53,0.75,0,6
+Block on detection,55,5,53,0.75,0,6
+No response,56,9,53,0.75,8,4
+Block on detection,56,5,53,0.75,8,4
+No response,57,5,54,0.5,0,10
+Block on detection,57,5,54,0.5,0,10
+No response,58,6,54,0.5,8,8
+Block on detection,58,5,54,0.5,8,8
+No response,59,9,54,0.75,0,4
+Block on detection,59,5,54,0.75,0,4
+No response,60,9,54,0.75,8,6
+Block on detection,60,5,54,0.75,8,6
+No response,61,6,55,0.5,0,6
+Block on detection,61,5,55,0.5,0,6
+No response,62,5,55,0.5,8,8
+Block on detection,62,5,55,0.5,8,8
+No response,63,9,55,0.75,0,5
+Block on detection,63,5,55,0.75,0,5
+No response,64,5,55,0.75,8,8
+Block on detection,64,5,55,0.75,8,8
+No response,65,6,56,0.5,0,7
+Block on detection,65,5,56,0.5,0,7
+No response,66,6,56,0.5,8,6
+Block on detection,66,5,56,0.5,8,6
+No response,67,9,56,0.75,0,6
+Block on detection,67,5,56,0.75,0,6
+No response,68,8,56,0.75,8,6
+Block on detection,68,5,56,0.75,8,6
+No response,69,5,57,0.5,0,9
+Block on detection,69,5,57,0.5,0,9
+No response,70,3,57,0.5,8,
+Block on detection,70,3,57,0.5,8,
+No response,71,9,57,0.75,0,4
+Block on detection,71,5,57,0.75,0,4
+No response,72,7,57,0.75,8,5
+Block on detection,72,5,57,0.75,8,5
+No response,73,6,58,0.5,0,7
+Block on detection,73,5,58,0.5,0,7
+No response,74,3,58,0.5,8,
+Block on detection,74,3,58,0.5,8,
+No response,75,6,58,0.75,0,7
+Block on detection,75,5,58,0.75,0,7
+No response,76,9,58,0.75,8,4
+Block on detection,76,5,58,0.75,8,4
+No response,77,3,59,0.5,0,
+Block on detection,77,3,59,0.5,0,
+No response,78,6,59,0.5,8,6
+Block on detection,78,5,59,0.5,8,6
+No response,79,8,59,0.75,0,7
+Block on detection,79,5,59,0.75,0,7
+No response,80,8,59,0.75,8,5
+Block on detection,80,5,59,0.75,8,5
+No response,81,7,60,0.5,0,6
+Block on detection,81,5,60,0.5,0,6
+No response,82,7,60,0.5,8,7
+Block on detection,82,5,60,0.5,8,7
+No response,83,9,60,0.75,0,6
+Block on detection,83,5,60,0.75,0,6
+No response,84,7,60,0.75,8,7
+Block on detection,84,5,60,0.75,8,7
+No response,85,5,61,0.5,0,9
+Block on detection,85,5,61,0.5,0,9
+No response,86,7,61,0.5,8,8
+Block on detection,86,5,61,0.5,8,8
+No response,87,8,61,0.75,0,6
+Block on detection,87,5,61,0.75,0,6
+No response,88,9,61,0.75,8,6
+Block on detection,88,5,61,0.75,8,6
+No response,89,8,62,0.5,0,4
+Block on detection,89,5,62,0.5,0,4
+No response,90,8,62,0.5,8,5
+Block on detection,90,5,62,0.5,8,5
+No response,91,9,62,0.75,0,4
+Block on detection,91,5,62,0.75,0,4
+No response,92,8,62,0.75,8,4
+Block on detection,92,5,62,0.75,8,4
+No response,93,6,63,0.5,0,9
+Block on detection,93,5,63,0.5,0,9
+No response,94,7,63,0.5,8,6
+Block on detection,94,5,63,0.5,8,6
+No response,95,9,63,0.75,0,4
+Block on detection,95,5,63,0.75,0,4
+No response,96,9,63,0.75,8,4
+Block on detection,96,5,63,0.75,8,4
+No response,97,6,64,0.5,0,7
+Block on detection,97,5,64,0.5,0,7
+No response,98,9,64,0.5,8,4
+Block on detection,98,5,64,0.5,8,4
+No response,99,8,64,0.75,0,6
+Block on detection,99,5,64,0.75,0,6
+No response,100,9,64,0.75,8,4
+Block on detection,100,5,64,0.75,8,4
+No response,101,5,65,0.5,0,10
+Block on detection,101,5,65,0.5,0,10
+No response,102,3,65,0.5,8,
+Block on detection,102,3,65,0.5,8,
+No response,103,8,65,0.75,0,6
+Block on detection,103,5,65,0.75,0,6
+No response,104,8,65,0.75,8,6
+Block on detection,104,5,65,0.75,8,6
+No response,105,5,66,0.5,0,10
+Block on detection,105,5,66,0.5,0,10
+No response,106,6,66,0.5,8,8
+Block on detection,106,5,66,0.5,8,8
+No response,107,8,66,0.75,0,6
+Block on detection,107,5,66,0.75,0,6
+No response,108,7,66,0.75,8,7
+Block on detection,108,5,66,0.75,8,7
+No response,109,7,67,0.5,0,4
+Block on detection,109,5,67,0.5,0,4
+No response,110,4,67,0.5,8,
+Block on detection,110,4,67,0.5,8,
+No response,111,8,67,0.75,0,4
+Block on detection,111,5,67,0.75,0,4
+No response,112,9,67,0.75,8,4
+Block on detection,112,5,67,0.75,8,4
+No response,113,4,68,0.5,0,
+Block on detection,113,4,68,0.5,0,
+No response,114,4,68,0.5,8,
+Block on detection,114,4,68,0.5,8,
+No response,115,9,68,0.75,0,4
+Block on detection,115,5,68,0.75,0,4
+No response,116,7,68,0.75,8,8
+Block on detection,116,5,68,0.75,8,8
+No response,117,8,69,0.5,0,6
+Block on detection,117,5,69,0.5,0,6
+No response,118,6,69,0.5,8,7
+Block on detection,118,5,69,0.5,8,7
+No response,119,8,69,0.75,0,6
+Block on detection,119,5,69,0.75,0,6
+No response,120,8,69,0.75,8,5
+Block on detection,120,5,69,0.75,8,5
+No response,121,6,70,0.5,0,7
+Block on detection,121,5,70,0.5,0,7
+No response,122,7,70,0.5,8,6
+Block on detection,122,5,70,0.5,8,6
+No response,123,9,70,0.75,0,5
+Block on detection,123,5,70,0.75,0,5
+No response,124,8,70,0.75,8,6
+Block on detection,124,5,70,0.75,8,6
+No response,125,7,71,0.5,0,6
+Block on detection,125,5,71,0.5,0,6
+No response,126,5,71,0.5,8,6
+Block on detection,126,5,71,0.5,8,6
+No response,127,9,71,0.75,0,4
+Block on detection,127,5,71,0.75,0,4
+No response,128,9,71,0.75,8,4
+Block on detection,128,5,71,0.75,8,4
+No response,129,5,72,0.5,0,10
+Block on detection,129,5,72,0.5,0,10
+No response,130,5,72,0.5,8,6
+Block on detection,130,5,72,0.5,8,6
+No response,131,5,72,0.75,0,10
+Block on detection,131,5,72,0.75,0,10
+No response,132,9,72,0.75,8,5
+Block on detection,132,5,72,0.75,8,5
+No response,133,6,73,0.5,0,8
+Block on detection,133,5,73,0.5,0,8
+No response,134,5,73,0.5,8,6
+Block on detection,134,5,73,0.5,8,6
+No response,135,9,73,0.75,0,6
+Block on detection,135,5,73,0.75,0,6
+No response,136,9,73,0.75,8,6
+Block on detection,136,5,73,0.75,8,6
+No response,137,8,74,0.5,0,7
+Block on detection,137,5,74,0.5,0,7
+No response,138,6,74,0.5,8,9
+Block on detection,138,5,74,0.5,8,9
+No response,139,9,74,0.75,0,4
+Block on detection,139,5,74,0.75,0,4
+No response,140,6,74,0.75,8,8
+Block on detection,140,5,74,0.75,8,8
+No response,141,9,75,0.5,0,5
+Block on detection,141,5,75,0.5,0,5
+No response,142,5,75,0.5,8,10
+Block on detection,142,5,75,0.5,8,10
+No response,143,9,75,0.75,0,4
+Block on detection,143,5,75,0.75,0,4
+No response,144,8,75,0.75,8,6
+Block on detection,144,5,75,0.75,8,6
+No response,145,6,76,0.5,0,8
+Block on detection,145,5,76,0.5,0,8
+No response,146,7,76,0.5,8,4
+Block on detection,146,5,76,0.5,8,4
+No response,147,7,76,0.75,0,7
+Block on detection,147,5,76,0.75,0,7
+No response,148,8,76,0.75,8,4
+Block on detection,148,5,76,0.75,8,4
+No response,149,4,77,0.5,0,
+Block on detection,149,4,77,0.5,0,
+No response,150,9,77,0.5,8,4
+Block on detection,150,5,77,0.5,8,4
+No response,151,9,77,0.75,0,5
+Block on detection,151,5,77,0.75,0,5
+No response,152,9,77,0.75,8,4
+Block on detection,152,5,77,0.75,8,4
+No response,153,4,78,0.5,0,
+Block on detection,153,4,78,0.5,0,
+No response,154,6,78,0.5,8,5
+Block on detection,154,5,78,0.5,8,5
+No response,155,8,78,0.75,0,6
+Block on detection,155,5,78,0.75,0,6
+No response,156,9,78,0.75,8,5
+Block on detection,156,5,78,0.75,8,5
+No response,157,5,79,0.5,0,10
+Block on detection,157,5,79,0.5,0,10
+No response,158,6,79,0.5,8,8
+Block on detection,158,5,79,0.5,8,8
+No response,159,9,79,0.75,0,6
+Block on detection,159,5,79,0.75,0,6
+No response,160,8,79,0.75,8,7
+Block on detection,160,5,79,0.75,8,7

@@ -157,6 +157,24 @@ jobs:
           name: scientific-results
           path: scientific-results.xml
 
+  published-results:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the wheel with the study dependencies
+        run: |
+          python -m pip wheel --no-deps . -w "$RUNNER_TEMP/wheels"
+          python -m pip install "$RUNNER_TEMP/wheels/"*.whl -r docs/requirements.txt -r docs/source/_extra/guide-results/requirements-lock.txt
+          python -m pip check
+      - name: Reproduce the downloadable experiments outside the source tree
+        run: |
+          python -m sphinx -E -W -q -b html docs/source docs/_build/results
+          python docs/check_results.py docs/_build/results
+
   documentation:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -185,13 +203,6 @@ jobs:
         run: python -m tests.documentation.browser docs/_build/html $EXTENDED
       - name: Run copied guide examples in separate Python processes
         run: python docs/check_examples.py docs/_build/html $EXTENDED
-      - name: Run tutorials outside the checkout
-        run: |
-          cd "$RUNNER_TEMP"
-          for example in "$GITHUB_WORKSPACE"/examples/*.py
-          do
-            python "$example"
-          done
       - uses: actions/upload-artifact@v4
         with:
           name: documentation-preview

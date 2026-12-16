@@ -112,11 +112,7 @@ def test_video_frames():
 
 
 def test_encoder_fallback():
-    import importlib.util
-    import sys
-
-    if sys.platform != 'win32' or importlib.util.find_spec('imageio_ffmpeg') is None:
-        return
+    pytest.importorskip('imageio_ffmpeg')
     sim = Attack(nx.cycle_graph(4), attack='id_edge', steps=2, runs=1, gif_animation=True, seed=5)
     with tempfile.TemporaryDirectory() as folder:
         sim.save_dir = folder

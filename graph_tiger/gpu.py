@@ -11,7 +11,10 @@ from graph_tiger.utils import (
 
 
 def gpu_report():
-    """Return NVIDIA hardware, CuPy, and nx-cugraph readiness information."""
+    """Return NVIDIA hardware, CuPy, and nx-cugraph readiness information.
+
+    :return: dictionary of device and backend status records
+    """
 
     return {
         'system': system_gpu_status(),
@@ -21,7 +24,11 @@ def gpu_report():
 
 
 def main(args=None):
-    """Print a GPU readiness report and return zero when CuPy can execute."""
+    """Print a GPU readiness report and return zero when CuPy can execute.
+
+    :param args: command-line arguments. None reads the process arguments.
+    :return: exit code 0 if CuPy works, otherwise 1
+    """
 
     parser = argparse.ArgumentParser(
         description='Check NVIDIA, CuPy, and nx-cugraph readiness for TIGER.'

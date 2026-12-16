@@ -1,0 +1,445 @@
+Graph support by operation
+==========================
+
+Can you use a street map with one-way roads to compare detours?
+The route calculation in ``pair_service`` follows one-way streets.
+To score a plan with ``evaluate``, you need an undirected graph,
+even when a standalone score supports both graph types. Check each operation in your
+experiment, including the ones that run after a closure.
+
+Use these tables for **simple NetworkX graphs without loops on the CPU**.
+A directed graph is **strongly connected** if every ordered pair has
+a route. It is **weakly connected** if ignoring direction gives a
+connected graph. Weak connectivity alone cannot guarantee a return trip. Unsupported
+directions raise ``ValueError``. TIGER never adds reverse edges to make
+a calculation work. See :doc:`gpu` for the separate backend restrictions.
+
+* **Both** accepts a ``Graph`` or ``DiGraph``. **Undirected** requires a ``Graph``.
+* **Edge roles** name the keys in ``edge_fields``. A dash means topology
+  alone determines the result, or that weights enter through the specified
+  objective. A combined mapping is valid. Every mapped value is checked,
+  and each operation uses only its listed roles. A missing or invalid
+  mapped value raises ``ValueError``. Mapping ``capacity`` alone leaves
+  shortest paths in hops.
+* **After a split** describes the result on the whole graph. Only choose
+  a component explicitly if you want to change the population. An
+  undefined diameter means at least one pair lacks a route. The same
+  split gives infinite total resistance. An unsupported graph type
+  raises an error before either score can be used.
+
+.. contents:: On this page
+   :local:
+   :depth: 1
+
+Scores on the whole network
+----------------------------
+
+For example, one directed link with a travel time of four minutes gives
+one reachable trip out of two. Its reciprocal distance contributes
+1/4 and the return trip contributes zero. The mean is 1/8 per minute.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.measures import run_measure
+
+   graph = nx.DiGraph()
+   graph.add_edge("A", "B", minutes=4)
+   fields = {"distance": "minutes"}
+   score = run_measure(graph, "average_inverse_distance", edge_fields=fields, raw=True)
+   print(score)  # 0.125
+
+For ``run_measure`` and the corresponding functions in ``measures``,
+the following are the complete direction rules. For disconnected
+distance or diameter, the dispatcher returns ``None`` by default.
+Direct calls and ``raw=True`` raise ``NetworkXError`` in that case.
+An unsupported direction always raises ``ValueError``, even with
+the default error handling. See :ref:`directed-measure-rules` for
+the normalization bounds.
+
+.. list-table::
+   :header-rows: 1
+   :class: support-table
+
+   * - Measure
+     - Direction
+     - Edge roles
+     - After a split
+   * - ``average_distance``, ``diameter``
+     - Both
+     - distance
+     - Undefined if any ordered pair lacks a route
+   * - ``average_inverse_distance``
+     - Both
+     - distance
+     - Unreachable pairs contribute zero
+   * - ``spectral_radius``
+     - Both
+     - strength
+     - Largest radius among positive-strength components, using strong components for arcs
+   * - ``node_connectivity``, ``edge_connectivity``
+     - Undirected
+     - —
+     - Zero
+   * - ``largest_connected_component``
+     - Undirected
+     - —
+     - Largest size, or its share with normalization
+   * - ``average_vertex_betweenness``, ``average_edge_betweenness``
+     - Undirected
+     - distance
+     - Only reachable pairs contribute paths
+   * - ``average_clustering_coefficient``
+     - Undirected
+     - strength
+     - Includes isolates with coefficient zero
+   * - ``spectral_gap``, ``natural_connectivity``
+     - Undirected
+     - strength
+     - Score the whole graph, including all components
+   * - ``spectral_scaling``, ``generalized_robustness_index``
+     - Undirected
+     - strength
+     - Undefined. Also undefined on bipartite positive-strength support
+   * - ``algebraic_connectivity``, ``number_spanning_trees``
+     - Undirected
+     - conductance
+     - Zero
+   * - ``effective_resistance``
+     - Undirected
+     - conductance
+     - Positive infinity between disconnected components, hence also for the total or mean
+
+With fewer than two vertices no pair average is available from the data.
+TIGER returns zero for singleton distance and diameter and ``None``
+for those two scores on an empty graph. The largest component size of
+the empty graph is zero. Directed normalization requires at least two
+vertices. See :doc:`api-measures` for the distinction between raw,
+normalized and reference scores.
+
+Routes and individual scores
+-----------------------------
+
+Use the functions in ``service`` and ``structure`` directly to check
+a trip, a site or a group. For example, a return trip from B to A
+would receive zero service on the one-way link above. Even with
+routes in both directions, the number who can travel depends on
+:ref:`whether the two directions share capacity <sharing-capacity-by-direction>`.
+
+.. list-table::
+   :header-rows: 1
+   :class: support-table
+
+   * - Function
+     - Direction
+     - Edge roles
+     - After a split
+   * - ``delivery``
+     - Both
+     - distance, capacity
+     - Unreachable requests receive zero. A reachable route can still lack capacity.
+   * - ``alternative_paths``
+     - Both
+     - distance
+     - Empty list for separated endpoints
+   * - ``pair_service``
+     - Both, matching reference
+     - distance
+     - Counts access and detours over original reachable pairs. Lost routes contribute zero efficiency.
+   * - ``specified_pair_reachability``
+     - Both
+     - —
+     - Missing or separated endpoints contribute zero. Trip weights come from the requests.
+   * - ``disjoint_paths`` (edge or vertex)
+     - Both
+     - —
+     - Zero for separated endpoints
+   * - ``modularity``
+     - Both
+     - strength
+     - Scores the given partition across all components. Undefined at zero total strength.
+   * - ``vertex_score``
+     - Undirected
+     - strength for degree, strength, eigenvector, Katz and PageRank. Distance for harmonic and betweenness. Core counts neighbors.
+     - Includes all components. Harmonic gives unreachable vertices zero contribution.
+   * - ``edge_score``
+     - Undirected
+     - strength for degree, product, sum, min and max. Distance for betweenness.
+     - Existing edges only. Absent edges return ``None``.
+   * - ``alternative_betweenness``
+     - Undirected
+     - distance
+     - Uses available paths within components
+   * - ``conductance``
+     - Undirected
+     - strength
+     - Zero for separated groups of positive volume. Undefined without a positive denominator.
+   * - ``subgraph_size``, ``fault_tolerant_routes``
+     - Undirected
+     - —
+     - Count qualifying regions or vertices. A disconnected starting graph fails the route test.
+
+In ``delivery`` the two directions share capacity on an undirected
+edge. Opposite arcs have separate capacities unless ``shared_capacity=True``
+and their limits agree. Without a mapping, ``delivery`` uses the
+``capacity`` attribute when present and otherwise imposes no limit.
+A trip can have a route yet receive no service. For time series,
+``service_over_time`` takes demand and service records directly.
+
+Selectors and simulations
+--------------------------
+
+A selector returns a choice on the current graph. A simulation also
+updates and scores the network. Only the standalone NetMelt and NetGel
+selectors accept directed inputs. They require a nonempty, connected
+graph, or a strongly connected digraph, **after discarding zero-strength
+edges for the connectivity test**. This requirement still applies at
+a zero budget. Excluding failed links in NetGel requires undirected pairs.
+
+.. list-table::
+   :header-rows: 1
+   :class: support-table
+
+   * - Selector keys
+     - Direction
+     - Edge roles
+     - After a split
+   * - ``netmelt_edge`` (attack), ``add_edge_netgel`` (defense)
+     - Both
+     - strength
+     - Reject
+   * - Both policies use ``ns_node``, ``pr_node``, ``eig_node``, ``id_node``, ``rd_node``
+     - Undirected
+     - strength
+     - Rank across components
+   * - Both policies use ``ib_node``, ``rb_node``
+     - Undirected
+     - distance
+     - Rank by paths that exist
+   * - ``rnd_node`` (both), ``rnd_edge`` (attack)
+     - Undirected
+     - —
+     - Draw from all eligible targets
+   * - ``id_edge``, ``rd_edge``
+     - Undirected
+     - strength
+     - Use current endpoint scores
+   * - ``ib_edge``, ``rb_edge``
+     - Undirected
+     - distance
+     - Use paths that exist
+   * - ``ns_line_edge``, ``pr_line_edge``, ``eig_line_edge``, ``deg_line_edge``
+     - Undirected
+     - —
+     - Rank the unweighted line graph across components
+   * - ``add_edge_pr``, ``add_edge_eig``, ``add_edge_deg``, ``add_edge_preferential``
+     - Undirected
+     - strength
+     - May join components
+   * - ``rewire_edge_preferential``, ``rewire_edge_preferential_random``
+     - Undirected
+     - strength
+     - Require eligible replacements
+   * - ``add_edge_random``, ``rewire_edge_random``, ``rewire_edge_random_neighbor``
+     - Undirected
+     - —
+     - Require eligible links for the requested edits
+
+A ranking can be defined even when multiple components tie for the
+largest eigenvalue. A leading eigenvector need not be unique in that
+case. For a sparse adjacency input to ``get_node_ns``, supply symmetric
+finite nonnegative entries directly. New links need values for every
+mapped role, including roles used only for later scoring. Supply
+``edge_attributes`` to the defense dispatcher.
+
+Direction also matters for the update itself. If A can send a message
+to B but B cannot reply, a cascade starting at A can activate B. A
+cascade starting at B cannot reach A along that link. Check the model
+below before reusing a graph with one-way contacts.
+
+.. list-table::
+   :header-rows: 1
+   :class: support-table
+
+   * - Simulation
+     - Direction
+     - Edge roles for dynamics
+     - After a split
+   * - ``Diffusion`` with ``SIS`` or ``SIR``
+     - Both
+     - probability or scalar ``b``
+     - Contacts follow outgoing arcs. No contact crosses a gap between components.
+   * - ``Influence`` with ``independent_cascade`` or ``competitive_cascade``
+     - Both
+     - probability or model probability
+     - Activation follows outgoing arcs
+   * - ``linear_threshold``
+     - Both
+     - strength
+     - Contributions arrive along incoming arcs
+   * - ``voter``
+     - Undirected
+     - strength
+     - A node without an eligible neighbor keeps its state
+   * - ``Attack``, ``Defense``
+     - Undirected
+     - Selected policy and measure
+     - Apply the policy on the graph at decision time. Check its own requirements again.
+   * - ``Cascading`` with ``motter_lai`` or ``legacy_redistribution``
+     - Undirected
+     - distance for path loads
+     - Route loads use reachable pairs
+   * - ``crucitti``
+     - Undirected
+     - efficiency
+     - Unreachable pairs contribute zero. Routing uses reciprocal efficiency.
+   * - ``local_load_sharing``
+     - Undirected
+     - strength for default load and degree allocation, capacity for transfers
+     - Transfers stay within surviving neighborhoods. Unallocated load is lost.
+
+Local sharing also supports greedy, proportional and maximum-flow
+allocation. A link can limit how much work reaches a site even if
+the site has room for more. For example, if six units have only one
+route and the link can carry four, two units are lost. Set link limits
+with ``edge_fields`` and node limits separately with ``capacities``.
+
+In all models, a selected policy and an output
+measure must each accept the current graph. For instance, a directed
+contact process can run without an intervention, but an undirected
+node-selection policy cannot be applied to its arcs.
+
+Failures, plans and searches
+-----------------------------
+
+``sample_failures``, ``nearby_groups``, ``rewired_graph``, ``evaluate``
+and ``optimize`` all require undirected graphs. They accept disconnected
+inputs subject to the rules below. A graph made by a generator or
+imported by a dataset loader can have its own conventions. See
+:doc:`catalog` for dataset projections.
+
+* **Failures.** Ordinary fixed-count edge sampling uses ``strength``
+  when supplied. Independent edge failures use ``probability``.
+  Node, mixed, grouped, regime and spatial events use their own
+  sampling inputs. Nearby groups use hops and stop at component
+  boundaries. Random degree-preserving swaps require feasible edges
+  and replacement attributes for attributed graphs.
+* **Observations.** In ``evaluate``, ``disconnected="by_measure"``
+  uses each score's rule. Check ``cases[i]["status"]`` for ``ok``,
+  ``undefined``, ``infinite`` or ``timeout``. An undefined contribution
+  makes the aggregate undefined. Use ``"raise"`` to reject empty or
+  split observations. Use ``"largest_component"`` to restrict the
+  observed graph. Equal sizes favor the first component in node
+  order. Reference-based denominators can still include omitted vertices.
+* **Timelines.** The undirected requirement applies even if the standalone
+  process accepts directed contacts. SIS and SIR report ``infected_count``,
+  ``peak_infected``, ``prevalence`` and ``recovered_count``. Influence models
+  report ``active_count`` for the tracked state. Local load sharing reports
+  ``served_load``, ``lost_load`` and ``pending_load``. Crucitti reports
+  ``network_efficiency``. Use graph scores for Motter–Lai. Each process
+  uses the edge roles listed above. Combine scenario scores using the
+  weighted mean, minimum or maximum.
+* **Edits.** The separate ``connectivity`` option checks each complete
+  action. ``"allow"`` permits splits, ``"preserve"`` keeps previously
+  connected surviving vertices together, and ``"require"`` demands
+  a connected, nonempty result. These rules concern the edited graph
+  before any restriction to a component for scoring.
+* **Search.** Ranked, greedy, joint enumeration and beam search can
+  evaluate node or edge removal, protection, addition of edges,
+  rewiring and portfolios.
+  Replacements, fixed-endpoint rewires and degree-preserving swaps
+  have distinct candidate sets. The objective determines the weight
+  role. An edge cost budget requires ``cost``. The baseline must be
+  finite and defined. Candidates with nonfinite or undefined objectives
+  are skipped. An explicit rejection policy can stop the search.
+
+Additional scores in evaluate
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Suppose the only bridge across town closes. Many more passengers
+travel on one side of the river than on the other. To count routes, look up
+``reachable_pairs``. To count passengers who can still travel with
+the seats available, use ``delivered``. These scores all require
+an undirected plan in ``evaluate``.
+
+.. list-table::
+   :header-rows: 1
+   :class: support-table
+
+   * - Metric keys
+     - Edge roles
+     - After a split
+   * - ``binary_connectivity``, ``component_count``, ``largest_component_fraction``
+     - —
+     - Zero for connectivity, all components for the count, largest size divided by current population for the fraction
+   * - ``reachable_pairs``, ``reachable_pair_fraction``, ``reference_pair_fraction``, ``reachable_pair_retention``
+     - —
+     - Count within components. Denominators are all current pairs, all original pairs or originally reachable pairs, respectively, for the three shares.
+   * - ``operating_fraction``, ``operating_edge_fraction``
+     - —
+     - Count surviving original vertices or edges
+   * - ``available_capacity_fraction``
+     - capacity required
+     - Remaining original capacity capped per edge. Undefined for zero installed capacity.
+   * - ``reference_efficiency_ratio``, ``retained_efficiency``, ``detour_fraction``
+     - distance
+     - Lost routes contribute zero. A zero reference denominator gives ``None``.
+   * - ``delivered``, ``lost_demand``, ``reachable_demand``, ``delivery_fraction``
+     - distance, capacity
+     - Use the delivery rule above
+   * - ``detection_delay``
+     - —
+     - Requires a finite miss penalty for undetected events
+   * - ``radius``, ``eccentricity``
+     - distance
+     - Undefined on a split graph
+   * - ``bridges``, ``articulation_points``, ``triangle_support``, ``transitivity``
+     - —
+     - Count or score the remaining graph
+   * - ``weighted_transitivity``, ``boundary_size``, ``edge_expansion``
+     - strength
+     - Use surviving edges. A cut between components has zero boundary.
+   * - ``toughness``, ``scattering_number``, ``vertex_integrity``, ``vertex_tenacity``
+     - —
+     - Use all remaining components in the bounded cut search
+   * - ``relative_spectral_gap``
+     - strength
+     - Defined for positive radius and at least two vertices
+   * - ``normalized_laplacian_connectivity``
+     - conductance
+     - Zero
+   * - ``pair_resistance``, ``log_spanning_trees``, ``relative_conductance``, ``resistance_decrease``
+     - conductance
+     - Infinite resistance between components, negative infinite log tree count, undefined relative conductance and resistance decrease
+
+Numerical helpers
+~~~~~~~~~~~~~~~~~
+
+Check the matrix before reusing a calculation. For example, the
+same link can have a high interaction strength and a long travel time.
+The adjacency matrix reads the first value and a shortest path reads
+the second.
+
+* ``get_sparse_graph`` preserves arc directions and uses strength.
+  ``get_shortest_path_statistics`` supports both directions on CPU
+  and uses distance. ``get_largest_component_size`` counts vertices on
+  undirected graphs.
+* ``get_adjacency_spectrum``, ``natural_bounds`` and MIOBI use
+  undirected strengths, including on split graphs. MIOBI searches
+  edge additions or removals for natural connectivity. ``get_laplacian``
+  and ``get_laplacian_spectrum`` use undirected conductances.
+  ``cut_indices`` uses strength for edge expansion. Separate
+  components remain in these calculations.
+* ``leading_eigenpair`` and ``get_edge_spectral_scores`` have the
+  NetGel connectivity requirement. ``spectral_candidates`` requires
+  a connected undirected graph, uses conductance for the Laplacian
+  and distance for replacement paths.
+* ``resistance_bounds``, ``resistance_estimates`` and probe screening
+  require a connected undirected graph and use conductance. Low-rank
+  updates can fall back to direct evaluation when a graph splits.
+  First-order screening uses the objective's strength or conductance
+  and needs a suitable spectrum. EdgeRewire requires a connected
+  undirected graph and preserves degrees. Its objective uses conductance.
+
+See the :ref:`edge weight table <edge-weight-roles>` for allowed values and :doc:`testing`
+for the executable input checks.

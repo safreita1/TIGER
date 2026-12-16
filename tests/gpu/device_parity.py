@@ -7,7 +7,7 @@ from time import perf_counter
 
 import numpy as np
 
-from tests.experiments.robustness.gpu_benchmarks import build_graph, synchronize_gpu
+from ..experiments.robustness.gpu_benchmarks import build_graph, synchronize_gpu
 from graph_tiger.measures import run_measure
 from graph_tiger.utils import gpu_status
 

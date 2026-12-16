@@ -6,12 +6,18 @@ from random import Random
 
 import networkx as nx
 
-from graph_tiger._edge_fields import validated_graph
+from graph_tiger._edge_fields import require_undirected, validated_graph
 
 
 def nearby_groups(graph, size, order=None):
-    """Partition sites by hop distance to the next unassigned site, breaking ties by order."""
+    """Partition sites by hop distance to the next unassigned site, breaking ties by order.
 
+    :param size: positive maximum number of vertices per group
+    :param order: vertex order for choosing roots and breaking ties. Defaults to graph order.
+    :return: list of disjoint vertex groups. A component can end with a smaller group.
+    """
+
+    require_undirected(graph, 'nearby groups')
     order = list(graph if order is None else order)
     if (not isinstance(size, Integral) or size < 1 or len(order) != len(graph)
             or set(order) != set(graph)):
@@ -90,7 +96,7 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
     :param polygon: planar footprint, including its boundary, instead of centers and radius
     :param hazard: function of minimum distance yielding exposure instead of a disk
     :param fragility: optional function of (asset, exposure) yielding failure probability
-    :return: list of fixed cases for evaluate or optimize
+    :return: list of scenario dictionaries, one per trial, with remove_nodes or remove_edges lists
     """
 
     if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph) or asset not in ['node', 'edge', 'both']:

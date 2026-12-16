@@ -1,4 +1,4 @@
-"""Compare detection times on the same deterministic spread trajectory."""
+"""Place a monitor to detect an infection from either end of a line, then test a barrier."""
 
 import networkx as nx
 

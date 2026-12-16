@@ -1,4 +1,4 @@
-"""Demand, routes and pair service for simple undirected graphs."""
+"""Demand, routes and pair service for simple directed and undirected graphs."""
 
 from collections import defaultdict
 from itertools import islice
@@ -20,11 +20,13 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
 
     :param demand: positive amounts requested per interval, not rates
     :param served: amounts delivered from those requests in the same intervals
-    :param target: minimum acceptable fraction served
+    :param target: minimum acceptable fraction served in [0, 1]
     :param durations: positive durations, default one time unit per observation
     :param deadline: optional positive time allowed for recovery
-    :return: duration share, first observed recovery time and deadline ratio,
-        cumulative unmet amount and its demand share. Unobserved recovery is None.
+    :return: dictionary with availability (time fraction meeting the target), recovery_time
+        (first interval start meeting it), recovery_ratio (recovery time divided by deadline),
+        unmet_demand and unmet_share. Missing recovery gives None for both time and ratio.
+        Without a deadline only the ratio is omitted from the calculation and set to None.
     """
 
     def number(value):
@@ -72,26 +74,39 @@ def _trips(trips):
     return result
 
 
-def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), blocked_edges=(), node_capacity=None):
+def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), blocked_edges=(),
+             node_capacity=None, shared_capacity=False):
     """Route each demand once and share each overloaded link proportionally.
 
-    :param graph: operating undirected graph, with optional edge capacities
+    :param graph: simple operating graph. Undirected links always share capacity.
+    :param shared_capacity: on digraphs, pool opposite arcs with equal limits. Otherwise
+        each direction has its own capacity. See Orlowski et al., SNDlib (2010), doi:10.1002/net.20371.
     :param trips: triples (source, destination, positive demand)
-    :param routes: ordered primary and backup paths per trip, or None for shortest paths
+    :param routes: lists of paths in trip order, or a mapping from zero-based trip index to that trip's
+        paths. Use the first available path per trip, or pass None to compute shortest paths
     :param blocked_nodes: sites closed to this class of trips, including endpoints
-    :param blocked_edges: links closed to this class of trips in either direction
+    :param blocked_edges: links or directed arcs closed to this class of trips
     :param node_capacity: optional site attribute limiting demand, including at endpoints
     :param edge_fields: distance and capacity names. Without a capacity mapping,
         use the conventional capacity attribute where present, unlimited elsewhere.
-    :return: requested, reachable, delivered, lost, delivery_fraction and chosen paths
+    :return: dictionary with requested, reachable_demand, delivered, lost_demand, delivery_fraction
+        and paths. The fraction is None for zero requested demand.
 
     Paths use the first available alternative. Each routed demand receives
     the smallest proportional share on its route. Unused capacity is not
     reassigned in a second pass.
     """
 
-    if graph.is_directed() or graph.is_multigraph():
-        raise ValueError('delivery requires a simple undirected graph')
+    if graph.is_multigraph() or nx.number_of_selfloops(graph):
+        raise ValueError('delivery requires a simple graph')
+    if not isinstance(shared_capacity, bool):
+        raise ValueError('shared_capacity must be boolean')
+    directional = graph.is_directed() and not shared_capacity
+
+    def resource(u, v):
+        return (u, v) if directional else frozenset((u, v))
+
+    graph, fields = validated_graph(graph, edge_fields)
     trips = _trips(trips)
     if blocked_nodes or blocked_edges:
         graph = graph.copy()
@@ -99,10 +114,12 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
         graph.remove_edges_from(blocked_edges)
     if routes is not None and len(routes) != len(trips):
         raise ValueError('supply one list of routes per trip')
-    graph, fields = validated_graph(graph, edge_fields)
     weight = fields.get('distance')
     capacity = fields.get('capacity', 'capacity')
-    for _, _, data in graph.edges(data=True):
+    for u, v, data in graph.edges(data=True):
+        if (shared_capacity and graph.has_edge(v, u)
+                and data.get(capacity, math.inf) != graph[v][u].get(capacity, math.inf)):
+            raise ValueError('opposite arcs sharing capacity must have equal limits')
         if capacity in data and not (_positive(data[capacity]) or data[capacity] == 0):
             raise ValueError('capacities must be finite and nonnegative')
 
@@ -132,14 +149,14 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
             for site in path:
                 site_load[site] += amount
         for a, b in zip(path, path[1:]):
-            load[frozenset((a, b))] += amount
+            load[resource(a, b)] += amount
 
     requested = sum(t[2] for t in trips)
     reachable = served = 0
     for path, (_, _, amount) in zip(paths, trips):
         if path:
             reachable += amount
-            ratios = [graph[a][b].get(capacity, math.inf) / load[frozenset((a, b))]
+            ratios = [graph[a][b].get(capacity, math.inf) / load[resource(a, b)]
                       for a, b in zip(path, path[1:])]
             if node_capacity is not None:
                 ratios.extend(graph.nodes[v][node_capacity] / site_load[v] for v in path)
@@ -150,7 +167,12 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
 
 
 def alternative_paths(graph, source, target, count=3, edge_fields=None):
-    """Return up to count shortest simple routes, in increasing length order."""
+    """Return up to count shortest simple routes, in increasing length order.
+
+    :param graph: simple Graph or DiGraph. Directed routes follow outgoing arcs.
+    :param count: nonnegative maximum number of routes to return
+    :return: list of vertex lists, empty when no route exists
+    """
 
     if not isinstance(count, int) or count < 0:
         raise ValueError('count must be a nonnegative integer')
@@ -165,12 +187,13 @@ def alternative_paths(graph, source, target, count=3, edge_fields=None):
 def pair_service(reference, graph, edge_fields=None, stretch=1.5, block_size=256):
     """Measure service on originally connected pairs, allowing new intermediate sites.
 
-    :param reference: original simple undirected graph
+    :param reference: original simple graph. Digraphs use ordered pairs reachable in the reference.
     :param graph: operating graph after decisions and disruptions
     :param edge_fields: optional distance attribute for both graphs
     :param stretch: maximum surviving distance divided by the original distance
     :param block_size: number of sources in one shortest-path batch
-    :return: pair retention, detour fraction and retained efficiency
+    :return: dictionary with reachable_pair_retention, detour_fraction and retained_efficiency. A
+        zero denominator gives None.
     """
 
     from scipy.sparse import csr_matrix
@@ -181,9 +204,10 @@ def pair_service(reference, graph, edge_fields=None, stretch=1.5, block_size=256
     n = len(reference)
     nodes = list(reference) + [v for v in graph if v not in reference]
 
+    directed = reference.is_directed()
     for source in (reference, graph):
-        if source.is_directed() or source.is_multigraph():
-            raise ValueError('pair service requires simple undirected graphs')
+        if source.is_directed() != directed or source.is_multigraph() or nx.number_of_selfloops(source):
+            raise ValueError('pair service requires two simple directed graphs or two simple undirected graphs')
         _, fields = validated_graph(source, edge_fields)
     weight = fields.get('distance')
 
@@ -205,8 +229,8 @@ def pair_service(reference, graph, edge_fields=None, stretch=1.5, block_size=256
         base, current = matrix(reference), matrix(graph)
         for start in range(0, n, block_size):
             rows = np.arange(start, min(start + block_size, n), dtype=np.int32)
-            old = dijkstra(base, directed=False, indices=rows)[:, :n]
-            new = dijkstra(current, directed=False, indices=rows)[:, :n]
+            old = dijkstra(base, directed=directed, indices=rows)[:, :n]
+            new = dijkstra(current, directed=directed, indices=rows)[:, :n]
             pairs = np.isfinite(old) & (old > 0)
             active = pairs & np.isfinite(new)
             total += int(pairs.sum())

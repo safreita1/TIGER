@@ -8,8 +8,7 @@ import networkx as nx
 from graph_tiger.optimization import optimize
 
 
-def main():
-    folder = Path('docs/source/_extra/plan-results')
+def main(folder=Path('docs/source/_extra/plan-results')):
     folder.mkdir(parents=True, exist_ok=True)
     graph = nx.Graph([(0, 1), (1, 2), (2, 3), (1, 4), (1, 5)])
     positions = [(35, 134), (119, 134), (200, 134), (285, 134), (119, 66), (119, 202)]

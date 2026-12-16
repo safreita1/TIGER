@@ -106,20 +106,26 @@ def test_small_frame_markers():
         plt.close(fig)
 
 
-def test_timeline_panels():
+@pytest.mark.parametrize('count', [1, 3, 8])
+def test_timeline_panels(count):
     graph = nx.cycle_graph(8)
     events = [dict(remove_edges=[e]) for e in graph.edges]
     report = evaluate(graph, scenarios={'timeline': events}, trace='graph', trials=2, seed=13)
     figures = plt.get_fignums()
     with patch('matplotlib.figure.Figure.savefig', autospec=True) as save:
-        plot_timeline(report, 'timeline.pdf', trial=1, steps=range(8))
+        plot_timeline(report, 'timeline.pdf', trial=1, steps=range(count))
         fig = save.call_args[0][0]
     assert plt.get_fignums() == figures
-    fig.canvas.draw()
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
     axes = [ax for ax in fig.axes if ax.get_visible()]
-    assert len(axes) == 8 and fig.get_figwidth() <= 16
+    assert len(axes) == count and fig.get_figwidth() <= 16
+    key = fig.texts[0]
+    check_bounds(fig, key)
+    renderer = canvas.get_renderer()
     for ax in axes:
         check_bounds(fig, ax.title)
+        assert not key.get_window_extent(renderer).overlaps(ax.title.get_window_extent(renderer))
         assert ax.get_aspect() == 1
         np.testing.assert_allclose(ax.get_xlim(), axes[0].get_xlim())
         np.testing.assert_allclose(ax.get_ylim(), axes[0].get_ylim())
@@ -152,8 +158,8 @@ def test_single_observation():
 
 
 def test_experiment_axes():
-    from tests.experiments.simulations.cascading import sim_cascading
-    from tests.experiments.simulations.diffusion import sim_diffusion
+    from ..experiments.simulations.cascading import sim_cascading
+    from ..experiments.simulations.diffusion import sim_diffusion
 
     graph = nx.path_graph(4)
     axes = []
@@ -171,7 +177,7 @@ def test_experiment_axes():
 
 
 def test_approximation_plot():
-    from tests.experiments.robustness import approximation_experiments as study
+    from ..experiments.robustness import approximation_experiments as study
 
     with pytest.raises(ValueError, match='pair'):
         study.plot_results([], np.empty((0, 1)), 'graph', ['diameter'], 4, 2, 2)

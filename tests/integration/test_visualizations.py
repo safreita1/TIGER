@@ -1,12 +1,26 @@
 import os
 import sys
 import tempfile
+from importlib.util import find_spec
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import networkx as nx
+import numpy as np
+import pytest
+from matplotlib import animation
 
 from graph_tiger.graphs import karate
 from graph_tiger.diffusion import Diffusion
+
+
+requires_ffmpeg = pytest.mark.skipif(
+    not animation.writers.is_available('ffmpeg') and find_spec('imageio_ffmpeg') is None,
+    reason='FFmpeg unavailable')
+requires_fa2 = pytest.mark.skipif(find_spec('fa2') is None, reason='ForceAtlas2 unavailable')
+requires_bundling = pytest.mark.skipif(
+    any(find_spec(name) is None for name in ('datashader', 'dask', 'skimage')),
+    reason='Edge bundling dependencies unavailable')
 
 
 def run_test(params):
@@ -36,6 +50,7 @@ def run_test(params):
             os.chdir(cwd)
 
 
+@requires_ffmpeg
 def test_animation():
     params = {
         'model': 'SIS',
@@ -78,6 +93,7 @@ def test_transition():
     run_test(params)
 
 
+@requires_ffmpeg
 def test_gif_snaps():
     params = {
         'model': 'SIS',
@@ -100,6 +116,7 @@ def test_gif_snaps():
     run_test(params)
 
 
+@requires_fa2
 def test_force_atlas():
     params = {
         'model': 'SIR',
@@ -124,6 +141,8 @@ def test_force_atlas():
     run_test(params)
 
 
+@requires_fa2
+@requires_bundling
 def test_edge_bundling():
     params = {
         'model': 'SIS',
@@ -148,13 +167,11 @@ def test_edge_bundling():
     run_test(params)
 
 
+@requires_bundling
 def test_bundled_layout_preserves_node_labels():
-    import networkx as nx
-    import numpy as np
-
     graph = nx.path_graph([('start', 1), 'middle', 70])
     nx.set_node_attributes(graph, {node: (i, i % 2) for i, node in enumerate(graph)}, 'pos')
-    simulation = Diffusion(graph, edge_style='bundled')
+    simulation = Diffusion(graph, edge_style='bundled', _prepare_plots=False)
     positions, edges = simulation.get_graph_coordinates()
     assert list(positions) == list(graph)
     assert np.isfinite(edges.x).any()
@@ -162,7 +179,6 @@ def test_bundled_layout_preserves_node_labels():
 
 
 def test_influence_plot_preserves_results():
-    import numpy as np
     from graph_tiger.influence import Influence
 
     simulation = Influence(karate(), seeds=[0], steps=2)
@@ -178,10 +194,10 @@ def test_influence_plot_preserves_results():
 
 def test_experiment_plots_include_initial_state():
     from unittest.mock import patch
-    from tests.experiments.attacks import attack_experiments
-    from tests.experiments.defenses import defense_experiments
-    from tests.experiments.simulations.cascading import sim_cascading
-    from tests.experiments.simulations.diffusion import sim_diffusion
+    from ..experiments.attacks import attack_experiments
+    from ..experiments.defenses import defense_experiments
+    from ..experiments.simulations.cascading import sim_cascading
+    from ..experiments.simulations.diffusion import sim_diffusion
 
     graph = karate()
     figures = plt.get_fignums()
@@ -207,7 +223,6 @@ def test_experiment_plots_include_initial_state():
 def test_simulation_examples_run_the_requested_interventions():
     import runpy
     from unittest.mock import patch
-    import networkx as nx
     from graph_tiger import attacks, cascading, defenses, diffusion, graphs
     from graph_tiger.simulations import Simulation
 
@@ -230,7 +245,6 @@ def test_simulation_examples_run_the_requested_interventions():
 
 def test_small_process_plots_and_no_video_path():
     from unittest.mock import patch
-    import networkx as nx
     from graph_tiger.cascading import Cascading
     from graph_tiger.influence import Influence
 
@@ -299,8 +313,6 @@ if __name__ == '__main__':
 
 
 def test_model_summary_and_snapshot_exports(tmp_path, monkeypatch):
-    import networkx as nx
-
     from graph_tiger.attacks import Attack
     from graph_tiger.cascading import Cascading
     from graph_tiger.defenses import Defense

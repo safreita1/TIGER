@@ -34,7 +34,7 @@ def test_progressive_influence_cpu_gpu_parity():
     graph = nx.barabasi_albert_graph(250, 4, seed=17)
     params = {
         'model': 'independent_cascade', 'seeds': {0},
-        'probability': 0.3, 'runs': 1, 'steps': 8, 'seed': 17
+        'probability': 0.3, 'runs': 1, 'steps': 8, 'seed': 17, '_prepare_plots': False
     }
     cpu = Influence(graph, backend='cpu', **params)
     gpu = Influence(graph, backend='gpu', **params)

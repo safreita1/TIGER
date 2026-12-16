@@ -9,6 +9,8 @@ class BuildExperiments(build_py):
 
     def find_package_modules(self, package, package_dir):
         modules = super().find_package_modules(package, package_dir)
+        if package not in experiments:
+            return modules
         return [entry for entry in modules if not entry[1].startswith('test_')]
 
 
@@ -67,13 +69,22 @@ experiments = {
     'experiments.robustness.miobi': 'tests/reproduction/miobi',
 }
 
+# Keep the repository suite private to TIGER so it cannot shadow another project's tests.
+tests = ['graph_tiger._' + name for name in find_packages(
+    include=['tests', 'tests.*'], exclude=['tests.documentation*'])]
+
 setup(
     name="graph-tiger",
-    # Preserve the installed experiment commands without installing the tests namespace.
-    packages=find_packages(include=['graph_tiger', 'graph_tiger.*']) + list(experiments),
-    package_dir=experiments,
+    packages=find_packages(include=['graph_tiger', 'graph_tiger.*']) + list(experiments)
+             + tests + ['graph_tiger.datasets'],
+    package_dir={**experiments, 'graph_tiger._tests': 'tests', 'graph_tiger.datasets': 'datasets'},
     cmdclass={'build_py': BuildExperiments},
-    package_data={'experiments.robustness.miobi': ['published.csv']},
+    package_data={
+        'experiments.robustness.miobi': ['published.csv'],
+        'graph_tiger._tests.reproduction.miobi': ['published.csv'],
+        'graph_tiger._tests.fixtures': ['dataset-baselines.csv'],
+        'graph_tiger.datasets': ['as-oregon1.txt', 'p2p-Gnutella08.txt', 'ky2.txt', 'as19971108.txt', 'power.gml'],
+    },
     version=version,
     license="MIT",
     description="A general purpose library for graph vulnerability and robustness analysis.",
@@ -91,11 +102,12 @@ setup(
         "networkx>=2.6",
         "numpy>=1.20",
         "pandas>=1.3",
+        "pytest>=7",
         "scipy>=1.7",
         "threadpoolctl>=3.5"
     ],
     extras_require={
-        "test": ["pytest>=7", "pytest-cov>=4"],
+        "test": ["pytest-cov>=4"],
         "visualization": ["dask>=2022", "datashader>=0.13", "fa2", "pillow>=8", "scikit-image>=0.19",
                           "imageio-ffmpeg>=0.4; platform_system == 'Windows'"],
         "gpu-cu12": [

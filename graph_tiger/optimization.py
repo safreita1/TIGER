@@ -236,7 +236,8 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     :param mode: replacement, fixed_endpoint or degree_preserving for rewire_edge
     :param candidates: fixed pool of nodes, edges or rewiring dictionaries
     :param spend: up_to for improvement or exact for a required spend
-    :param budget_unit: replacements or swaps for degree-preserving moves
+    :param budget_unit: replacements for edits, swaps for degree-preserving moves or cost for priced
+        actions
     :param solver: enumerate or beam for joint search
     :param beam_width: maximum partial sets retained at each beam depth
     :param reducers: named trajectory reducers passed to evaluate
@@ -252,10 +253,11 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     :param seed: shared seed for evaluating every plan and the baseline
     :param backend: cpu, auto or gpu
     :param max_evaluations: cap on search evaluations and on candidate pool size
-    :param numerics: optional first-order screen or low_rank update with direct verification
+    :param numerics: optional first_order or probes screen, low_rank update, or both with direct verification
     :param trials: matched trials per scenario
     :param n_jobs: CPU workers for independent candidate scores, 1 for serial or -1 for all available CPUs
-    :return: actions, costs, scores, stopping reason and search metadata
+    :return: plan dictionary with actions, spent, remaining, before, after, stop_reason and
+        metadata. Replay it with evaluate.
     """
 
     jobs = workers(n_jobs, backend)

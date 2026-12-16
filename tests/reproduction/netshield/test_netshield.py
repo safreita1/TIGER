@@ -4,7 +4,7 @@ import networkx as nx
 import numpy as np
 
 from graph_tiger.attacks import run_attack_method
-from tests.reproduction.netshield.run import check_atlas, proxy, verify
+from .run import check_atlas, proxy, verify
 
 
 def test_all_connected_atlas_graphs_through_five_vertices():

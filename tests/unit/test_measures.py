@@ -1,14 +1,14 @@
 import networkx as nx
 import numpy as np
+import pytest
 
 from graph_tiger.graphs import o4_graph, p4_graph, c4_graph, k4_1_graph, k4_2_graph
 from graph_tiger.graphs import two_c4_0_bridge, two_c4_1_bridge, two_c4_2_bridge, two_c4_3_bridge
-
 from graph_tiger.measures import get_measures, measures, run_measure
 
 
+@pytest.mark.quick
 def test_measures():
-
     ground_truth = {  # graph order: o4, p4, c4, k4_1, K4_2, c4_0, c4_1, c4_2, c4_3
         'node_connectivity': [0, 1, 2, 2, 3, 0, 1, 1, 1],
         'edge_connectivity': [0, 1, 2, 2, 3, 0, 1, 1, 1],
@@ -71,7 +71,10 @@ def test_normalized_measures():
     assert np.isclose(run_measure(graph, 'natural_connectivity', normalized=True, raw=True), 1)
     with np.testing.assert_raises_regex(ValueError, 'normalized'):
         run_measure(graph, 'diameter', normalized='False')
-    for invalid in [nx.DiGraph(), nx.MultiGraph(), nx.Graph([(0, 0)])]:
+    for invalid in [nx.DiGraph(), nx.empty_graph(1, create_using=nx.DiGraph)]:
+        with np.testing.assert_raises_regex(ValueError, 'at least two vertices'):
+            run_measure(invalid, 'spectral_radius', normalized=True)
+    for invalid in [nx.MultiGraph(), nx.Graph([(0, 0)])]:
         with np.testing.assert_raises_regex(ValueError, 'simple undirected'):
             run_measure(invalid, 'spectral_radius', normalized=True)
 

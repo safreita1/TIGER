@@ -4,6 +4,7 @@ from itertools import combinations
 
 import networkx as nx
 import numpy as np
+import pytest
 
 from graph_tiger.attacks import Attack
 from graph_tiger.defenses import Defense
@@ -50,6 +51,7 @@ def test_protection_methods():
             check_protection(graph, kind, 2)
 
 
+@pytest.mark.quick
 def test_attack_and_defense_histories():
     graph = nx.barbell_graph(4, 3)
     for model in [Attack, Defense]:

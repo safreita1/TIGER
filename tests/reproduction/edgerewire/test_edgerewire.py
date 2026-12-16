@@ -6,7 +6,7 @@ from scipy import sparse
 
 from graph_tiger.edge_manipulation import _fiedler, _swap_filter, _trial_swap
 from graph_tiger.optimization import optimize
-from tests.accuracy.test_objectives import actions
+from ...accuracy.test_objectives import actions
 
 
 def laplacian(graph):
@@ -116,7 +116,7 @@ def test_campaign_rejects_nonfinite_checkpoint():
     from pathlib import Path
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
-    from tests.reproduction.edgerewire import campaign_report
+    from . import campaign_report
 
     with TemporaryDirectory() as directory, patch.object(campaign_report, 'PUBLISHED', {'sample': (1., 2.)}):
         folder = Path(directory)

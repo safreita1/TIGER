@@ -3,11 +3,18 @@ Cascading failures
 
 .. raw:: html
 
-   <div class="tag">Guide</div><p class="lead">When a site fails, its work can shift to other sites and overload them in turn. Choose a model by asking where the work goes and whether an overloaded site fails or becomes less efficient. The power-network examples study routing and load sharing. They omit electrical power-flow physics.</p><p>For cascades in which people adopt or pass along messages, see <a href="influence.html">influence models</a>.</p>
+   <p class="lead">When a site fails, other sites may have to carry its load. If the extra work exceeds their capacity, they can fail too. The models below differ in where the load goes and what happens to an overloaded site. The power grid examples use a network model that omits the physics of electrical power flow.</p><p>For cascades in which people adopt or pass along messages, see <a href="influence.html">influence models</a>.</p>
+   <p>When a station closes, can passengers reroute across the whole network, or must nearby stations absorb the crowd? For rerouting, choose between permanent site failure and temporary slowdowns. For a transfer to neighbors, start with local load sharing.</p>
    <div class="table-scroll"><table><thead><tr><th>Model</th><th>Load</th><th>Overload</th><th>Outcome</th></tr></thead><tbody>
    <tr><td><a href="references.html#ref-motter">Motter–Lai (2002)</a></td><td>Global shortest-path betweenness</td><td>Node fails</td><td>Retained connectivity</td></tr>
    <tr><td><a href="references.html#ref-crucitti">Crucitti–Latora–Marchiori (2004)</a></td><td>Most-efficient weighted paths</td><td>Incident edge efficiency degrades</td><td>Weighted network efficiency</td></tr>
    <tr><td><a href="references.html#ref-wei">Local load sharing: Wei et al. (2012)</a></td><td>Failed-node load moves to functioning neighbors</td><td>Overloaded recipients fail after the round’s transfers</td><td>Connectivity, failed nodes, and lost service</td></tr></tbody></table></div>
+
+.. contents:: On this page
+   :local:
+   :backlinks: none
+   :depth: 1
+   :class: page-toc
 
 .. _cascades-local-rule:
 
@@ -20,7 +27,8 @@ Cascading failures
 Local load sharing after a failure
 ----------------------------------
 
-Start with the simplest case. In ``local_load_sharing`` a failed site can hand work only to its immediate neighbors. The other two models reroute traffic through the wider network.
+In ``local_load_sharing``, only the immediate neighbors of a failed site
+can take its load. The other two models reroute traffic across the network.
 
 **Initial load and capacity.** By default, node :math:`i` starts with one
 unit of load per neighbor. Its original degree :math:`k_i` sets its initial
@@ -35,13 +43,24 @@ For a weighted network, ``edge_fields={'strength': 'traffic'}`` replaces
 degree with the sum of incident traffic in the initial load and sharing
 rule. An explicit ``initial_load`` overrides the default loads.
 
-**Sharing the load.** When node :math:`i` fails, it passes its current
+How neighbors share load
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+An equal split asks every neighbor to do the same work. A site with
+many links may have more spare capacity, so it can be useful to give
+it a larger share.
+
+When node :math:`i` fails, it passes its current
 load :math:`L_i` to its functioning neighbors :math:`N_i^+`. The default
 ``degree`` policy uses a nonnegative exponent :math:`\beta` (``beta`` in
 Python) to control how much each neighbor's original degree matters.
 
 Each neighbor :math:`j` receives a fraction of the load based on its degree
-relative to the other functioning neighbors.
+relative to the other functioning neighbors. If every eligible neighbor
+has zero mapped strength, TIGER divides the load equally.
+
+Beta and the distribution of load
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. math::
 
@@ -78,15 +97,15 @@ the first two splits. The third overloads it by 1.2 units.
 
    <span id="local-allocation-policies"></span>
 
-Choose a local allocation policy
---------------------------------
+.. _choose-a-local-allocation-policy:
 
-Set ``allocation`` to choose how the model distributes the load. TIGER
-adds up all transfers in a round before checking for overloads. A failed
-node with no functioning neighbor loses its entire load. With a mapped
-link ``capacity``, each transfer is capped and any excess also counts as
-``lost_load``. These link limits differ from the receiving nodes’ capacities.
-See :ref:`edge roles <weighted-plans>`.
+Rules for sharing load
+----------------------
+
+The higher-degree neighbor just overloaded even though the other
+neighbor might have room. If operators know how much each site can
+still take, they can use that information when sharing the work.
+Choose a rule with ``allocation``.
 
 .. list-table::
    :class: support-table
@@ -109,14 +128,22 @@ See :ref:`edge roles <weighted-plans>`.
        shared spare capacity. Split each node's remainder equally among
        its functioning neighbors.
 
+Whichever rule you choose, TIGER adds up all transfers in a round before
+checking for overloads. A failed node with no functioning neighbor loses its entire load. With a mapped
+link ``capacity``, each transfer is capped per round and any excess counts as
+``lost_load``. These link limits differ from the receiving nodes’ capacities.
+See :ref:`edge roles <edge-weight-roles>`.
+
 .. _cascades-section-1:
 
 .. raw:: html
 
    <span id="section-1"></span>
 
-What spare capacity means
-~~~~~~~~~~~~~~~~~~~~~~~~~
+.. _what-spare-capacity-means:
+
+Spare capacity
+~~~~~~~~~~~~~~
 
 A recipient's spare capacity is the difference between its capacity
 :math:`C_j` and its load :math:`L_j` at the start of the round, with a
@@ -150,8 +177,15 @@ can both count on the same spare capacity.
 
    <span id="section-2"></span>
 
-Coordinating a whole round with maximum flow
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.. _coordinating-a-whole-round-with-maximum-flow:
+
+Allocating spare capacity with maximum flow
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Suppose two sites fail together and both plan to use the last five
+spaces at the same neighbor. A joint allocation can send one site’s
+work elsewhere. Maximum flow finds how much work can fit across all
+the available neighbors before any overflow.
 
 Each failed node :math:`i` supplies its load :math:`d_i` to a flow
 network. The arc into that node and each arc from it to an eligible
@@ -180,8 +214,10 @@ the NetworkX version to reproduce ties.
 
    <span id="section-3"></span>
 
-Supply application loads and capacities
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.. _supply-application-loads-and-capacities:
+
+Setting node loads and capacities
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. raw:: html
 
@@ -193,12 +229,14 @@ Supply application loads and capacities
 
    <span id="allocation-single-example"></span>
 
-One failed source: headroom and overflow
-----------------------------------------
+.. _one-failed-source-headroom-and-overflow:
+
+One failure with three neighbors
+--------------------------------
 
 .. raw:: html
 
-   <p>A failed node F hands work to recipients a, b, and c, initially carrying zero work and having capacities 3, 5, and 7. Run the same four policies with 12 and then 18 units displaced. The degree policy uses equal shares here. Dashed marks show spare capacity. A bar above its mark indicates an overload.</p><details class="study-code"><summary>Run the single-source comparison — code</summary><pre><code>import networkx as nx
+   <p>When node F fails, its three neighbors a, b and c start with no load and can carry 3, 5 and 7 units. Compare how the four rules divide 12 units of load, then repeat with 18. The degree policy uses equal shares here. Dashed marks show spare capacity. A bar above its mark indicates an overload.</p><details class="study-code"><summary>Run the single-source comparison — code</summary><pre><code>import networkx as nx
    from graph_tiger.cascading import Cascading
 
    G = nx.Graph([(&quot;F&quot;, &quot;a&quot;), (&quot;F&quot;, &quot;b&quot;), (&quot;F&quot;, &quot;c&quot;)])
@@ -220,12 +258,14 @@ One failed source: headroom and overflow
 
    <span id="allocation-shared-example"></span>
 
-Two failed sources: why coordination matters
---------------------------------------------
+.. _two-failed-sources-why-coordination-matters:
+
+Two failures with a shared neighbor
+-----------------------------------
 
 .. raw:: html
 
-   <p>A has 5 units and can use U or V. B has 7 units and can use only U. The recipients start empty, with capacities 7 and 5. Arrows show permitted handoffs; their labels are the work actually transferred in one round. Gray nodes failed initially, orange indicates a new overload, and teal means functioning. All panels use the same positions, capacities, and initial failures.</p><details class="study-code"><summary>Run the shared-recipient comparison — code</summary><pre><code>import networkx as nx
+   <p>Node A can send its 5 units of load to U or V. Node B can send its 7 units only to U. Both neighbors start empty. U can take 7 units and V can take 5. Each arrow marks a possible transfer. Its label gives the amount transferred in one round. Gray nodes failed initially, orange indicates a new overload, and teal means functioning. All panels use the same positions, capacities, and initial failures.</p><details class="study-code"><summary>Run the shared-recipient comparison — code</summary><pre><code>import networkx as nx
    from graph_tiger.cascading import Cascading
 
    G = nx.Graph([(&quot;A&quot;, &quot;U&quot;), (&quot;A&quot;, &quot;V&quot;), (&quot;B&quot;, &quot;U&quot;)])
@@ -240,7 +280,7 @@ Two failed sources: why coordination matters
        trials[policy] = {&quot;transfers&quot;: sim.last_transfers.copy(),
                          &quot;failed&quot;: sim.failed.copy(), &quot;load&quot;: sim.load.copy(),
                          &quot;lost_load&quot;: sim.sim_info[1][&quot;lost_load&quot;]}
-       print(policy, "lost after one round", trials[policy]["lost_load"], "failed", sorted(sim.failed))</code></pre></details><div class="vis-grid"><figure><a href="guide-results/local-allocation-shared-degree.svg"><img src="guide-results/local-allocation-shared-degree.svg" alt="Equal sharing" loading="lazy"></a><figcaption>Equal sharing · <a href="guide-results/local-allocation-shared-degree.pdf">PDF</a></figcaption></figure><figure><a href="guide-results/local-allocation-shared-greedy.svg"><img src="guide-results/local-allocation-shared-greedy.svg" alt="Greedy headroom allocation" loading="lazy"></a><figcaption>Greedy headroom allocation · <a href="guide-results/local-allocation-shared-greedy.pdf">PDF</a></figcaption></figure><figure><a href="guide-results/local-allocation-shared-proportional.svg"><img src="guide-results/local-allocation-shared-proportional.svg" alt="Proportional headroom allocation" loading="lazy"></a><figcaption>Proportional headroom allocation · <a href="guide-results/local-allocation-shared-proportional.pdf">PDF</a></figcaption></figure><figure><a href="guide-results/local-allocation-shared-max_flow.svg"><img src="guide-results/local-allocation-shared-max_flow.svg" alt="Coordinated maximum flow" loading="lazy"></a><figcaption>Coordinated maximum flow · <a href="guide-results/local-allocation-shared-max_flow.pdf">PDF</a></figcaption></figure></div><p>Greedy sends A’s 5 units to U, then B also sends its 7 units to U: U receives 12 against capacity 7 and fails. Proportional and equal sharing also overload U here. Maximum flow instead sends A’s 5 units to V and B’s 7 units to U, so neither recipient fails. No policy loses or discards work during this round. If B instead carries 9 units, even maximum flow must send U two units beyond its headroom; U then fails.</p><p>Download the <a href="guide-results/run-local-allocation-study.py">complete runner</a>, <a href="guide-results/local-allocation.csv">transfer data</a>, and <a href="guide-results/local-allocation.json">settings and figure hashes</a>. These small examples isolate allocation mechanics; they do not establish which policy is best for every application.</p>
+       print(policy, "lost after one round", trials[policy]["lost_load"], "failed", sorted(sim.failed))</code></pre></details><div class="vis-grid"><figure><a href="guide-results/local-allocation-shared-degree.svg"><img src="guide-results/local-allocation-shared-degree.svg" alt="Equal sharing" loading="lazy"></a><figcaption>Equal sharing · <a href="guide-results/local-allocation-shared-degree.pdf">PDF</a></figcaption></figure><figure><a href="guide-results/local-allocation-shared-greedy.svg"><img src="guide-results/local-allocation-shared-greedy.svg" alt="Greedy headroom allocation" loading="lazy"></a><figcaption>Greedy headroom allocation · <a href="guide-results/local-allocation-shared-greedy.pdf">PDF</a></figcaption></figure><figure><a href="guide-results/local-allocation-shared-proportional.svg"><img src="guide-results/local-allocation-shared-proportional.svg" alt="Proportional headroom allocation" loading="lazy"></a><figcaption>Proportional headroom allocation · <a href="guide-results/local-allocation-shared-proportional.pdf">PDF</a></figcaption></figure><figure><a href="guide-results/local-allocation-shared-max_flow.svg"><img src="guide-results/local-allocation-shared-max_flow.svg" alt="Coordinated maximum flow" loading="lazy"></a><figcaption>Coordinated maximum flow · <a href="guide-results/local-allocation-shared-max_flow.pdf">PDF</a></figcaption></figure></div><p>Under the greedy rule, A and B both see seven spare units at U at the start of the round. They send five and seven units respectively. U receives 12 against a capacity of seven and fails. Proportional and equal sharing also overload U here. Maximum flow instead sends A’s 5 units to V and B’s 7 units to U, so neither recipient fails. No policy loses or discards work during this round. If B instead carries 9 units, even maximum flow must send U two units beyond its headroom; U then fails.</p><p>Download the <a href="guide-results/run-local-allocation-study.py">complete runner</a>, <a href="guide-results/local-allocation.csv">transfer data</a>, and <a href="guide-results/local-allocation.json">settings and figure hashes</a>. These small examples isolate allocation mechanics; they do not establish which policy is best for every application.</p>
 
 .. _cascades-cascade-snapshots:
 
@@ -248,14 +288,16 @@ Two failed sources: why coordination matters
 
    <span id="cascade-snapshots"></span>
 
-Watch failures propagate
-------------------------
+.. _watch-failures-propagate:
 
-The allocation examples cover one round. The next example follows a failed node’s load as it causes further failures down a chain.
+Overload along a chain
+----------------------
+
+In the previous examples, each failed node passed its load to a neighbor once. On a chain, the same load can pass through several nodes as they fail in turn.
 
 .. raw:: html
 
-   <div class="study-introduction" data-study="cascade-state-results"><p>This four-node chain isolates a single mechanism: a failed node hands its entire workload to its functioning neighbor. It is an invented example with arbitrary work units, not measured grid demand. F fails initially. A and B cannot absorb the incoming work; C has enough capacity to stop the cascade.</p><p>The initial loads are (6, 2, 2, 1) and capacities are (6, 5, 8, 12) for F, A, B, C. Each snapshot follows one redistribution round. Pink nodes stay failed; their remaining workload is transferred in the next round. Lines show the original connections, not functioning service.</p></div><details class="study-code" data-for-figure="cascade-state-results"><summary>Run the chain example — code</summary><pre><code>import networkx as nx
+   <div class="study-introduction" data-study="cascade-state-results"><p>This four-node chain isolates a single mechanism: a failed node hands its entire workload to its functioning neighbor. It is an invented example with arbitrary work units, not measured grid demand. F fails initially. A and B cannot absorb the incoming work; C has enough capacity to stop the cascade.</p><p>The initial loads are (6, 2, 2, 1) and capacities are (6, 5, 8, 12) for F, A, B, C. The first snapshot shows the initial failure. Each later snapshot follows one redistribution round. Pink nodes stay failed; their remaining workload is transferred in the next round. Lines show the original connections, not functioning service.</p></div><details class="study-code" data-for-figure="cascade-state-results"><summary>Run the chain example — code</summary><pre><code>import networkx as nx
    from graph_tiger.cascading import Cascading
 
    G = nx.path_graph([&quot;F&quot;, &quot;A&quot;, &quot;B&quot;, &quot;C&quot;])
@@ -273,79 +315,16 @@ The allocation examples cover one round. The next example follows a failed node�
    for state in states:
        print(state)</code></pre></details><figure id="cascade-state-results"><img loading="lazy" src="guide-results/chain-cascade-0.svg" alt="Four-node chain after round 0 with loads, capacities, and failed nodes" style="width:100%;height:auto"><img loading="lazy" src="guide-results/chain-cascade-1.svg" alt="Four-node chain after round 1 with loads, capacities, and failed nodes" style="width:100%;height:auto"><img loading="lazy" src="guide-results/chain-cascade-2.svg" alt="Four-node chain after round 2 with loads, capacities, and failed nodes" style="width:100%;height:auto"><img loading="lazy" src="guide-results/chain-cascade-3.svg" alt="Four-node chain after round 3 with loads, capacities, and failed nodes" style="width:100%;height:auto"><figcaption>Read downward: F sends 6 to A; A sends 8 to B; B sends 10 to C. C finishes with 11, below capacity 12. All 11 initial units are accounted for, and no workload is lost.</figcaption></figure><p class="study-interpretation">The failed-node counts are 1, 2, 3, and 3. A stable count alone is not a stopping rule: B still has work to transfer after round 2. The cascade is complete after round 3, when every failed workload has been processed and no new overload remains. <a href="guide-results/chain-cascade.json">Download the states.</a></p>
 
-.. _cascades-beta-study:
-
-.. raw:: html
-
-   <span id="beta-study"></span>
-
-Compare beta on a power network
--------------------------------
-
-On a line there was just one way forward. A junction has several
-neighbors, so changing ``beta`` can now change which site fails next.
-The power-network figures use TIGER 0.6.0. Compare the settings in
-each caption before comparing your results with the archived curves.
-
-The chain makes each transfer visible. On a larger network, compare how the same degree preference affects both the number of failures and the amount of unserved work.
-
-.. raw:: html
-
-   <div class="study-introduction" data-study="local-cascade-results"><p>The electrical-network dataset contains 4,941 nodes and 6,594 edges. We treat it as a topology: initial load is degree, not measured power demand, and capacity is 1.2 times initial load. The highest-degree node fails first. Only the redistribution preference β changes between the three runs.</p><p>The code follows 20 redistribution rounds and reads cumulative failed nodes and lost load separately. The three runs compare equal shares, weighting by degree and weighting by degree squared. Lost load is work with no functioning recipient, not another count of failed nodes.</p></div><details class="study-code" data-for-figure="local-cascade-results"><summary>Run the local-sharing comparison — code</summary><pre><code>import matplotlib.pyplot as plt
-   from graph_tiger.graphs import graph_loader
-   from graph_tiger.cascading import Cascading
-
-   G = graph_loader("electrical")
-   fig, axes = plt.subplots(2, 1, figsize=(8, 8))
-   for beta in [0, 1, 2]:
-       sim = Cascading(G, model="local_load_sharing", beta=beta, r=0.2,
-                       attack="id_node", k_a=1, runs=1, steps=20, seed=7)
-       sim.run_single_sim()
-       for ax, field in zip(axes, ["failed", "shed_load"]):
-           ax.plot([sim.sim_info[t][field] for t in range(21)], label=f"beta={beta}")
-           ax.set_ylabel(field)
-           ax.set_xlabel("Redistribution rounds")
-           ax.legend()
-   fig.tight_layout()
-   fig.savefig("local-cascade.png", dpi=180)
-   print("Saved local-cascade.png")</code></pre></details><figure class="study-figure" id="local-cascade-results"><a href="guide-results/cascades-local-failed.svg" target="_blank"><img src="guide-results/cascades-local-failed.svg" alt="Cumulative failed power-network nodes under equal and degree-weighted local sharing" loading="lazy"></a><a href="guide-results/cascades-local-shed.svg" target="_blank"><img src="guide-results/cascades-local-shed.svg" alt="Load that cannot be redistributed to functioning neighbors" loading="lazy"></a><figcaption>One high-degree node fails on the electrical network. The runs use a 20% reserve margin, exponents of 0, 1 and 2, and seed 7. Initial load equals intact degree, not measured electrical demand. Failed nodes and shed load are distinct outcomes. Shifting load toward hubs need not reduce either outcome. <a href="guide-results/cascades-local.csv">Run data (CSV)</a> · <a href="guide-results/cascades-local.json">Parameters and versions</a> · <a href="guide-results/run-guide-studies.py">Core study script</a> · <a href="reproducibility.html#core-rerun">Run instructions</a>. Select a plot to open it at full size.</figcaption></figure><p class="study-interpretation">By round 20, the number of failed nodes is 3,516 for β = 0, 3,714 for β = 1 and 3,459 for β = 2. The last setting looks best at this deadline, but all three curves are still rising. Does the ranking hold <a href="#completed-local">when the cascades finish</a>?</p><p>Each failed node passes on its load once. The weights use the degrees in the intact graph throughout the run. See <a href="references.html#ref-wei2012analysis">Wei et al. (2012)</a> for the degree-based rule.</p>
-
-.. _cascades-completed-local:
-
-.. raw:: html
-
-   <span id="completed-local"></span>
-
-Continue to completed cascade outcomes
---------------------------------------
-
-.. raw:: html
-
-   <div class="study-introduction" data-study="completed-local-results"><p>To isolate the effect of the deadline, raise the limit from 20 to 200 rounds. Keep the graph, initial failure, capacities and β values fixed.</p><p>The code retains both failed-node and lost-load histories and checks whether any failed node remains to be processed. Completion requires an empty pending-failure queue and stable totals. The plots show the active portion of the runs; the downloadable CSV also retains their flat tails.</p></div><details class="study-code" data-for-figure="completed-local-results"><summary>Run the cascades to completion — code</summary><pre><code>from graph_tiger import graphs
-   from graph_tiger.cascading import Cascading
-
-   G = graphs.graph_loader(&quot;electrical&quot;)
-   results = {}
-   for beta in [0, 1, 2]:
-       sim = Cascading(G, model=&quot;local_load_sharing&quot;, beta=beta, r=0.2,
-                       attack=&quot;id_node&quot;, k_a=1, runs=1, steps=200, seed=7)
-       sim.run_single_sim()
-       results[beta] = {
-           &quot;failed&quot;: [sim.sim_info[t][&quot;failed&quot;] for t in range(201)],
-           &quot;lost_load&quot;: [sim.sim_info[t][&quot;lost_load&quot;] for t in range(201)],
-           &quot;pending&quot;: len(sim.failed - sim.processed),
-       }
-       print(beta, "failed", results[beta]["failed"][-1], "lost load", sim.lost_load,
-             "waiting to transfer", results[beta]["pending"])</code></pre></details><figure class="study-figure" id="completed-local-results"><a href="guide-results/local-complete-failed.svg" target="_blank"><img src="guide-results/local-complete-failed.svg" alt="Cumulative failures until all three local cascade runs stabilize" loading="lazy"></a><a href="guide-results/local-complete-shed_load.svg" target="_blank"><img src="guide-results/local-complete-shed_load.svg" alt="Lost load through completed local cascades" loading="lazy"></a><figcaption>Same electrical graph, initial degree attack, r=0.2 and seed 7 as the short run. Curves are displayed through stabilization; flat tails are retained in the CSV. <a href="guide-results/local-complete.csv">Data (CSV)</a> · <a href="guide-results/local-complete.json">Parameters</a> · <a href="reproducibility.html#extended-rerun">Rerun this study</a>.</figcaption></figure><p class="study-interpretation">Use the eventual totals to compare completed damage and the approach to those totals to compare timing. Two rules can produce different early trajectories yet fail the same number of nodes in the end.</p><p>The setting β = 2 still produces the fewest failures (4,801), leaving 140 nodes functioning. The apparent advantage of equal sharing over β = 1 disappears. Both eventually lose all 4,941 nodes. The last changes occur in rounds 34, 33 and 36 for β = 0, 1 and 2, respectively.</p>
-
 .. _cascades-section-4:
 
 .. raw:: html
 
    <span id="section-4"></span>
 
-State and timing
-----------------
+.. _state-and-timing:
+
+What TIGER records at each step
+-------------------------------
 
 Before comparing these local results with global rerouting, check which state the simulation records after each update.
 
@@ -359,14 +338,24 @@ Before comparing these local results with global rerouting, check which state th
 
    <span id="motter-lai-equations"></span>
 
-Motter–Lai: reroute, then remove overloads
-------------------------------------------
+.. _motterlai-reroute-then-remove-overloads:
+
+Node overloads in the Motter–Lai model
+--------------------------------------
+
+A station far from the closure can become the busiest stop on a
+detour. To capture that effect, reroute the trips across the whole
+network after each failure.
 
 The `Motter–Lai model <references.html#ref-motter2002cascade>`_ uses
 **betweenness** as a measure of load. On the intact graph :math:`G`, each
 reachable pair of nodes contributes one unit of traffic, divided equally
 among its shortest paths. A node carries only the traffic passing through
 it. Source and destination nodes receive no credit for their own paths.
+
+By default, the shortest route has the fewest links. With
+``edge_fields={"distance": "minutes"}``, traffic follows the fastest paths,
+both before the attack and whenever the model reroutes traffic.
 
 Let :math:`\sigma_{su}` count the shortest paths between nodes :math:`s`
 and :math:`u`, and let :math:`\sigma_{su}(i)` count those passing through
@@ -404,15 +393,25 @@ when a round adds no failures.
 
    <span id="crucitti-equations"></span>
 
-Crucitti: reroute through changing edge efficiencies
-----------------------------------------------------
+.. _crucitti-reroute-through-changing-edge-efficiencies:
+
+Declining edge efficiency in the Crucitti model
+-----------------------------------------------
 
 The `Crucitti model <references.html#ref-crucitti2004model>`_ starts
 with the same betweenness loads and fixed capacities as Motter–Lai.
-Overloaded nodes stay in the graph. Instead, their incident edges become
+Overloaded nodes stay in the graph. Their incident edges become
 less efficient, which can divert traffic to other routes.
 
-**Edge efficiency.** Each edge starts with efficiency one. At each round,
+Suppose a station can handle 3.6 units but receives six. It can
+handle 3.6 / 6 = **60%** of that load. If the neighboring stations
+are within their limits, the station’s links operate at 60% of
+their original efficiency for the next round. A link with efficiency
+one falls to 0.6. Its routing distance rises from one to 1/0.6,
+about **1.67**.
+
+**Edge efficiency.** The initial efficiency :math:`e_{ij}(0)` defaults to
+one. Map the ``efficiency`` role to supply a value for each link. At each round,
 the load :math:`L_i(t)` and capacity :math:`C_i` determine a factor for
 each endpoint. The smaller factor sets the new efficiency of the edge.
 
@@ -425,7 +424,7 @@ each endpoint. The smaller factor sets the new efficiency of the edge.
 
 .. math::
 
-   e_{ij}(t+1) = \min\bigl(a_i(t), a_j(t)\bigr)
+   e_{ij}(t+1) = e_{ij}(0)\,\min\bigl(a_i(t), a_j(t)\bigr)
 
 Each update replaces the previous efficiency, so an edge can recover
 when the overload subsides. TIGER recomputes betweenness using the
@@ -441,52 +440,26 @@ Network efficiency is the mean reciprocal distance over ordered pairs.
    E(t) = \frac{1}{n(t)\,(n(t)-1)} \sum_{i \ne j} \frac{1}{d_{ij}(t)}
 
 Unreachable pairs contribute zero. With fewer than two functioning nodes,
-efficiency is zero. TIGER stops updating when consecutive edge efficiencies
-agree within NumPy's default ``isclose`` tolerances (relative :math:`10^{-5}`,
-absolute :math:`10^{-8}`) or the step limit is reached. Report the tolerances
-and step limit because efficiencies can oscillate.
+efficiency is zero. In ``Cascading.run_single_sim()``, updates stop when
+every link's efficiency is unchanged within a relative tolerance of
+:math:`10^{-12}` and zero absolute tolerance. The remaining observations
+repeat that state. If efficiencies oscillate, the run can reach the step
+limit without settling. Report the limit when comparing runs.
 
-.. _cascades-power-routing-study:
+.. _routing-only-the-trips-that-matter:
 
-.. raw:: html
-
-   <span id="power-routing-study"></span>
-
-Compare routing models on a power-grid subnetwork
--------------------------------------------------
-
-.. raw:: html
-
-   <p>Use the two-hop neighborhood of the highest-degree node in TIGER’s electrical-network dataset. This fixed selection gives 45 nodes and 71 connections. We use a small subnetwork so exact repeated routing calculations and its drawing remain easy to inspect. It is an induced topology: connections to the rest of the grid are excluded, so its results do not describe the full grid.</p><p>Nodes represent grid components and edges represent connections in the source topology. The data used here supplies neither operating demand nor line limits. Loads are shortest-path betweenness, all initial edge weights are one, and the spring layout is not a geographic map. The larger local-sharing studies on this page use the full 4,941-node network.</p><figure id="power-routing-network"><img loading="lazy" src="guide-results/power-routing-network.svg" alt="45-node empirical power-grid subnetwork; pink marks the initial attack" style="width:100%;height:auto"><figcaption>The same subnetwork and initial high-degree attack are used in all six runs. Node 2553 is attacked; the neighborhood was selected around node 2553.</figcaption></figure><div class="study-introduction" data-study="global-cascade-results"><p>Give each node a reserve of 20%, 50% or 100% above its original betweenness load. Compare the three margins within each model. Motter–Lai removes overloaded nodes; report the largest component divided by the original 45 nodes. Crucitti–Latora–Marchiori retains overloaded nodes but changes edge efficiencies; report weighted efficiency divided by its intact value.</p><p>The code applies the same initial attack and 200-round horizon to all six runs. It records retained connectivity for Motter–Lai and relative weighted efficiency for Crucitti. TIGER averages the latter over surviving nodes, so its denominator changes after the initial attack.</p></div><details class="study-code" data-for-figure="global-cascade-results"><summary>Run the routing-model comparison — code</summary><pre><code>import numpy as np
-   import networkx as nx
-   from graph_tiger import graphs
-   from graph_tiger.cascading import Cascading
-
-   power = graphs.graph_loader(&quot;electrical&quot;)
-   center = max(power, key=power.degree)
-   G = nx.ego_graph(power, center, radius=2)
-   nx.set_edge_attributes(G, 1.0, &quot;weight&quot;)
-   results = {}
-   for model in [&quot;motter_lai&quot;, &quot;crucitti&quot;]:
-       for r in [0.2, 0.5, 1.0]:
-           sim = Cascading(G, model=model, r=r, attack=&quot;id_node&quot;, k_a=1,
-                           runs=1, steps=200, seed=7)
-           raw = np.asarray(sim.run_single_sim())
-           baseline = sim.get_efficiency(G) if model == &quot;crucitti&quot; else len(G)
-           results[model, r] = raw / baseline
-           print(model, "reserve", r, "final fraction of baseline", results[model, r][-1])</code></pre></details><figure id="global-cascade-results"><img loading="lazy" src="guide-results/power-routing-motter_lai.svg" alt="Retained connectivity over 200 rounds for three Motter–Lai capacities" style="width:100%;height:auto"><img loading="lazy" src="guide-results/power-routing-crucitti.svg" alt="Relative weighted efficiency over 200 rounds for three Crucitti capacities" style="width:100%;height:auto"><figcaption>Exact routing calculations, one initial high-degree removal, 200 rounds, seed 7. These deterministic parameter comparisons have no uncertainty band. Step zero is already attacked.</figcaption></figure><p class="study-interpretation">At round 200, Motter–Lai retains 22.2%, 22.2%, 24.4% of original-node connectivity for r=0.2, 0.5, and 1. The corresponding Crucitti efficiency ratios are 24.0%, 25.0%, 26.5%. Compare capacities within a model, not percentages between these two different outcomes.</p><p>The last 20 Crucitti rounds span efficiency-ratio ranges of 0.0067, 0.0040, 0.0000. A nonzero range indicates continuing variation: a plotted endpoint is not automatically a steady state. More capacity does not by itself guarantee a better finite-time routing outcome.</p><p><a href="guide-results/power-routing.csv">Download all trajectories</a>, <a href="guide-results/power-routing.json">network selection and settings</a>, or the <a href="guide-results/run-cascade-guide-networks.py">complete figure runner</a>.</p>
-
-To put a new link into service during a running cascade, follow :ref:`the timed Motter–Lai example <plan-05>`. It keeps capacities fixed and varies the intervention round.
-
-
-Routing only the trips that matter
-----------------------------------
+Routing a list of trips
+-----------------------
 
 When demand is concentrated between a few terminals, all-pairs load can
 hide a critical transfer station. Pass ``trips`` to Motter–Lai or Crucitti
-to define demand by source, destination and amount. Here six units split
-evenly between two routes. Losing site 1 sends all six through site 3,
-whose capacity is only 3.6.
+to define demand by source, destination and amount.
+
+On the ring 0–1–2–3–0, send six units from 0 to 2. The routes via 1
+and 3 are equally short, so each carries three units. With a 20%
+reserve (``r=.2``), each intermediate site can carry 3 × 1.2 = 3.6 units.
+Start the model before removing site 1 to fix these capacities. The next
+round sends all six units through site 3, overloading it.
 
 .. code-block:: python
 
@@ -503,9 +476,36 @@ whose capacity is only 3.6.
    report = evaluate(graph, scenarios=dict(timeline=events), trace=True)
    assert report['cases'][0]['trace'][-1]['failed'] == [3]
 
+What would change under Crucitti? Site 3 carries six units against
+a capacity of 3.6, just as above. It stays open. Links 0–3 and 3–2
+each have efficiency 0.6, so the two-link trip has efficiency 0.3.
+The mean over the three surviving pairs is (0.6 + 0.6 + 0.3) / 3
+= **0.5**. The three pairs involving site 1 are unreachable.
+Counting all six original pairs reduces the mean to **0.25**.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.evaluation import evaluate
+
+   events = [dict(start='crucitti', trips=[(0, 2, 6)], r=.2),
+             dict(remove_nodes=[1]), dict(advance=1)]
+   metrics = ['network_efficiency', 'original_pair_efficiency']
+   report = evaluate(nx.cycle_graph(4), scenarios=dict(timeline=events), metrics=metrics)
+   print(report['scores'])
+   assert report['scores']['network_efficiency'] == .5
+   assert report['scores']['original_pair_efficiency'] == .25
+
 Only intermediate sites carry load. Unreachable trips contribute zero.
 TIGER counts shortest paths per origin and distributes demand backwards
 in proportion to those counts. This uses exact CPU routing. Sampling and
 forced GPU execution are unavailable for selected trips. Omit ``trips``
 to keep all-pairs routing. For a single chosen route and capacity limits
 see :doc:`combinations`.
+
+The :doc:`electrical study <study-power>` tests how sensitive a result is
+to reserve capacity. For loss of an external service, see :doc:`dependencies`.
+
+.. rst-class:: practice
+
+   **Practice**  :doc:`Simulating cascading failures <tutorial-cascades>`

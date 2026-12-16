@@ -1,6 +1,7 @@
 """Structural scores for evaluate and optimize on simple graphs."""
 
 from bisect import bisect_right
+from collections import defaultdict
 from itertools import combinations, islice
 from math import fsum, isfinite
 from numbers import Integral, Real
@@ -9,7 +10,7 @@ from random import Random
 import networkx as nx
 import numpy as np
 
-from graph_tiger._edge_fields import normalized_strength, validated_graph
+from graph_tiger._edge_fields import require_undirected, normalized_strength, validated_graph
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.attacks import _eigenvector_centrality
 from graph_tiger.measures import _betweenness_samples, _edge_betweenness, _normalized, _bound, _positive_reference
@@ -22,9 +23,19 @@ def _count(value, minimum=1):
 
 
 def specified_pair_reachability(graph, pairs):
-    """Count missing endpoints as unreachable. Entries are (u, v[, demand])."""
+    """Find the fraction of specified demand that can still travel. Missing endpoints are unreachable.
 
-    groups = {v: i for i, c in enumerate(nx.connected_components(graph)) for v in c}
+    :param graph: available network. Directed requests follow arcs from origin to destination.
+    :param pairs: endpoint pairs or (source, target, nonnegative demand) triples. Pairs carry one
+        unit.
+    :return: fraction in [0, 1], or None for zero total demand
+    """
+
+    directed = graph.is_directed()
+    if directed:
+        by_origin = defaultdict(list)
+    else:
+        groups = {v: i for i, c in enumerate(nx.connected_components(graph)) for v in c}
     reached = total = 0.
     for pair in pairs:
         if len(pair) not in (2, 3):
@@ -34,13 +45,25 @@ def specified_pair_reachability(graph, pairs):
         if u == v or not isinstance(demand, Real) or not isfinite(demand) or demand < 0:
             raise ValueError('expected distinct endpoints and nonnegative finite demand')
         total += demand
-        if u in groups and groups[u] == groups.get(v):
+        if directed:
+            if u in graph and v in graph:
+                by_origin[u].append((v, demand))
+        elif u in groups and groups[u] == groups.get(v):
             reached += demand
+    if directed:
+        for u, requests in by_origin.items():
+            destinations = nx.descendants(graph, u)
+            reached += sum(amount for v, amount in requests if v in destinations)
     return reached / total if total else None
 
 
 def disjoint_paths(graph, source, target, kind='vertex'):
-    """Count internally vertex-disjoint or edge-disjoint routes."""
+    """Count internally vertex-disjoint or edge-disjoint routes.
+
+    :param graph: simple Graph or DiGraph. Directed paths follow arcs from source to target.
+    :param kind: vertex for distinct internal vertices or edge for distinct links
+    :return: integer from 0 to n − 1, zero for missing or disconnected endpoints
+    """
 
     if source == target or kind not in ('vertex', 'edge'):
         raise ValueError('choose distinct endpoints and vertex or edge disjointness')
@@ -71,14 +94,14 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
 
     :param graph: simple undirected graph, using hops or the mapped distance
     :param node: optional vertex to score
-    :param k: required positive integer route limit per pair
+    :param k: positive integer route limit per pair. You must supply k because None raises ValueError
     :param normalized: divide by eligible pair count for the vertex or edge
-    :param q: positive pair budget, or None for all unordered pairs
+    :param q: positive pair budget. None or a budget at least as large as the pair count uses all pairs
     :param seed: local sampling seed, ignored when all pairs are used
     :param edge: optional endpoint pair to score instead of a vertex
     :param n_jobs: CPU workers over pairs, 1 for serial or -1 for all available CPUs
-    :return: scalar, None for a missing asset, or a vertex dictionary
-        when neither node nor edge is specified
+    :return: float, None for a missing asset, or a dictionary keyed by vertex when neither node nor
+        edge is supplied
     """
 
     graph, fields = validated_graph(graph, edge_fields)
@@ -150,8 +173,17 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
 
 
 def vertex_score(graph, node, kind, edge_fields=None, **options):
-    """Select one vertex entry from a NetworkX centrality vector."""
+    """Select one vertex entry from a NetworkX centrality vector.
 
+    :param node: vertex to score
+    :param kind: degree, strength, eigenvector, katz, pagerank, harmonic, betweenness or core
+    :param options: keywords for the selected NetworkX algorithm, such as normalized and k for
+        betweenness. Map weights with edge_fields.
+    :return: numeric score, or None for an absent vertex
+    """
+
+    require_undirected(graph, 'vertex_score')
+    graph, fields = validated_graph(graph, edge_fields)
     methods = {'degree': nx.degree_centrality, 'eigenvector': nx.eigenvector_centrality,
                'katz': nx.katz_centrality, 'pagerank': nx.pagerank,
                'harmonic': nx.harmonic_centrality, 'betweenness': nx.betweenness_centrality,
@@ -168,7 +200,6 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
     if kind == 'strength':
         if set(options) - {'normalized', 'weight_bound'}:
             raise ValueError('strength accepts only normalized and weight_bound')
-        graph, fields = validated_graph(graph, edge_fields)
         scaled = _normalized(graph, dict(options, edge_fields=fields), 'strength')
         if node not in graph or (scaled and len(graph) < 2):
             return None
@@ -184,7 +215,6 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
         return None
     if kind == 'betweenness' and options.get('k') is not None:
         options['k'] = _betweenness_samples(graph, options['k'], vertex=True)
-    graph, fields = validated_graph(graph, edge_fields)
     if kind == 'degree' and 'strength' in fields and len(graph) > 1:
         return graph.degree(node, weight=fields['strength']) / (len(graph) - 1)
     if kind == 'harmonic' and 'normalized' in options:
@@ -220,8 +250,16 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
 
 
 def edge_score(graph, edge, kind, edge_fields=None, **options):
-    """Select one edge's degree score or shortest-path betweenness."""
+    """Select one edge's degree score or shortest-path betweenness.
 
+    :param edge: pair of adjacent vertices
+    :param kind: degree, product, sum, min, max or betweenness
+    :param options: betweenness keywords such as normalized, k and seed. Degree scores take no
+        additional options.
+    :return: numeric score, or None for an absent edge
+    """
+
+    require_undirected(graph, 'edge_score')
     graph, fields = validated_graph(graph, edge_fields)
     u, v = edge
     if not graph.has_edge(u, v):
@@ -245,7 +283,12 @@ def edge_score(graph, edge, kind, edge_fields=None, **options):
 
 
 def modularity(graph, communities, edge_fields=None):
-    """Evaluate a fixed partition restricted to the surviving vertices."""
+    """Evaluate a fixed partition restricted to the surviving vertices.
+
+    :param graph: Graph or DiGraph. Directed modularity uses incoming and outgoing strengths.
+    :param communities: groups of vertices that partition the surviving graph after restriction
+    :return: modularity in [−1, 1] for nonnegative strengths, or None for zero total strength
+    """
 
     groups = [set(c).intersection(graph) for c in communities]
     if not nx.community.is_partition(graph, groups):
@@ -257,8 +300,15 @@ def modularity(graph, communities, edge_fields=None):
 
 
 def conductance(graph, group=None, limit=16, edge_fields=None):
-    """Compute a named cut's conductance, or the exact minimum over positive volumes."""
+    """Compute a named cut's conductance, or the exact minimum over positive volumes.
 
+    :param group: vertices on one side. Omit to search all cuts.
+    :param limit: largest graph order allowed for an exhaustive cut search
+    :return: ratio of crossing strength to smaller volume in [0, 1], or None without a positive
+        denominator
+    """
+
+    require_undirected(graph, 'conductance')
     graph, fields = validated_graph(graph, edge_fields)
     strength = fields.get('strength')
     graph = normalized_strength(graph, strength)
@@ -280,8 +330,15 @@ def conductance(graph, group=None, limit=16, edge_fields=None):
 
 
 def fault_tolerant_routes(graph, hops, failures, limit=16):
-    """Check the diameter bound after every set of up to failures vertex losses."""
+    """Check the diameter bound after every set of up to failures vertex losses.
 
+    :param hops: maximum number of links on a shortest path
+    :param failures: maximum number of vertices removed together
+    :param limit: largest graph order allowed for exhaustive removal
+    :return: integer 1 if all tested graphs meet the bound, otherwise 0
+    """
+
+    require_undirected(graph, 'fault_tolerant_routes')
     _count(hops)
     _count(failures, 0)
     if len(graph) > limit:
@@ -316,8 +373,14 @@ def _vertex_region_size(graph, k):
 
 
 def subgraph_size(graph, kind, k):
-    """Count vertices in a core, shell, truss or largest k-connected region."""
+    """Count vertices in a core, shell, truss or largest k-connected region.
 
+    :param kind: core, shell, truss, vertex or edge
+    :param k: degree or connectivity threshold, or truss order for the triangle support test
+    :return: integer vertex count in [0, n], zero when no region qualifies
+    """
+
+    require_undirected(graph, 'subgraph_size')
     _count(k, 0)
     if kind in ('core', 'shell'):
         return len((nx.k_core if kind == 'core' else nx.k_shell)(graph, k=k)) if graph else 0

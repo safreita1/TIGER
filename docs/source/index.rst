@@ -3,9 +3,8 @@ Introduction
 
 .. raw:: html
 
-   <div class="tag">TIGER documentation</div>
-   <p class="lead">TIGER is a Python toolkit for measuring and improving network robustness. Use a weighted or unweighted NetworkX graph to identify vulnerable nodes and edges, compare defenses against targeted attacks, and simulate cascading failures, epidemics, or the spread of information.</p>
-   <div class="call"><strong>Where would you add two new rail links?</strong> <a href="plans.html#choosing-two-rail-links">Try the example</a> to find out which links keep the most pairs of stations connected after a closure.</div>
+   <p class="lead">TIGER is a Python toolkit for network analysis and simulation. Use it to measure network vulnerability and robustness, compare attacks and defenses, optimize network design, and simulate epidemics, information diffusion, and cascading failures.</p>
+   <p><span aria-hidden="true">💡</span> Check <a href="graph-support.html">which operations support directed, weighted or disconnected graphs</a> and <a href="network-inputs.html#graph-weights">how to specify edge weights</a>.</p>
 
 .. _index-section-1:
 
@@ -13,56 +12,56 @@ Introduction
 
    <span id="section-1"></span>
 
-What you can study
-------------------
+.. _what-you-can-study:
+
+.. _network-experiments:
+
+Core features
+-------------
+
+Start with a question about your network, or :doc:`follow the user guide <guide>` in order.
 
 .. raw:: html
 
-   <div class="grid"><div class="card"><p class="card-title"><a href="measures.html">Measure network structure</a></p><p>Count how many sites can reach each other, measure journey lengths, or find links that carry many shortest paths.</p></div><div class="card"><p class="card-title"><a href="attacks.html">Stress-test the network</a></p><p>Compare random and targeted node or edge attacks under the same removal budget, including policies that recalculate priorities as damage accumulates.</p></div><div class="card"><p class="card-title"><a href="defenses.html">Evaluate interventions</a></p><p>Try protecting a node, adding a link or rewiring the network. Compare how much service survives the same disruption.</p></div><div class="card"><p class="card-title"><a href="epidemics.html">Simulate epidemics</a></p><p>Model an infection on a contact network. Compare what happens when recovered people become susceptible again or remain immune.</p></div><div class="card"><p class="card-title"><a href="influence.html">Simulate information diffusion</a></p><p>Study how a message spreads, when neighbors adopt an idea, or which of two competing messages reaches more people.</p></div><div class="card"><p class="card-title"><a href="cascades.html">Simulate cascading failures</a></p><p>Use global rerouting or local load sharing when component failures redistribute load through the network.</p></div></div>
+   <div class="grid">
+     <div class="card"><p class="card-title"><a href="measures.html">Measure network vulnerability and robustness</a></p>
+     <p>Measure how connectivity, path lengths and access to alternative routes change when nodes or edges fail.</p></div>
+     <div class="card"><p class="card-title"><a href="attacks.html">Compare random and targeted attacks</a></p>
+     <p>Compare the damage from removing highly ranked nodes or edges with losses from random failures.</p></div>
+     <div class="card"><p class="card-title"><a href="defenses.html">Test network defenses</a></p>
+     <p>Compare different ways to protect nodes, add links or rewire the network. <a href="optimize-measures.html">Optimize a plan</a> for a given budget.</p></div>
+     <div class="card"><p class="card-title"><a href="epidemics.html">Simulate epidemics</a></p>
+     <p>Track infections and recoveries over time. Compare how vaccination and changes in contact patterns affect an outbreak.</p></div>
+     <div class="card"><p class="card-title"><a href="influence.html">Model how information spreads</a></p>
+     <p>Study how people adopt ideas, change opinions and respond to competing messages.</p></div>
+     <div class="card"><p class="card-title"><a href="cascades.html">Simulate cascading failures</a></p>
+     <p>Trace how the load from a failed component spreads through the network and test ways to prevent further failures.</p></div>
+   </div>
+
+.. _section-3:
 
 .. _index-section-3:
 
-.. raw:: html
+.. _where-to-go-next:
 
-   <span id="section-3"></span>
+Getting started
+---------------
 
-Where to go next
-----------------
+.. code-block:: console
 
-Start with :doc:`installation`, then :doc:`load a graph <network-inputs>`
-and :doc:`choose a measure <measures>`. For a worked problem, follow the
-:ref:`first of 13 tutorials <plan-01>` or :doc:`choose an experiment <experiments>`
-by the question you want to answer.
+   pip install graph-tiger
+   python -m graph_tiger.tests
 
-If links have weights, start with :ref:`edge fields <weighted-plans>`.
-Try :ref:`travel time and capacity <plan-10>` on the same links or
-:ref:`transmission probabilities <plan-06>` on a contact network.
-
-Once you have a baseline, use :doc:`combinations` to decide when to intervene.
-:doc:`Visualize the result <visualization>` and :doc:`record the settings <reproducibility>`
-before you :doc:`scale up with CPU workers or a GPU <parallelism>`.
+Look for ``passed`` in the summary. TIGER 0.9.0 and later include this check.
+See :doc:`installation` for other options.
 
 .. toctree::
-   :maxdepth: 3
+   :maxdepth: 1
    :hidden:
-   :includehidden:
 
-   self
    installation
-   network-inputs
-   measures
-   attacks
-   defenses
-   epidemics
-   influence
-   cascades
+   guide
    plans
-   combinations
-   parallelism
-   gpu
-   visualization
-   experiments
-   reproducibility
-   historical-figures
-   references
-   api
+   case-studies
+   research
+   reference

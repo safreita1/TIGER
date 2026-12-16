@@ -82,12 +82,29 @@ def test_swap_ensemble():
     assert all(graph.has_edge(i, (i + 1) % 12) for i in range(12))
 
 
+def test_component_selection():
+    assert len(graph_loader('c4_no_bridge')) == 8
+    assert set(graph_loader('c4_no_bridge', largest_component=True)) == {0, 1, 2, 3}
+    assert len(graph_loader('o4', largest_component=True)) == 1
+    assert not graph_loader('ER', n=0, largest_component=True)
+    assert len(graph_loader('ER', n=4, p=0, largest_component=True)) == 1
+    graph = nx.path_graph(['x', 'y', 'z'])
+    graph['x']['y']['minutes'] = 3
+    graph.add_node('isolated')
+    part = graph_loader('SWAP', graph=graph, swaps=0, largest_component=True)
+    assert set(part) == {'x', 'y', 'z'} and part['x']['y']['minutes'] == 3
+    assert 'isolated' in graph
+    with pytest.raises(ValueError, match='largest_component'):
+        graph_loader('o4', largest_component='False')
+
+
 def test_parallel_bridge_projection():
     for k in [2, 3]:
         key = 'c4_{}_bridge'.format(k)
         graph = graph_loader(key, simple=True)
         assert not graph.is_multigraph() and graph.size() == 9
         assert graph[2][4]['multiplicity'] == k
+        assert nx.utils.graphs_equal(graph, graph_loader(key, simple=True, largest_component=True))
         assert graph_loader(key).number_of_edges(2, 4) == k
         assert evaluate(graph, metrics='reachable_pairs', edge_fields={'strength': 'multiplicity'})['scores'] == {
             'reachable_pairs': 28}
@@ -96,6 +113,7 @@ def test_parallel_bridge_projection():
 def main():
     test_registered_generators()
     test_generator_boundaries()
+    test_component_selection()
     test_parallel_bridge_projection()
     test_swap_ensemble()
 

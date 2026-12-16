@@ -2,6 +2,7 @@
 
 import csv
 import json
+from importlib.metadata import version
 from pathlib import Path
 
 import matplotlib
@@ -14,8 +15,8 @@ import numpy as np
 from graph_tiger.influence import Influence
 
 
-HERE = Path(__file__).resolve().parent
-OUT = HERE if HERE.name == 'guide-results' else HERE / 'site' / 'guide-results'
+plt.rcParams['svg.hashsalt'] = 'tiger'
+OUT = Path.cwd() / "guide-results"
 OUT.mkdir(parents=True, exist_ok=True)
 
 COLORS = {
@@ -196,6 +197,7 @@ with (OUT / 'influence.csv').open('w', newline='', encoding='utf-8') as stream:
     writer.writerow(['model', 'run', 'step', 'node_or_outcome', 'value'])
     writer.writerows(rows)
 
+parameters['package_version'] = version('graph-tiger')
 (OUT / 'influence.json').write_text(
     json.dumps(parameters, indent=2, sort_keys=True), encoding='utf-8'
 )
