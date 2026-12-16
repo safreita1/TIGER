@@ -95,10 +95,11 @@ def attacks():
         fig, ax = panel(f"KY-2: {kind} attacks", "Largest component / original nodes", f"{kind.title()}s removed", (0, 1.03))
         for prefix, color in zip(["rnd", "id", "rd", "ib", "rb"], COLORS):
             method = f"{prefix}_{kind}"
+            samples = min(80, len(G)) if prefix in ("ib", "rb") else None
             trials = []
             for seed in range(10):
                 sim = Attack(G, attack=method, steps=30, runs=1, seed=seed,
-                             attack_approx=min(80, len(G)), robust_measure="largest_connected_component")
+                             attack_approx=samples, robust_measure="largest_connected_component")
                 curve = np.asarray(sim.run_single_sim()) / len(G)
                 trials.append(curve)
                 rows_for(rows, method, seed, curve)
