@@ -69,23 +69,24 @@ TYPES = {
     'NetworkX graph': 'graph reference',
     'int': ('n m k q dim size count runs steps step seed i block_size distance_block_size '
             'min_gpu_nodes max_tries swaps limit k_a k_d attack_approx hops failures budget '
-            'beam_width trials trial max_evaluations probes modes minimum_degree per_end '
+            'hubs peers beam_width trials trial max_evaluations probes modes minimum_degree per_end '
             'retirement_cap case offset fa_iter'),
     'number': ('radius p b c d beta r l tol rtol timeout intensity stretch overload_tolerance max_val '
-               'weight_bound weight_unit ideal_efficiency deadline'),
+               'weight_bound weight_unit ideal_efficiency deadline servers steal detection'),
     'bool': ('raw normalized relative log include_options use_gpu exact eigvals_only simple largest_component shared_capacity '
              'gif_snaps gif_animation plot_transition'),
     'str': ('laplacian action aggregate allocation asset at attack backend budget_unit dataset defense direction disconnected '
             'edge_location graph_type kind measure method mode model node_capacity operation solver spend tie_break '
             'which connectivity edge_style node_style robust_measure diffusion'),
-    'mapping': ('capacities edge_fields floors initial_load initial_state measure_options message_seeds numerics '
+    'mapping': ('capacities credentials edge_fields floors initial_load initial_state measure_options message_seeds numerics '
                 'positions reducers report sim_info plan kwargs options'),
     'iterable': ('args blocked_edges blocked_nodes candidates centers communities edges excluded group groups '
                  'initial_failures order pairs polygon priority regimes results seeds sizes theta trips weights '
-                 'demand served durations'),
+                 'demand served durations targets'),
     'node label': 'source target node',
     'array': 'lam u',
     'callable': 'fragility hazard',
+    'str or mapping': 'hygiene',
     'str or callable': 'objective',
     'str, callable or iterable': 'metrics',
     'int or str': 'n_jobs',
@@ -127,7 +128,7 @@ def parameter_type(module, name, key):
     return TYPE[key]
 
 
-SIMULATIONS = ('Simulation', 'Attack', 'Defense', 'Cascading', 'Diffusion', 'Influence')
+SIMULATIONS = ('Simulation', 'Attack', 'Defense', 'Cascading', 'Diffusion', 'Influence', 'LateralMovement')
 
 
 def keyword_defaults(module, name):
@@ -137,7 +138,10 @@ def keyword_defaults(module, name):
         options = dict(seed=1, n_jobs=1, edge_fields=None, backend='cpu', min_gpu_nodes=None,
                        plot_transition=False, gif_animation=False, gif_snaps=False,
                        node_style=None, edge_style=None, fa_iter=200, max_val=1)
-        if name != 'Simulation':
+        if name == 'LateralMovement':
+            for key in ('edge_fields', 'backend', 'min_gpu_nodes'):
+                del options[key]
+        elif name != 'Simulation':
             options.update(normalized=False)
         if name in ('Attack', 'Defense', 'Cascading'):
             options.update(robust_measure='largest_connected_component', attack_approx=None,

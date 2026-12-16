@@ -37,5 +37,6 @@ outages, use :ref:`evaluate <evaluation-entry>`.
    Epidemic spreading <api-diffusion>
    Information diffusion <api-influence>
    Cascading failures <api-cascading>
+   Lateral movement <api-lateral>
    Visualization <api-visualization>
    Utilities <api-utils>

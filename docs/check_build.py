@@ -64,7 +64,7 @@ def check_navigation(pages, entries):
     start = pages['index.html'].select_one('#getting-started')
     assert start.select_one('a[href="installation.html"]') and not start.select('ul, ol')
     overview = pages['processes.html'].select_one('[itemprop="articleBody"]')
-    for topic in ('simulations', 'epidemics', 'influence', 'cascades', 'attacks', 'defenses', 'timelines'):
+    for topic in ('simulations', 'epidemics', 'influence', 'cascades', 'lateral', 'attacks', 'defenses', 'timelines'):
         assert overview.select_one(f'a[href="{topic}.html"]'), topic
     example = pages['optimize-measures.html'].select_one('#choosing-two-rail-links pre').get_text()
     assert 'nx.path_graph' in example and 'reachable_pairs' in example
@@ -200,9 +200,9 @@ def check_api(root, pages):
                 param, _, default, _ = cells
                 if param in literals:
                     assert default == literals[param], (key, param, default, literals[param])
-            if name in ['Simulation', 'Attack', 'Defense', 'Cascading', 'Diffusion', 'Influence']:
+            if name in ['Simulation', 'Attack', 'Defense', 'Cascading', 'Diffusion', 'Influence', 'LateralMovement']:
                 expected.add('n_jobs')
-                if name != 'Simulation':
+                if name not in ['Simulation', 'LateralMovement']:
                     expected.update(['backend', 'min_gpu_nodes'])
             listed = {cell.get_text(strip=True) for cell in entry.select('tbody tr td:first-child')}
             assert expected <= listed, (key, 'missing parameters', sorted(expected - listed))

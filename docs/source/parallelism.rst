@@ -148,7 +148,7 @@ transmission probability and 304 at the higher one. Both runs reuse
 the same contacts. These numbers count recoveries by round 20, so
 people still infected at that point are missing from both totals.
 
-All five simulation classes accept a prepared snapshot. It lets several
+All simulation classes accept a prepared snapshot. It lets several
 runs share the topology while keeping routing fields separate.
 Prepare it again after changing the input topology or attributes.
 Treat the snapshot as read-only. It follows NetworkX copy semantics for nested attribute values.

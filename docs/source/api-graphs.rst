@@ -76,3 +76,4 @@ of all the rules, see :ref:`choosing-a-generator`.
    graph_tiger.graphs.geometric
    graph_tiger.graphs.block_model
    graph_tiger.graphs.degree_corrected_block
+   graph_tiger.graphs.enterprise

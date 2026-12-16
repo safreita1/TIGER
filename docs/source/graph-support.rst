@@ -289,6 +289,10 @@ below before reusing a graph with one-way contacts.
      - Undirected
      - strength
      - A node without an eligible neighbor keeps its state
+   * - ``LateralMovement``
+     - Both
+     - None
+     - A target outside the source's reachable component stays out of reach, even with shared access
    * - ``Attack``, ``Defense``
      - Undirected
      - Selected policy and measure

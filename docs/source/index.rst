@@ -3,7 +3,7 @@ Introduction
 
 .. raw:: html
 
-   <p class="lead">TIGER is a Python toolkit for network analysis and simulation. Use it to measure network vulnerability and robustness, compare attacks and defenses, optimize network design, and simulate epidemics, information diffusion, and cascading failures.</p>
+   <p class="lead">TIGER is a Python toolkit for network analysis and simulation. Use it to measure network vulnerability and robustness, compare attacks and defenses, optimize network design, and simulate epidemics, information diffusion, cascading failures and lateral movement.</p>
    <p><span aria-hidden="true">💡</span> Check <a href="graph-support.html">which operations support directed, weighted or disconnected graphs</a> and <a href="network-inputs.html#graph-weights">how to specify edge weights</a>.</p>
 
 .. _index-section-1:

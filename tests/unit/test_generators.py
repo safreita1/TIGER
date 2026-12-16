@@ -27,7 +27,7 @@ def test_registered_generators():
                       nx.empty_graph(4))
         }
         cases['DCSBM'][1].add_edge(1, 2)
-        assert set(models) == set(cases)
+        assert set(models) == set(cases) | {'ENT'}
         for key, (options, expected) in cases.items():
             state = random.getstate()
             g = graph_loader(key, seed=seed, **options)
@@ -38,6 +38,31 @@ def test_registered_generators():
             assert not g.is_multigraph() and nx.number_of_selfloops(g) == 0
             pairs = sum(len(c) * (len(c) - 1) // 2 for c in nx.connected_components(g))
             assert evaluate(g, metrics='reachable_pairs')['scores']['reachable_pairs'] == pairs
+
+
+def test_enterprise():
+    state = random.getstate()
+    graph = graph_loader('ENT', n=3000, seed=17)
+    assert random.getstate() == state
+    assert nx.utils.graphs_equal(graph, graph_loader('ENT', n=3000, seed=17))
+    assert list(graph) == list(range(3000)) and nx.number_of_selfloops(graph) == 0
+    received = [graph.in_degree(v) / 3000 for v in graph]
+    for rank, chance in [(0, .9), (9, .45), (27, .09)]:
+        assert abs(received[rank] - chance) < .04
+    assert max(received[90:]) < .01
+    peers = [sum(v >= 90 for v in graph[u]) for u in graph]
+    assert max(peers) <= 2 and sum(peers) / 3000 > 1.9
+
+    assert graph.is_directed() and not graph.is_multigraph()
+    assert graph_loader('ENT', n=0, peers=0).size() == 0
+    complete = graph_loader('ENT', n=4, peers=4, simple=True, seed=17)
+    assert set(complete.edges) == set(nx.complete_graph(4, create_using=nx.DiGraph).edges)
+    assert graph_loader('ENT', n=5, servers=0, peers=0).size() == 0
+    sparse = graph_loader('ENT', n=40, servers=0, peers=1, largest_component=True, seed=17)
+    assert 1 < len(sparse) < 40 and nx.is_weakly_connected(sparse)
+    for options in [dict(n=-1), dict(servers=1.5), dict(hubs=0), dict(peers=11), dict(peers=-1)]:
+        with pytest.raises(ValueError):
+            graph_loader('ENT', **{'n': 10, **options})
 
 
 def test_generator_boundaries():
@@ -112,6 +137,7 @@ def test_parallel_bridge_projection():
 
 def main():
     test_registered_generators()
+    test_enterprise()
     test_generator_boundaries()
     test_component_selection()
     test_parallel_bridge_projection()

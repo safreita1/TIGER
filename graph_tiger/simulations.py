@@ -151,7 +151,7 @@ def plot_timeline(report, path, case=0, trial=0, steps=None):
 
 class Simulation:
     """
-    Share repeated runs, seeding and plotting across the five simulation classes.
+    Share repeated runs, seeding and plotting across simulation classes.
 
     :param graph: NetworkX graph with directions supported by the selected model
     :param runs: positive number of independent realizations to average
@@ -556,6 +556,8 @@ class Simulation:
             labels = [(0, 'Idle'), (.8, 'At capacity'), (1, 'Overloaded')]
         elif self.child_class() == 'Diffusion':
             labels = [(0, 'Susceptible'), (.5, 'Immune'), (1, 'Infected')]
+        elif self.child_class() == 'LateralMovement':
+            labels = [(0, 'Not compromised'), (.5, 'Target'), (1, 'Compromised')]
         elif self.child_class() == 'Influence':
             maximum = self.prm['max_val']
             labels = list(enumerate(self.state_values))

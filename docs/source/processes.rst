@@ -27,6 +27,10 @@ compare the rules below.
    When a station closes, nearby stations may take on more passengers
    than they can handle. Track which stations overload as demand shifts.
 
+:doc:`lateral`
+   Estimate how often a process reaches a target when each move
+   requires both a network connection and access through an account.
+
 :doc:`attacks`
    Measure the damage after each removal. Compare a fixed list of
    targets with one that changes as the network shrinks.
@@ -45,4 +49,5 @@ protecting a station before a disruption with repairing it afterward.
    simulations
    epidemics
    influence
+   lateral
    timelines

@@ -62,6 +62,8 @@ def check_search(page, url):
         'reproducibility': ['confidence interval'],
         'export': ['save plots'],
         'research-miobi': ['MIOBI'],
+        'lateral': ['lateral movement'],
+        'api-lateral': ['place_credentials', 'LateralMovement'],
         'research-netshield': ['NetShield'],
         'api-graphs': ['load graph'],
         'api-measures': ['effective resistance', 'normalization', 'disconnected networks',

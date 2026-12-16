@@ -37,6 +37,7 @@ keywords = ["data-science",
             "adversarial-attacks",
             "network-attack",
             "cascading-failures",
+            "lateral-movement",
             "netshield"]
 
 cwd = os.path.abspath(os.path.dirname(__file__))

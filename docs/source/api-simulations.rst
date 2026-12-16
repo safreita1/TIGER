@@ -65,6 +65,9 @@ keeps ``None`` at a step if any run has an undefined observation.
   count by the initial population. The stored state counts stay intact.
   Use ``evaluate`` with a timeline to score structural measures alongside
   these outcomes.
+* :doc:`Lateral movement <api-lateral>` returns an indicator of whether a
+  target has been reached by each step. Its mean is already a probability.
+  It accepts neither ``normalized=True`` nor a separate graph measure.
 
 Built-in plots convert ordinary component sizes and counts to fractions
 of the original population. They leave normalized curves unchanged.

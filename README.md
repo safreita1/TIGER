@@ -13,8 +13,8 @@
 
 TIGER is a Python toolkit for network analysis and simulation. Use it to
 measure network vulnerability and robustness, compare attacks and defenses,
-optimize network design, and simulate epidemics, information diffusion, and
-cascading failures.
+optimize network design, and simulate epidemics, information diffusion,
+cascading failures and lateral movement.
 
 💡 Check [which operations support directed, weighted or disconnected graphs](https://graph-tiger.readthedocs.io/en/latest/graph-support.html) and [how to specify edge weights](https://graph-tiger.readthedocs.io/en/latest/network-inputs.html#graph-weights).
 
@@ -22,7 +22,7 @@ cascading failures.
 ## Core features
 
 * [Measure vulnerability and robustness](https://graph-tiger.readthedocs.io/en/latest/robustness.html) through connectivity, path lengths, redundancy and service.
-* [Simulate epidemics](https://graph-tiger.readthedocs.io/en/latest/epidemics.html), [information diffusion](https://graph-tiger.readthedocs.io/en/latest/influence.html) and [cascading failures](https://graph-tiger.readthedocs.io/en/latest/cascades.html).
+* [Simulate epidemics](https://graph-tiger.readthedocs.io/en/latest/epidemics.html), [information diffusion](https://graph-tiger.readthedocs.io/en/latest/influence.html), [cascading failures](https://graph-tiger.readthedocs.io/en/latest/cascades.html) and [lateral movement](https://graph-tiger.readthedocs.io/en/latest/lateral.html).
 * [Compare failures and attacks](https://graph-tiger.readthedocs.io/en/latest/disruptions.html) and [test defenses](https://graph-tiger.readthedocs.io/en/latest/defenses.html) under the same disruptions.
 * [Optimize network design](https://graph-tiger.readthedocs.io/en/latest/optimize-measures.html) by choosing links, rewiring a network or allocating a budget.
 * [Visualize changes](https://graph-tiger.readthedocs.io/en/latest/figures.html) and [repeat experiments](https://graph-tiger.readthedocs.io/en/latest/experiment-design.html) across networks and scenarios.

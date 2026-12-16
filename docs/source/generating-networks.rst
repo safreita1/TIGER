@@ -97,7 +97,14 @@ The ``SWAP`` example uses ``graph`` from above.
    <tr><td>Degree-corrected block model (<code>DCSBM</code>)<br><a href="references.html#ref-karrer2011stochastic">Karrer and Newman (2011)</a></td>
    <td>Allow <strong>hubs within groups</strong>. Multiply the group probability by the two members’ weights in <code>theta</code>.</td>
    <td><code>sizes=[50, 50]</code>,<br><code>p=[[.1, .01], [.01, .1]]</code>,<br><code>theta=[.5, 1.5] * 50</code></td></tr>
+   <tr><td>Company network (<code>ENT</code>)<br><a href="api-graphs.html#graph_tiger.graphs.enterprise">TIGER model</a></td>
+   <td>Model <strong>directed connections to shared servers</strong> for <a href="lateral.html">lateral movement</a>. The server selection probability halves at rank <code>hubs</code>. Each node also draws <code>peers</code> random neighbors.</td>
+   <td><code>n=500</code>, <code>servers=0.03</code>,<br><code>hubs=9</code>, <code>peers=2</code></td></tr>
    </tbody></table></div>
+
+For ``ENT``, ``largest_component=True`` keeps the largest weakly
+connected component. TIGER ignores direction when finding that
+component and preserves the directions of its links.
 
 To see which nodes share neighbors and where hubs appear,
 :doc:`draw the network <drawing-networks>`.

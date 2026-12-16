@@ -21,9 +21,9 @@ def graph_loader(graph_type, simple=False, largest_component=False, **kwargs):
 
     :param graph_type: a key from get_graph_options(), such as 'ER', 'p4' or 'oregon_1'
     :param simple: collapse parallel links, recording their count in multiplicity
-    :param largest_component: keep only the component with the most nodes, breaking ties by node order
+    :param largest_component: keep the largest component (weak for directed graphs), breaking ties by node order
     :param kwargs: named inputs for the selected generator, such as n, p and seed for ER
-    :return: NetworkX Graph, or MultiGraph for parallel bridges unless simple=True
+    :return: NetworkX Graph, DiGraph for ENT, or MultiGraph for parallel bridges unless simple=True
     """
     if not isinstance(largest_component, bool):
         raise ValueError('largest_component must be a boolean')
@@ -43,7 +43,8 @@ def graph_loader(graph_type, simple=False, largest_component=False, **kwargs):
         raise ValueError("Graph not supported. Select from one of the following graphs: {}".format(get_graph_options()))
 
     if largest_component and graph:
-        graph = graph.subgraph(max(nx.connected_components(graph), key=len)).copy()
+        components = nx.weakly_connected_components if graph.is_directed() else nx.connected_components
+        graph = graph.subgraph(max(components(graph), key=len)).copy()
 
     if simple and graph.is_multigraph():
         projected = nx.Graph(graph)
@@ -346,6 +347,35 @@ def degree_corrected_block(sizes, p, theta, seed=None):
         _probability(chance)
         if rng.random() < chance:
             graph.add_edge(i, j)
+    return graph
+
+
+def enterprise(n, servers=0.03, hubs=9, peers=2, seed=None):
+    """Generate a company network in which most connections lead to a few servers.
+
+    A computer connects to the server of rank r with probability 0.9 / (1 + (r / hubs)²) and to
+    peers drawn uniformly from all nodes. Ranks start at zero. Self-links and duplicate
+    links are discarded. The parameters describe a synthetic network.
+
+    :param n: nonnegative number of computers. The servers come first, in order of popularity.
+    :param servers: share of computers that are servers, in [0, 1]
+    :param hubs: positive rank at which the server connection probability falls from 0.9 to 0.45
+    :param peers: number of distinct peer draws per computer, between zero and n
+    :param seed: local seed for the graph draw
+    :return: NetworkX DiGraph. An arc from A to B means that A connects to B.
+    """
+
+    _count(n, 'n')
+    _probability(servers)
+    _count(hubs, 'hubs', 1)
+    _count(peers, 'peers', maximum=n)
+    rng = nx.utils.create_py_random_state(seed)
+    graph = nx.empty_graph(n, create_using=nx.DiGraph)
+    chances = [.9 / (1 + (rank / hubs) ** 2) for rank in range(round(servers * n))]
+    for u in graph:
+        links = [v for v, chance in enumerate(chances) if rng.random() < chance]
+        links.extend(rng.sample(range(n), peers))
+        graph.add_edges_from((u, v) for v in links if u != v)
     return graph
 
 
@@ -730,7 +760,8 @@ models = {
     'CL': expected_degree,
     'RGG': geometric,
     'SBM': block_model,
-    'DCSBM': degree_corrected_block
+    'DCSBM': degree_corrected_block,
+    'ENT': enterprise
 }
 
 datasets = {

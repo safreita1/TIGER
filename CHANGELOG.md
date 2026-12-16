@@ -77,6 +77,10 @@ and the difference between current and original graph size.
   and two block models.
   Check generator parameters and preserve isolated ring vertices on older
   NetworkX versions. Parallel bridge fixtures support explicit simple projection.
+- Estimate the probability of reaching a target in a graph with
+  [lateral movement](docs/source/lateral.rst). Use fixed access sets or
+  sample them with `place_credentials`. Generate directed synthetic
+  networks with `graph_loader("ENT", n=500, seed=17)`.
 - Model mixed outages, route and polygon exposure, fragility, support delays,
   selected-trip cascade load, site capacity and operating restrictions.
   Timelines support attribute changes, site repairs and external solver callbacks.
