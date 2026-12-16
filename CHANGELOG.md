@@ -81,6 +81,10 @@ and the difference between current and original graph size.
   [lateral movement](docs/source/lateral.rst). Use fixed access sets or
   sample them with `place_credentials`. Generate directed synthetic
   networks with `graph_loader("ENT", n=500, seed=17)`.
+- Run `lateral_movement` on directed or undirected timelines. Combine
+  disruptions, blocks, monitors and repairs, then score plans with `reached`,
+  `caught` and `compromised_count`. The [LANL comparison](docs/source/lateral.rst#comparing-account-layouts-on-the-lanl-graph)
+  reports outcomes across 12 batches for each of four layouts.
 - Model mixed outages, route and polygon exposure, fragility, support delays,
   selected-trip cascade load, site capacity and operating restrictions.
   Timelines support attribute changes, site repairs and external solver callbacks.

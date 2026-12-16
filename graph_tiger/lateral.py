@@ -223,13 +223,18 @@ class LateralMovement(Simulation):
         if node in self.targets:
             self.outcome = 'reached'
 
-    def run_step(self):
+    def run_step(self, graph=None):
         """Move to a target if possible and otherwise to a computer picked by the chosen method.
 
+        :param graph: optional current topology after timeline edits and transmission blocks
         :return: None. Updates the compromised computers and the outcome of the attack.
         """
         if self.outcome != 'active':
             return
+        if graph is not None:
+            # Only surviving sites contribute links. Earlier visits still count.
+            self.graph = graph
+            self.connected = {v for u in self.compromised if u in graph for v in graph[u]}
         options = (self.connected & self.opened).difference(self.compromised)
         options = sorted(options & self.targets or options, key=self.node_index.get)
         if not options:
@@ -238,6 +243,9 @@ class LateralMovement(Simulation):
             self.outcome = 'caught'
         else:
             weights = self.weights and [self.weights[v] for v in options]
+            # New links can make previously isolated, zero-degree sites eligible.
+            if weights and not any(weights):
+                weights = None
             self._compromise(self.random.choices(options, weights)[0])
 
     def track_simulation(self, step):

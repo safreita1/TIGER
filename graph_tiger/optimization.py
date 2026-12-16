@@ -1,6 +1,6 @@
 """Bounded searches over graph interventions scored by the public evaluator."""
 
-from itertools import combinations, islice
+from itertools import combinations, islice, permutations
 import math
 from numbers import Integral
 from random import Random
@@ -39,10 +39,11 @@ def _pool(graph, action, mode, candidates):
         return
 
     edges = list(graph.edges)
+    pairs = permutations if graph.is_directed() else combinations
     if action in ['add_edge', 'remove_edge', 'protect_edge']:
         key = {'add_edge': 'added', 'remove_edge': 'removed', 'protect_edge': 'protected_edges'}[action]
         if candidates is None:
-            candidates = ((u, v) for u, v in combinations(graph, 2)
+            candidates = ((u, v) for u, v in pairs(graph, 2)
                           if not graph.has_edge(u, v)) if action == 'add_edge' else edges
         for u, v in candidates:
             if u == v or u not in graph or v not in graph:
@@ -83,13 +84,13 @@ def _pool(graph, action, mode, candidates):
                     if w != anchor and not graph.has_edge(anchor, w):
                         yield {'removed': [(anchor, other)], 'added': [(anchor, w)]}
     else:
-        for u, v in combinations(graph, 2):
+        for u, v in pairs(graph, 2):
             if not graph.has_edge(u, v):
                 for edge in edges:
                     yield {'removed': [edge], 'added': [(u, v)]}
 
 
-def _combine(actions):
+def _combine(actions, edge_key=frozenset):
     """Merge simultaneous actions, rejecting duplicate removals and additions."""
 
     group = {}
@@ -100,7 +101,7 @@ def _combine(actions):
     for key, values in group.items():
         if key in ['attributes', 'capacity']:
             continue
-        unique = set(values) if key.endswith('nodes') or key in ['monitors', 'relays'] else {frozenset(e) for e in values}
+        unique = set(values) if key.endswith('nodes') or key in ['monitors', 'relays'] else {edge_key(e) for e in values}
         if len(unique) != len(values):
             return None
     if 'attributes' in group:
@@ -109,7 +110,7 @@ def _combine(actions):
     return group
 
 
-def _sets(pool, budget, cost, scores, sign, exact, width, limit):
+def _sets(pool, budget, cost, scores, sign, exact, width, limit, edge_key):
     """Enumerate unordered sets by original index, optionally pruning each layer."""
 
     frontier = [((), 0)]
@@ -126,7 +127,7 @@ def _sets(pool, budget, cost, scores, sign, exact, width, limit):
                 if total > budget:
                     continue
                 subset = indices + (i,)
-                group = _combine([pool[j] for j in subset])
+                group = _combine([pool[j] for j in subset], edge_key)
                 if group is None:
                     continue
                 actions = [group] if width or not exact or total == budget else None
@@ -234,12 +235,12 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
              scenarios=None, aggregate=None, at=None, seed=None, backend='cpu',
              max_evaluations=100000, numerics=None, trials=1, beam_width=10,
              reducers=None, edge_fields=None, edge_attributes=None, floors=None, n_jobs=1):
-    """Select a replayable plan on a bounded, simple, undirected graph.
+    """Select a replayable plan on a bounded simple graph.
 
-    :param graph: graph to preserve throughout the search
+    :param graph: graph to preserve throughout the search. Directed graphs require lateral movement timelines.
     :param action: remove_node, remove_edge, add_edge, rewire_edge, protect_node, protect_edge or portfolio
     :param budget: nonnegative integer cost limit
-    :param objective: registered scalar or graph callback
+    :param objective: registered scalar, process output or graph callback
     :param direction: maximize or minimize
     :param method: ranked, greedy, joint, edgerewire or miobi
     :param mode: replacement, fixed_endpoint or degree_preserving for rewire_edge
@@ -270,8 +271,11 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     """
 
     jobs = workers(n_jobs, backend)
-    graph, fields = _validate_graph(graph, edge_fields)
-    resolve = attribute_source(edge_attributes, fields)
+    graph, fields, scenarios = _validate_graph(graph, edge_fields, scenarios)
+    resolve = attribute_source(edge_attributes, fields, graph.is_directed())
+    edge_key = tuple if graph.is_directed() else frozenset
+    if graph.is_directed() and action == 'rewire_edge' and mode != 'replacement':
+        raise ValueError('directed rewiring requires replacement mode')
     if action not in ['remove_node', 'remove_edge', 'add_edge', 'rewire_edge',
                       'protect_node', 'protect_edge', 'portfolio']:
         raise ValueError('unknown action')
@@ -349,9 +353,6 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
 
     if candidates is not None:
         candidates = _snapshot(list(islice(candidates, max_evaluations + 1)))
-    if scenarios is not None and not isinstance(scenarios, dict):
-        scenarios = list(scenarios)
-    scenarios = _snapshot(scenarios)
     measure_options = _snapshot(measure_options)
     floors = _snapshot(floors)
     if not isinstance(objective, str) and not callable(objective):
@@ -548,7 +549,8 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     elif method == 'joint' and (priced or action == 'portfolio' or solver == 'beam'):
         pool = pool_for(graph) if size else []
         width = beam_width if solver == 'beam' else None
-        for group, total, value in _sets(pool, budget, cost, scores, sign, spend == 'exact', width, max_evaluations):
+        for group, total, value in _sets(pool, budget, cost, scores, sign, spend == 'exact', width,
+                                         max_evaluations, edge_key):
             if (spend == 'exact' and not selected) or improves(value):
                 selected, best, spent = [group], value, total
         metadata['optimal'] = (width is None and not metadata['skipped'] and math.isfinite(best)
@@ -567,7 +569,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
         for k in sizes:
             if k == 0 or k > len(pool):
                 continue
-            groups = map(_combine, combinations(pool, k))
+            groups = (_combine(items, edge_key) for items in combinations(pool, k))
             for group, value in scores((group, [group]) for group in groups if group is not None):
                 if value is None:
                     continue
@@ -584,7 +586,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
             if method != 'ranked' or ranking is None:
                 pool = pool_for(current) if candidates is None else pool_for(graph)
                 if step and (candidates is not None or action.startswith('protect_')):
-                    pool = [move for move in pool if _combine(selected + [move]) is not None]
+                    pool = [move for move in pool if _combine(selected + [move], edge_key) is not None]
                 if priced or action == 'portfolio':
                     pool = [move for move in pool if move not in selected and move['cost'] <= budget - spent]
                 if method == 'miobi' and pool:
@@ -627,7 +629,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                 if move.get('cost', cost) > budget - spent:
                     continue
                 if method == 'ranked' and step:
-                    if _combine(selected + [move]) is None:
+                    if _combine(selected + [move], edge_key) is None:
                         continue
                     value = score(selected + [move])
                     if value is None:

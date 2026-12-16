@@ -23,7 +23,7 @@ cascading failures and lateral movement.
 
 * [Measure vulnerability and robustness](https://graph-tiger.readthedocs.io/en/latest/robustness.html) through connectivity, path lengths, redundancy and service.
 * [Simulate epidemics](https://graph-tiger.readthedocs.io/en/latest/epidemics.html), [information diffusion](https://graph-tiger.readthedocs.io/en/latest/influence.html), [cascading failures](https://graph-tiger.readthedocs.io/en/latest/cascades.html) and [lateral movement](https://graph-tiger.readthedocs.io/en/latest/lateral.html).
-* [Compare failures and attacks](https://graph-tiger.readthedocs.io/en/latest/disruptions.html) and [test defenses](https://graph-tiger.readthedocs.io/en/latest/defenses.html) under the same disruptions.
+* [Compare failures and attacks](https://graph-tiger.readthedocs.io/en/latest/disruptions.html) and [test defenses](https://graph-tiger.readthedocs.io/en/latest/defenses.html) under the same disruptions. Use a [timeline](https://graph-tiger.readthedocs.io/en/latest/lateral.html#lateral-timeline) to evaluate and optimize a response during lateral movement.
 * [Optimize network design](https://graph-tiger.readthedocs.io/en/latest/optimize-measures.html) by choosing links, rewiring a network or allocating a budget.
 * [Visualize changes](https://graph-tiger.readthedocs.io/en/latest/figures.html) and [repeat experiments](https://graph-tiger.readthedocs.io/en/latest/experiment-design.html) across networks and scenarios.
 

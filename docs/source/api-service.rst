@@ -81,7 +81,7 @@ directly for :doc:`directed graphs <graph-support>`.
 An undirected link always shares its capacity. Here ``delivery`` reads
 the attribute named ``capacity`` by default. For a different name,
 map it with :ref:`edge_fields <edge-weight-roles>` as in the first example.
-Plans in ``evaluate`` and ``optimize`` require an undirected graph.
+Directed plans support :ref:`lateral movement timelines <lateral-timeline>`.
 
 .. _service-history-example:
 

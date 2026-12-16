@@ -6,9 +6,9 @@ the meaning of their weights and whether the graph must stay connected. A
 failure can change which measures are defined even if the original graph
 met every requirement.
 
-For example, ``pair_service`` can follow one-way streets, but ``evaluate``
-requires an undirected graph even when the requested score alone supports
-both graph types.
+For example, a :ref:`lateral movement timeline <lateral-timeline>`
+can follow one-way links. A measure or policy used in that timeline
+must also support directed graphs.
 
 Use these tables for **simple NetworkX graphs without loops on the CPU**.
 A directed graph is **strongly connected** if every ordered pair has
@@ -198,11 +198,11 @@ Selectors and simulations
 --------------------------
 
 A selector returns a choice on the current graph. A simulation also
-updates and scores the network. Only the standalone NetMelt and NetGel
+updates and scores the network. Only the NetMelt and NetGel
 selectors accept directed inputs. They require a nonempty, connected
 graph, or a strongly connected digraph, **after discarding zero-strength
 edges for the connectivity test**. This requirement still applies at
-a zero budget. Excluding failed links in NetGel requires undirected pairs.
+a zero budget. NetGel excludes failed arcs in their original direction.
 
 .. list-table::
    :header-rows: 1
@@ -324,9 +324,12 @@ node-selection policy cannot be applied to its arcs.
 Failures, plans and searches
 -----------------------------
 
-``sample_failures``, ``nearby_groups``, ``rewired_graph``, ``evaluate``
-and ``optimize`` all require undirected graphs. They accept disconnected
-inputs subject to the rules below. A graph made by a generator or
+The functions ``sample_failures``, ``nearby_groups`` and ``rewired_graph``
+require undirected graphs. In ``evaluate`` and ``optimize``, directed
+graphs are supported when every scenario runs lateral movement.
+Use directed arcs for additions, removals, protection, blocking and
+repairs. Directed rewiring uses ``replacement`` mode. Component checks
+use weak connectivity. A graph made by a generator or
 imported by a dataset loader can have its own conventions. See
 :doc:`catalog` for dataset projections.
 
@@ -343,8 +346,9 @@ imported by a dataset loader can have its own conventions. See
   split observations. Use ``"largest_component"`` to restrict the
   observed graph. Equal sizes favor the first component in node
   order. Reference-based denominators can still include omitted vertices.
-* **Timelines.** The undirected requirement applies even if the standalone
-  process accepts directed contacts. SIS and SIR report ``infected_count``,
+* **Timelines.** Lateral movement reports ``reached``, ``caught`` and
+  ``compromised_count``. Other timelines require undirected graphs.
+  SIS and SIR report ``infected_count``,
   ``peak_infected``, ``prevalence`` and ``recovered_count``. Influence models
   report ``active_count`` for the tracked state. Local load sharing reports
   ``served_load``, ``lost_load`` and ``pending_load``. Crucitti reports

@@ -79,7 +79,8 @@ On the CPU, directed inputs to ``run_measure`` support ``spectral_radius``,
 ``diameter``, ``average_distance`` and ``average_inverse_distance``.
 The structural keys ``specified_pair_reachability``, ``disjoint_paths``
 and ``modularity`` also support directed graphs, as do the scalar
-fields of ``delivery``. Plans require simple undirected graphs.
+fields of ``delivery``. Directed plans require
+:ref:`lateral movement timelines <lateral-timeline>`.
 
 The spectral radius is the maximum eigenvalue modulus. Its computation uses the
 strong components of the positive-strength graph. The normalized radius

@@ -32,7 +32,7 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     :param seed: sets the seed in order to obtain reproducible defense runs
     :param backend: cpu, gpu, or auto for supported centrality methods
     :param min_gpu_nodes: auto-selection threshold
-    :param excluded: unavailable undirected links that cannot be rebuilt
+    :param excluded: unavailable links that cannot be rebuilt. Arc order matters on a directed graph.
     :return: list of protected nodes or a dictionary of added pairs, removed pairs for rewires
         and attributes for new edges when requested
     """
@@ -61,9 +61,8 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
 
     options = {}
     if category == 'edge' and excluded:
-        if graph.is_directed():
-            raise ValueError('excluded links require an undirected graph')
-        options['excluded'] = {frozenset(edge) for edge in excluded}
+        edge_key = tuple if graph.is_directed() else frozenset
+        options['excluded'] = {edge_key(edge) for edge in excluded}
     if method.startswith('add_edge'):
         n = len(graph)
         possible = n * (n - 1) if graph.is_directed() else n * (n - 1) // 2

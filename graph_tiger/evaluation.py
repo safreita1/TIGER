@@ -24,7 +24,7 @@ from graph_tiger.service import _positive, _trips
 
 _PROCESS_OUTPUTS = {'infected_count', 'peak_infected', 'prevalence', 'recovered_count', 'lost_load',
                     'served_load', 'pending_load', 'network_efficiency', 'original_pair_efficiency',
-                    'active_count', 'detected_at'}
+                    'active_count', 'detected_at', 'reached', 'compromised_count', 'caught'}
 
 
 class _Infeasible(ValueError):
@@ -70,18 +70,33 @@ def _fingerprint(graph, edge_fields=None):
     """Identify the reference topology and the tie-breaking node order."""
 
     order = {v: i for i, v in enumerate(graph)}
-    edges = sorted((min(order[u], order[v]), max(order[u], order[v])) for u, v in graph.edges)
+    if graph.is_directed():
+        edges = sorted((order[u], order[v]) for u, v in graph.edges)
+    else:
+        edges = sorted((min(order[u], order[v]), max(order[u], order[v])) for u, v in graph.edges)
     fields = edge_fields or {}
     keys = sorted(set(fields.values()) | {fields.get('capacity', 'capacity')})
     nodes = list(graph)
     edges = [(i, j, tuple(graph[nodes[i]][nodes[j]].get(key) for key in keys)) for i, j in edges]
-    return sha256(repr((tuple(graph), edges)).encode('utf8')).hexdigest()
+    topology = (tuple(graph), edges)
+    if graph.is_directed():
+        topology = ('directed', topology)
+    return sha256(repr(topology).encode('utf8')).hexdigest()
 
 
-def _validate_graph(graph, edge_fields=None):
-    if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph):
-        raise ValueError('plans require a simple undirected graph')
-    return validated_graph(graph, edge_fields)
+def _validate_graph(graph, edge_fields, scenarios):
+    if graph.is_multigraph() or nx.number_of_selfloops(graph):
+        raise ValueError('plans require a simple graph without loops')
+    if scenarios is not None and not isinstance(scenarios, dict):
+        scenarios = list(scenarios)
+    scenarios = _snapshot(scenarios)
+    if graph.is_directed():
+        cases = [scenarios] if isinstance(scenarios, dict) else scenarios
+        starts = ([event['start'] for event in case.get('timeline', []) if 'start' in event] for case in cases or [])
+        if not cases or any(models != ['lateral_movement'] for models in starts):
+            raise ValueError('plans require a simple undirected graph except for lateral movement timelines')
+    graph, fields = validated_graph(graph, edge_fields)
+    return graph, fields, scenarios
 
 
 def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=None, state=None):
@@ -91,6 +106,7 @@ def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=Non
         raise ValueError('unknown connectivity rule')
     fields = edge_fields or {}
     capacity = fields.get('capacity', 'capacity')
+    edge_key = tuple if graph.is_directed() else frozenset
     for action in actions:
         allowed = {'removed_nodes', 'removed', 'added', 'cost', 'protected_nodes', 'protected_edges',
                    'capacity', 'attributes', 'relays', 'repaired', 'repaired_nodes', 'blocked_nodes', 'blocked_edges', 'monitors'}
@@ -111,12 +127,13 @@ def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=Non
             raise ValueError('each relay needs an incident link')
         if len(set(nodes)) != len(nodes) or not set(nodes) <= set(graph):
             raise _Infeasible('removed nodes must be distinct operating nodes')
-        if set(nodes) & protected[0] or any(frozenset(e) in protected[1] for e in removed):
+        if set(nodes) & protected[0] or any(edge_key(e) in protected[1] for e in removed):
             raise _Infeasible('a protected asset cannot be retired')
-        if any(frozenset(e) in unavailable for e in added):
+        if any(edge_key(e) in unavailable for e in added):
             raise _Infeasible('failed edges require explicit repair')
 
-        before = list(nx.connected_components(graph)) if connectivity == 'preserve' else []
+        topology = graph.to_undirected(as_view=True) if graph.is_directed() else graph
+        before = list(nx.connected_components(topology)) if connectivity == 'preserve' else []
         graph.remove_nodes_from(nodes)
         graph.add_nodes_from(relays)
         if state is not None:
@@ -135,7 +152,7 @@ def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=Non
                     graph[u][v].update(data)
                     del state['incident'][edge]
         for u, v in action.get('repaired', []):
-            key = frozenset((u, v))
+            key = edge_key((u, v))
             if key not in unavailable or u not in graph or v not in graph:
                 raise _Infeasible('repair requires a failed link with surviving endpoints')
             graph.add_edge(u, v)
@@ -162,7 +179,7 @@ def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=Non
                 if not (graph.has_edge(*item) if edge else item in graph):
                     raise _Infeasible('blocking and detection require operating assets')
                 if state is not None:
-                    state[key].add(frozenset(item) if edge else item)
+                    state[key].add(edge_key(item) if edge else item)
         for node in action.get('protected_nodes', []):
             if node not in graph:
                 raise _Infeasible('protection requires an operating node')
@@ -170,22 +187,23 @@ def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=Non
         for edge in action.get('protected_edges', []):
             if not graph.has_edge(*edge):
                 raise _Infeasible('protection requires an operating edge')
-            protected[1].add(frozenset(edge))
+            protected[1].add(edge_key(edge))
 
-        if connectivity == 'require' and (not graph or not nx.is_connected(graph)):
+        if connectivity == 'require' and (not graph or not nx.is_connected(topology)):
             raise _Infeasible('the decision must leave a connected graph')
         for component in before:
             survivors = component.difference(nodes)
-            if survivors and not survivors <= nx.node_connected_component(graph, next(iter(survivors))):
+            if survivors and not survivors <= nx.node_connected_component(topology, next(iter(survivors))):
                 raise _Infeasible('the decision separates previously connected survivors')
 
 
 def _observations(graph, reference, metrics, disconnected, prepared, seed, backend, outcomes,
                   fields):
-    if disconnected == 'raise' and (not graph or not nx.is_connected(graph)):
+    topology = graph.to_undirected(as_view=True) if graph.is_directed() else graph
+    if disconnected == 'raise' and (not graph or not nx.is_connected(topology)):
         raise ValueError('measurement requires a connected graph')
     if disconnected == 'largest_component' and graph:
-        graph = graph.subgraph(max(nx.connected_components(graph), key=len)).copy()
+        graph = graph.subgraph(max(nx.connected_components(topology), key=len)).copy()
 
     scores, status = {}, {}
     cache = {}
@@ -302,7 +320,7 @@ class _Coupling:
         return nodes, edges
 
 
-def _start_process(graph, event, seed, backend, fields):
+def _start_process(graph, event, seed, backend, fields, reference):
     """Initialize one existing TIGER model without an implicit second trigger."""
 
     from graph_tiger.cascading import Cascading
@@ -319,7 +337,20 @@ def _start_process(graph, event, seed, backend, fields):
             raise ValueError('unknown cascade option')
         return Cascading(graph, attack=None, k_a=0, **common, **options)
     if backend == 'gpu':
-        raise ValueError('timed epidemic and influence steps require the CPU')
+        raise ValueError('timed epidemic, influence and lateral movement steps require the CPU')
+    if model == 'lateral_movement':
+        from graph_tiger.lateral import LateralMovement
+
+        if set(options) - {'method', 'hygiene', 'credentials', 'source', 'targets', 'steal', 'detection'}:
+            raise ValueError('unknown lateral movement option')
+        # Keep the initial draw fixed across plans, even if a site failed before start.
+        if any(v not in reference for v in graph):
+            reference = nx.compose(reference, graph)
+        process = LateralMovement(reference, runs=1, steps=1, seed=seed, _prepare_plots=False, **options)
+        if process.compromised[0] not in graph:
+            process.compromised.clear()
+            process.outcome = 'unavailable'
+        return process
     if model in ['SIS', 'SIR']:
         if set(options) - {'infected', 'b', 'c', 'd'}:
             raise ValueError('unknown epidemic option')
@@ -348,6 +379,10 @@ def _advance(current, process):
     if model == 'local_load_sharing':
         process.failed.update(set(process.graph_og) - set(current))
         return process.run_local_load_sharing_step()
+
+    if model == 'lateral_movement':
+        process.run_step(current)
+        return set()
 
     process.graph = current
     if model == 'motter_lai':
@@ -384,6 +419,9 @@ def _outcomes(process, graph):
         return {'infected_count': infected, 'peak_infected': process.peak_infected,
                 'prevalence': infected / len(graph) if graph else None,
                 'recovered_count': len(process.vaccinated.intersection(graph))}
+    if model == 'lateral_movement':
+        return {'reached': int(process.outcome == 'reached'), 'compromised_count': len(process.compromised),
+                'caught': int(process.outcome == 'caught')}
     if model == 'local_load_sharing':
         return {'lost_load': process.lost_load,
                 'served_load': sum(process.load[v] for v in graph),
@@ -416,12 +454,16 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
     rng = Random(seed)
     actions = plan.get('actions', [])
     capacity = fields.get('capacity', 'capacity')
-    resolve = attribute_source(edge_attributes, fields)
+    resolve = attribute_source(edge_attributes, fields, graph.is_directed())
+    edge_key = tuple if graph.is_directed() else frozenset
 
     def fail_node(node):
         state['failed_nodes'][node] = dict(current.nodes[node])
-        for u, v, data in current.edges(node, data=True):
-            state['incident'][frozenset((u, v))] = dict(data)
+        incident = current.edges(node, data=True)
+        if current.is_directed():
+            incident = chain(incident, current.in_edges(node, data=True))
+        for u, v, data in incident:
+            state['incident'][edge_key((u, v))] = dict(data)
         current.remove_node(node)
 
     def process_outcomes():
@@ -484,6 +526,8 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
             active = getattr(process, 'infected', getattr(process, 'active', set()))
             if process.prm['model'] in ['competitive_cascade', 'voter']:
                 active = {v for v in current if process.state[v] == process.prm['tracked_state']}
+            if process.prm['model'] == 'lateral_movement':
+                active = process.compromised
             if state['monitors'].intersection(current, active or set()):
                 detected = clock
         if trace:
@@ -513,7 +557,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                     raise ValueError('trips require known endpoints')
                 options['trips'] = [(u, v, d) for u, v, d in trips if u in current and v in current]
             if event['start'] != 'coupled':
-                process = _start_process(current, options, seed, backend, fields)
+                process = _start_process(current, options, seed, backend, fields, graph)
             elif len(options) != 1:
                 raise ValueError('unknown coupled option')
             if event['start'] == 'crucitti':
@@ -550,7 +594,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                         current.nodes[node].update(_callback_copy(data, current))
                 else:
                     u, v = asset
-                    if current.has_edge(u, v) and frozenset(asset) not in protected[1]:
+                    if current.has_edge(u, v) and edge_key(asset) not in protected[1]:
                         attrs = current[u][v]
                         attrs.update(_callback_copy(data, current))
                         attrs.update(validate_data(attrs, fields))
@@ -577,7 +621,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                     continue
                 if capacity not in current[u][v]:
                     raise ValueError('degradation requires edge capacities')
-                if frozenset((u, v)) not in protected[1]:
+                if edge_key((u, v)) not in protected[1]:
                     current[u][v][capacity] = native_number(current[u][v][capacity]) * native_number(fraction)
                     validate_data(current[u][v], fields)
                     if local_routes is not None:
@@ -605,9 +649,11 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                 operating = current
                 if state['blocked_nodes'] or state['blocked_edges']:
                     if model in ['motter_lai', 'crucitti', 'local_load_sharing', 'coupled']:
-                        raise ValueError('transmission blocking requires diffusion or influence')
+                        raise ValueError('transmission blocking requires diffusion, influence or lateral movement')
                     operating = current.copy()
                     operating.remove_edges_from(list(operating.edges(state['blocked_nodes'])))
+                    if operating.is_directed():
+                        operating.remove_edges_from(list(operating.in_edges(state['blocked_nodes'])))
                     operating.remove_edges_from([tuple(edge) for edge in state['blocked_edges']])
                 if coupling is None and model in ['motter_lai', 'crucitti']:
                     seen[cascade_state()] = clock
@@ -616,7 +662,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                     failed.update(_advance(operating, process))
                 for u, v in links:
                     if current.has_edge(u, v):
-                        unavailable[frozenset((u, v))] = dict(current[u][v])
+                        unavailable[edge_key((u, v))] = dict(current[u][v])
                         current.remove_edge(u, v)
                 if links and local_routes is not None:
                     local_routes.remove_edges_from(links)
@@ -656,7 +702,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                     u, v = asset
                     if u not in state['reference'] or v not in state['reference'] or u == v:
                         raise ValueError('invalid edge endpoints in scenario')
-                    edge = frozenset(asset)
+                    edge = edge_key(asset)
                     # A site lost to overload or retirement can still have
                     # pending load even though it is no longer in current.
                     pending = (local_routes is not None and (u not in current or v not in current)
@@ -703,6 +749,8 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
         termination = 'stable' if period == 1 else 'cycle'
     elif process is not None and process.prm['model'] in ['SIS', 'SIR'] and outcomes['infected_count'] == 0:
         termination = 'extinct'
+    elif process is not None and process.prm['model'] == 'lateral_movement' and process.outcome != 'active':
+        termination = process.outcome
     if process is not None and process.prm['model'] == 'crucitti':
         n = len(graph)
         outcomes['original_pair_efficiency'] = (outcomes['network_efficiency'] * len(current) *
@@ -716,9 +764,9 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
              edge_fields=None, edge_attributes=None, n_jobs=1):
     """Replay an ordered plan on independent copies and measure final outcomes.
 
-    :param graph: simple undirected NetworkX graph
+    :param graph: simple NetworkX graph. Directed graphs require lateral movement timelines.
     :param plan: result of optimize, or a dictionary with an actions list
-    :param metrics: scalar names or graph callbacks, defaults to largest component
+    :param metrics: scalar names or graph callbacks. Defaults to largest component, or reached on a digraph.
     :param scenarios: fixed outages or ordered timelines, optionally weighted
     :param aggregate: mean (weighted), min or max, required for multiple cases
     :param at: name of the decision slot, inferred for a single slot
@@ -747,7 +795,8 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     if backend is None:
         backend = metadata.get('backend', 'cpu')
     jobs = workers(n_jobs, backend)
-    graph, fields = _validate_graph(graph, metadata.get('edge_fields') if edge_fields is None else edge_fields)
+    fields = metadata.get('edge_fields') if edge_fields is None else edge_fields
+    graph, fields, scenarios = _validate_graph(graph, fields, scenarios)
     if 'edge_fields' in metadata and fields != metadata['edge_fields']:
         raise ValueError('replay requires the original edge_fields')
     if 'reference' in metadata and metadata['reference'] != _fingerprint(graph, fields):
@@ -762,7 +811,8 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         measure_options = metadata.get('measure_options', {})
     else:
         measure_options = _snapshot(measure_options)
-    metrics = ['largest_connected_component'] if metrics is None else metrics
+    if metrics is None:
+        metrics = ['reached' if graph.is_directed() else 'largest_connected_component']
     if isinstance(metrics, str) or callable(metrics):
         metrics = [metrics]
     metrics = list(metrics)
@@ -809,7 +859,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     if not metrics:
         raise ValueError('supply at least one metric')
     cases = [{}] if scenarios is None else scenarios
-    cases = _snapshot([cases] if isinstance(cases, dict) else list(cases))
+    cases = [cases] if isinstance(cases, dict) else cases
     if not cases or (len(cases) > 1 and aggregate is None):
         raise ValueError('supply scenarios and an explicit aggregate for multiple cases')
     if aggregate not in [None, 'mean', 'min', 'max']:

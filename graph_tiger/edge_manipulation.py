@@ -193,7 +193,7 @@ def get_edge_netgel(graph, k=3, edge_fields=None, edge_attributes=None, excluded
 
     :param graph: connected simple graph or strongly connected simple digraph
     :param k: number of nonedges to select for addition
-    :param excluded: failed undirected links that cannot be added
+    :param excluded: failed links that cannot be added. Arc order matters on a directed graph.
     :return: list of edge tuples in descending first-order spectral impact
     """
 
@@ -202,9 +202,8 @@ def get_edge_netgel(graph, k=3, edge_fields=None, edge_attributes=None, excluded
     _validate_graph(graph)
     n = len(graph)
     possible = n * (n - 1) if graph.is_directed() else n * (n - 1) // 2
-    if excluded and graph.is_directed():
-        raise ValueError('excluded links require an undirected graph')
-    unavailable = {frozenset((u, v)) for u, v in (excluded or ())
+    edge_key = tuple if graph.is_directed() else frozenset
+    unavailable = {edge_key((u, v)) for u, v in (excluded or ())
                    if u in graph and v in graph and u != v and not graph.has_edge(u, v)}
     available = possible - graph.number_of_edges() - len(unavailable)
     if k > available:
@@ -255,7 +254,7 @@ def get_edge_netgel(graph, k=3, edge_fields=None, edge_attributes=None, excluded
             for j in target_ids:
                 if i == j or (not directed and i > j) or graph.has_edge(u, nodes[j]):
                     continue
-                if unavailable and frozenset((u, nodes[j])) in unavailable:
+                if unavailable and edge_key((u, nodes[j])) in unavailable:
                     continue
                 impact = left[i] * right[j]
                 if not directed:
@@ -273,8 +272,9 @@ def get_edge_netgel(graph, k=3, edge_fields=None, edge_attributes=None, excluded
 def _apply_edge_edit(graph, removed, added):
     """Validate a complete edit before changing the simulation-owned graph."""
 
+    edge_key = tuple if graph.is_directed() else frozenset
     for edges in (removed, added):
-        if len({frozenset(edge) for edge in edges}) != len(edges):
+        if len({edge_key(edge) for edge in edges}) != len(edges):
             raise ValueError('an edit cannot repeat an edge')
     for u, v in removed:
         if not graph.has_edge(u, v):

@@ -23,6 +23,12 @@ visited nodes in graph order) and ``outcome`` (``active``, ``reached``,
 expires. See `Outputs and history <simulations.html#outputs-and-history>`_
 for resets and averages.
 
+Use ``{"start": "lateral_movement"}`` in a :ref:`timeline <timeline-results>`
+to evaluate a sequence of attacks and defenses or optimize a response.
+Set the number of steps with ``advance``. Use ``trials`` for repeated runs
+and ``n_jobs`` for CPU workers. See :ref:`lateral-timeline` for a complete
+example and :ref:`lateral-lanl` for a comparison of account layouts.
+
 .. raw:: html
 
    <span id="module-lateral"></span>

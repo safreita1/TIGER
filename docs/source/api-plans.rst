@@ -51,8 +51,11 @@ Two settings determine what happens when a change splits the graph.
 Replay the plan on the same reference graph in the same node order.
 A plan from ``optimize`` supplies its edge mapping, measurement options, seed, trial
 count, aggregation rule, connectivity rule, observation scope and
-backend. Pass ``metrics`` and ``scenarios`` again. Without them,
-``evaluate`` measures the largest component with no further disruption.
+backend. Pass ``metrics`` and ``scenarios`` again. On an undirected graph
+the default score is the largest component. Directed plans require
+a lateral movement timeline in every scenario and default to ``reached``.
+Connectivity checks on a digraph use weak components. Movement follows
+the direction of each arc.
 
 A scenario can give ``remove_nodes`` and ``remove_edges`` after the decision,
 or a ``timeline`` of ordered single-operation dictionaries. Use ``decision``
@@ -134,6 +137,22 @@ yet lose different amounts of work. In that case, follow ``lost_load``.
   added link. For example, use ``{'added': [(0, 3)], 'attributes': [{'p': 0.4}]}``
   with ``edge_fields={'probability': 'p'}``. A competing message priority must list each message
   exactly once.
+* ``lateral_movement`` accepts ``source``, ``targets``, ``credentials``,
+  ``hygiene``, ``method``, ``steal`` and ``detection`` from :doc:`api-lateral`.
+  Each trial reports ``reached`` and ``caught`` as zero or one.
+  ``compromised_count`` counts all visits, including the source and
+  previously visited sites that have since failed. All three are valid
+  objectives. Pass ``seed`` and ``trials`` to the evaluator or optimizer.
+
+  The initial layout, source, targets and ranking use the reference
+  graph so a plan cannot silently change them. A missing source at
+  startup gives zero visits and termination ``unavailable``. A missing
+  target cannot be reached while offline. Repairs restore connectivity
+  and preserve prior visits. Each step considers links from operating
+  sites only. If all eligible sites had zero original degree,
+  ``id_node`` gives them equal weight. The first terminal outcome
+  (``reached``, ``caught`` or ``stuck``) persists. An unfinished trial
+  reports ``horizon``. See the :ref:`worked example <lateral-timeline>`.
 * ``coupled`` checks support requirements across networks. Use
   ``dependencies`` to name each target, its providers and the delay
   before failure. See :doc:`dependencies` for the update order.
@@ -271,7 +290,8 @@ Monitoring and responding
 An observation can trigger a decision during a run. A summary of the
 completed run can only score the decisions already made.
 
-* ``monitors`` records first infection or activation at a monitored site.
+* ``monitors`` records first observed infection, activation or compromise
+  at a monitored site. Monitoring alone does not stop a process.
   Set ``measure_options={'detection_delay': {'miss': 6}}`` to charge six
   time units for a miss. ``blocked_nodes`` and ``blocked_edges`` suppress
   transmission without deleting physical links. Protection blocks explicit

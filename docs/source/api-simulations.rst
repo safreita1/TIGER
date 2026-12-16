@@ -67,7 +67,8 @@ keeps ``None`` at a step if any run has an undefined observation.
   these outcomes.
 * :doc:`Lateral movement <api-lateral>` returns an indicator of whether a
   target has been reached by each step. Its mean is already a probability.
-  It accepts neither ``normalized=True`` nor a separate graph measure.
+  Use :ref:`a timeline <lateral-timeline>` to combine this indicator with
+  structural measures, attacks and defenses.
 
 Built-in plots convert ordinary component sizes and counts to fractions
 of the original population. They leave normalized curves unchanged.

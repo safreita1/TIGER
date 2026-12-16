@@ -59,6 +59,55 @@ reached on move three. The curve stays at one thereafter. The values
 in ``sim_info`` describe this one run. Use ``reset_simulation()`` before
 starting a fresh run.
 
+.. _lateral-timeline:
+
+Evaluating a defense during a run
+----------------------------------
+
+A site can remain connected while a restriction prevents movement
+through it. A timeline lets you measure both effects on the same graph.
+Each ``advance`` continues from the last visit and keeps the access
+already acquired.
+
+Consider a four-node line with one-way links. Every node is accessible
+under the same synthetic label, so a visit takes exactly one step.
+After one step, blocking the first link is too late. A block on the
+second link can still prevent arrival. Give the planner a budget of
+one block and compare the two choices.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.evaluation import evaluate
+   from graph_tiger.optimization import optimize
+
+   graph = nx.path_graph(4, create_using=nx.DiGraph)
+   access = {"a": {"stored": [0], "opens": [0, 1, 2, 3]}}
+   events = [{"start": "lateral_movement", "source": 0, "targets": [3],
+              "credentials": access, "steal": 1},
+             {"advance": 1}, {"decision": "response"}, {"advance": 2}]
+   scenario = {"timeline": events}
+   choices = [{"blocked_edges": [(0, 1)]}, {"blocked_edges": [(1, 2)]}]
+   plan = optimize(graph, "portfolio", 1, "reached", "minimize",
+                   candidates=choices, scenarios=scenario, seed=17)
+   result = evaluate(graph, plan, scenarios=scenario, trace="graph",
+                     metrics=["reached", "compromised_count"])
+   print(plan["before"], result["scores"])
+   assert plan["before"] == 1 and result["scores"]["reached"] == 0
+   assert result["scores"]["compromised_count"] == 2
+   assert result["cases"][0]["trace"][-1]["graph"].size() == 3
+
+The second block stops movement after two visits. All three physical
+links remain. In a stochastic experiment, set ``trials`` in ``optimize``
+to compare mean outcomes. Replay the plan with the same scenario
+to check its score.
+
+Use :doc:`attack and defense events <timelines>` to remove or protect
+sites, add links or rewire the graph. Protection prevents removal.
+A block prevents movement. A monitor records the first visit it
+observes. The :ref:`timeline API <timeline-results>` explains what
+happens when a site goes offline or returns.
+
 .. _lateral-generate:
 
 Starting from a generated network
@@ -151,14 +200,60 @@ Interpreting the estimates
 
 The model draws on the graph approach of
 `Freitas et al. (2020) <references.html#ref-freitas2020d2m>`_.
-Its placement rates are assumptions for comparing scenarios. The
-examples generate their own graphs and account labels. They do not
-reproduce the `Los Alamos study data <references.html#ref-kent2015cyber>`_
-or estimate the risk to a particular organization.
+Its placement rates are assumptions for comparing scenarios. Use
+several graph seeds to measure variation across networks. To isolate
+variation within one network, reuse the graph and vary the simulation seed.
 
-Use several graph seeds to measure variation across networks. To
-isolate variation within one network, reuse the graph and vary the
-simulation seed.
+.. _lateral-lanl:
+
+Comparing account layouts on the LANL graph
+--------------------------------------------
+
+Changing where accounts are available can change the arrival rate
+even when the connections stay fixed. We repeated a simulation on a
+30-day graph derived from the `Los Alamos laboratory dataset
+<references.html#ref-kent2015cyber>`_. All four conditions used the
+same 14,813 nodes, 223,399 directed links and nine targets. One used
+a fixed layout inferred from the anonymized records. The other three
+drew new layouts under each hygiene setting.
+
+.. list-table:: Arrival by step 3,000
+   :header-rows: 1
+
+   * - Layout
+     - Arrivals / trials
+     - Arrival rate
+     - Standard deviation across batches
+   * - Inferred
+     - 1,133 / 3,600
+     - 31.5%
+     - 5.3 percentage points
+   * - Low
+     - 1,392 / 3,600
+     - 38.7%
+     - 7.1 percentage points
+   * - Medium
+     - 698 / 3,600
+     - 19.4%
+     - 9.3 percentage points
+   * - High
+     - 4 / 3,600
+     - 0.1%
+     - 0.3 percentage points
+
+The inferred and medium layouts differ by 12.1 percentage points.
+The last column measures variation across 12 batches. For the generated
+layouts it includes variation in placement as well as in movement.
+These are simulated arrivals. The records alone cannot establish the
+probability of an actual incident.
+
+Each batch used 100 trials per movement rule, with ``steal=0.5`` and
+``detection=0.01``. The three rules received equal weight. The
+:download:`study script <../../tests/reproduction/lateral/lanl.py>`
+uses the public TIGER APIs and preserves the study's random draws.
+It requires the prepared graph, target set and anonymized layout.
+The repository includes aggregate counts and a synthetic test. The
+underlying records and node assignments stay local.
 
 .. rst-class:: practice
 

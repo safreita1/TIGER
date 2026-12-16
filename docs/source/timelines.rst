@@ -173,6 +173,10 @@ load can give different answers.
      - Supply ``message_seeds`` or ``initial_state`` respectively.
        A voter step is one asynchronous update.
      - ``active_count`` for ``tracked_state``
+   * - :ref:`lateral_movement <lateral-timeline>`
+     - Specify a source, targets and access sets or use the defaults.
+       Each step visits at most one new site on the current graph.
+     - ``reached``, ``compromised_count``, ``caught``
    * - ``motter_lai``
      - A nonnegative margin ``r`` fixes capacities. Subsequent node
        failures remove overloaded sites.
@@ -191,10 +195,12 @@ load can give different answers.
        accompany a built-in process on CPU.
      - Structural measures and named ``solver_`` outputs
 
-A ``monitors`` action records the first observed infection or activation.
+A ``monitors`` action records the first observed infection, activation
+or compromise. An observation is separate from the random event
+that ends a lateral movement trial with ``caught``.
 Request ``detected_at``, or ``detection_delay`` with a nonnegative ``miss``
-penalty in ``measure_options``. Transmission blocks apply to epidemics and
-influence, and are invalid during cascade advances. For a custom outcome
+penalty in ``measure_options``. Transmission blocks apply to epidemics,
+influence and lateral movement. Cascade advances reject them. For a custom outcome
 use ``reducers={'name': callable}`` and request ``'name'`` as a metric.
 The reducer receives a trial history even when ``trace=False``.
 
@@ -211,6 +217,10 @@ check what that class does at the start of a run.
   a node attack if you choose an attack selector. Local load sharing
   also accepts ``initial_failures``. Only the direct class accepts
   ``legacy_redistribution``.
+* ``LateralMovement`` returns the same arrival indicator as ``reached``.
+  To reproduce a trial directly, pass its recorded seed to the class.
+  Use timeline ``attack`` and ``defense`` events for interventions.
+  The movement rule in ``method`` controls visits within the process.
 * ``Diffusion`` returns infected counts for SIS and recovered counts for
   SIR. Use ``infected_count`` in both timelines to compare infections.
 
