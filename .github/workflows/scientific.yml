@@ -34,8 +34,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install '.[test]' -c tests/constraints.txt
@@ -49,7 +49,7 @@ jobs:
       - run: python -m tests.performance.search_cost search-cost.csv
       - run: python -m tests.performance.quality quality.csv
       - run: python -m tests.reproduction.netshield.run > netshield.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: cohort-checks
           path: |
@@ -67,10 +67,10 @@ jobs:
     runs-on: [self-hosted, linux, x64, research]
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Run input checks, selection and independent replay
@@ -113,10 +113,10 @@ jobs:
     runs-on: [self-hosted, linux, x64, gpu]
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
       - run: python -m pip install -e '.[test,visualization,gpu-cu13]' -r docs/requirements.txt
@@ -128,7 +128,7 @@ jobs:
         run: |
           python -m sphinx -W -b html docs/source docs/_build/html
           python docs/check_examples.py docs/_build/html --full --gpu
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: device-parity
@@ -140,8 +140,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install -e '.[test]' -c tests/constraints.txt
@@ -149,7 +149,7 @@ jobs:
         run: |
           python -c "from tests.accuracy.test_graph_support import write_audit; write_audit('graph-support.csv')" > graph-support.log
           tail -n 1 graph-support.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: graph-support
           path: graph-support.csv
@@ -159,8 +159,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install the CPU test environment
@@ -174,7 +174,7 @@ jobs:
           python -m tests.experiments.optimization.plan_figures
           python -m tests.reproduction.edgerewire.campaign_report
           git diff --exit-code -- docs/source/_extra/plan-results
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: scientific-results
@@ -186,8 +186,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install the wheel with the study dependencies
@@ -206,8 +206,8 @@ jobs:
     env:
       EXTENDED: ${{ (github.event.schedule == '15 6 * * *' || github.event_name == 'workflow_dispatch') && '--full' || '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - name: Install the documentation dependencies and TIGER
@@ -228,7 +228,7 @@ jobs:
         run: python -m tests.documentation.browser docs/_build/html $EXTENDED
       - name: Run copied guide examples in separate Python processes
         run: python docs/check_examples.py docs/_build/html $EXTENDED
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: documentation-preview
           path: docs/_build/html
