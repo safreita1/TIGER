@@ -9,6 +9,10 @@ Lateral movement API
 by each step. The :doc:`guide <lateral>` compares fixed and randomly
 generated access sets on synthetic graphs.
 
+The method names ``random_node``, ``degree`` and ``pagerank`` correspond to
+the original ``rnd_node``, ``id_node`` and ``pr_node``. Both forms work in
+the simulation and in timelines.
+
 Prefer a simple ``nx.DiGraph`` to preserve one-way connections.
 For :ref:`symmetric connections <lateral-direction>`, a simple
 ``nx.Graph`` works with fixed account assignments. Automatic placement

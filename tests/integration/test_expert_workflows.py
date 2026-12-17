@@ -127,7 +127,8 @@ def test_sampled_centralities_follow_trial_seeds():
         assert math.isclose(value, 1)
 
     graph = nx.path_graph(12)
-    options = dict(vertex_score=dict(kind='betweenness', node=3, k=3),
+    options = dict(betweenness=dict(node=3, k=3), edge_betweenness=dict(edge=(4, 5), k=3),
+                   vertex_score=dict(kind='betweenness', node=3, k=3),
                    edge_score=dict(kind='betweenness', edge=(4, 5), k=3))
     result = evaluate(graph, metrics=list(options), measure_options=options, trials=4, seed=17)
     for trial in result['cases'][0]['trials']:
@@ -137,6 +138,8 @@ def test_sampled_centralities_follow_trial_seeds():
         pivots = Random(seed).sample(list(graph), 3)
         crossings = sum(7 if v < 5 else 5 for v in pivots)
         assert math.isclose(trial['scores']['edge_score'], crossings / (3 * 11))
+        assert trial['scores']['betweenness'] == trial['scores']['vertex_score']
+        assert trial['scores']['edge_betweenness'] == trial['scores']['edge_score']
     assert result == evaluate(graph, metrics=list(options), measure_options=options, trials=4,
                               seed=17, n_jobs=2)
 

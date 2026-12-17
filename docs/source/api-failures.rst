@@ -15,6 +15,11 @@ Choose one sampling rule for ``sample_failures``. Use ``count`` for
 a fixed number of outages, ``probability`` for independent failures
 or ``regimes`` to draw a shared risk level for each trial.
 
+For different probabilities per node, supply a list in graph order.
+If ``risk`` maps node labels to probabilities, use
+``probability=[risk[v] for v in graph]``. The same ordering applies to
+``weights``. For grouped failures, supply one value per group in group order.
+
 For a :doc:`geographic outage <hazards>`, supply ``positions`` for
 every site. Add ``centers`` with either a ``radius`` or a distance
 function (``hazard``), or give a ``polygon`` on its own. Use the same

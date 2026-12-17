@@ -1,4 +1,4 @@
-"""Structural scores for evaluate and optimize on simple graphs."""
+"""Structural measures for simple graphs."""
 
 from bisect import bisect_right
 from collections import defaultdict
@@ -13,7 +13,8 @@ import numpy as np
 from graph_tiger._direction import check_policy, components, degree_view, fully_connected, oriented
 from graph_tiger._edge_fields import require_undirected, normalized_strength, validated_graph
 from graph_tiger._parallel import ordered, workers
-from graph_tiger.measures import _betweenness_samples, _edge_betweenness, _normalized, _bound, _positive_reference
+from graph_tiger.measures import _betweenness, _normalized, _bound, _positive_reference
+from graph_tiger.utils import _items
 
 
 def _count(value, minimum=1):
@@ -37,7 +38,8 @@ def specified_pair_reachability(graph, pairs):
     else:
         groups = {v: i for i, c in enumerate(nx.connected_components(graph)) for v in c}
     reached = total = 0.
-    for pair in pairs:
+    for pair in _items(pairs, 'pairs'):
+        _items(pair, 'pair')
         if len(pair) not in (2, 3):
             raise ValueError('expected (source, target[, demand])')
         u, v = pair[:2]
@@ -122,7 +124,7 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
     if node is not None and node not in graph:
         return None
     if edge is not None:
-        a, b = edge
+        a, b = _items(edge, 'edge')
         if not graph.has_edge(a, b):
             return None
 
@@ -179,8 +181,81 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
     return score * scale / divisor
 
 
+def _degree_score(graph, kind, fields, node=None, edge=None, direction='total', **options):
+    """Scale by the maximum possible degree in the current graph and direction."""
+
+    scaled = _normalized(graph, dict(options, edge_fields=fields), 'strength', directed=True)
+    degree = degree_view(graph, direction)
+    limit = (len(graph) - 1) * (2 if graph.is_directed() and direction == 'total' else 1)
+    key = fields.get('strength')
+    bound = _bound(options)
+
+    def incident(v, exclude=None):
+        if not key or (not scaled and exclude is None):
+            return degree(v, weight=key)
+        # Exclude the scored link before summing to preserve small neighboring weights.
+        views = [graph.edges]
+        if graph.is_directed():
+            views = {'total': [graph.in_edges, graph.out_edges], 'in': [graph.in_edges],
+                     'out': [graph.out_edges]}[direction]
+        values = (w for edges in views for a, b, w in edges(v, data=key)
+                  if (a, b) != exclude and (graph.is_directed() or (b, a) != exclude))
+        return fsum(w / bound for w in values) if scaled else sum(values)
+
+    if kind == 'node':
+        def score(v):
+            if scaled and not limit:
+                return None
+            return incident(v) / limit if scaled else incident(v)
+
+        if node is None:
+            return {v: score(v) for v in graph}
+        return score(node) if node in graph else None
+
+    shared = 2 if direction == 'total' else 1
+    maximum = 2 * limit - shared
+    values = {v: incident(v) for v in graph} if edge is None else None
+
+    def other(node, u, v):
+        if values is None:
+            return incident(node, (u, v))
+        total = values[node]
+        if (direction == 'in' and node == u) or (direction == 'out' and node == v):
+            return total
+        weight = graph[u][v][key]
+        if scaled:
+            weight /= bound
+        # At most one edge can dominate a finite sum. Only rescan for that edge.
+        if weight > total - weight or total == np.inf:
+            return incident(node, (u, v))
+        return total - weight
+
+    def endpoint(u, v):
+        if kind == 'degree':
+            if scaled and not maximum:
+                return None
+            value = other(u, u, v) + other(v, u, v) if key else degree(u) + degree(v) - shared
+            return value / maximum if scaled else value
+        a, b = (values[u], values[v]) if values is not None else (incident(u), incident(v))
+        if scaled:
+            a, b = a / limit, b / limit
+        if kind == 'sum':
+            return (a + b) / 2 if scaled else a + b
+        if kind == 'product':
+            return a * b
+        return min(a, b) if kind == 'min' else max(a, b)
+
+    if edge is None:
+        return {(u, v): endpoint(u, v) for u, v in graph.edges}
+    return endpoint(*edge) if graph.has_edge(*edge) else None
+
+
 def vertex_score(graph, node, kind, edge_fields=None, **options):
     """Select one vertex entry from a NetworkX centrality vector.
+
+    You can also pass the measure name directly to ``run_measure``, as in
+    ``run_measure(graph, "pagerank", node=0)``. Use ``degree`` for a count
+    and ``weighted_degree`` for the sum of incident strengths.
 
     :param node: vertex to score
     :param kind: degree, strength, eigenvector, katz, pagerank, harmonic, betweenness or core
@@ -197,48 +272,50 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
     if kind == 'betweenness':
         supplied.pop('seed', None)
     validate(graph, 'vertex_score', supplied, fields, 'cpu')
-    methods = {'degree': nx.degree_centrality, 'eigenvector': nx.eigenvector_centrality,
-               'katz': nx.katz_centrality, 'pagerank': nx.pagerank,
-               'harmonic': nx.harmonic_centrality, 'betweenness': nx.betweenness_centrality,
-               'core': nx.core_number}
-    sum_one = options.pop('sum_one', False)
-    direction = options.pop('direction', None)
-    if kind in ('degree', 'strength'):
-        degree = degree_view(graph, direction)
-        degree_limit = (len(graph) - 1) * (2 if graph.is_directed() and direction in (None, 'total') else 1)
-    else:
-        graph = oriented(graph, direction)
-    if kind == 'strength':
-        scaled = _normalized(graph, dict(options, edge_fields=fields), 'strength', directed=True)
-        if node not in graph or (scaled and len(graph) < 2):
-            return None
-        if scaled:
-            bound = _bound(options)
-            if 'strength' not in fields:
-                return degree(node) / degree_limit
-            adjacent = [] if direction == 'in' else [graph[node]]
-            if graph.is_directed() and direction != 'out':
-                adjacent.append(graph.pred[node])
-            return fsum(data[fields['strength']] / bound for links in adjacent for data in links.values()) / degree_limit
-        return degree(node, weight=fields.get('strength'))
     if node not in graph:
         return None
-    if kind == 'betweenness' and options.get('k') is not None:
-        options['k'] = _betweenness_samples(graph, options['k'], vertex=True)
-    if kind == 'degree' and len(graph) > 1:
-        return degree(node, weight=fields.get('strength')) / degree_limit
+    if kind == 'strength':
+        return _degree_score(graph, 'node', fields, node=node, **options)
+    if kind == 'degree':
+        # Preserve the historical degree centrality, including its singleton convention.
+        if len(graph) == 1:
+            return 1
+        direction = options.get('direction', 'total')
+        degree = degree_view(graph, direction)
+        limit = (len(graph) - 1) * (2 if graph.is_directed() and direction == 'total' else 1)
+        return degree(node, weight=fields.get('strength')) / limit
+    return _vertex_scores(graph, fields, kind, **options)[node]
+
+
+def _vertex_scores(graph, fields, kind, direction=None, sum_one=False, **options):
+    """Calculate each centrality vector once, for individual targets and whole graphs."""
+    if not graph:
+        return {}
+    methods = {'eigenvector': nx.eigenvector_centrality, 'katz': nx.katz_centrality,
+               'harmonic': nx.harmonic_centrality, 'core': nx.core_number}
+    graph = oriented(graph, direction)
+    if kind == 'betweenness':
+        return _betweenness(graph, fields, True, **options)
+    if kind == 'pagerank':
+        from graph_tiger.attacks import _pagerank
+        # Preserve the original NetworkX defaults. Rankings use a tighter tie tolerance.
+        options.setdefault('tol', 1e-6)
+        options.setdefault('max_iter', 100)
+        return _pagerank(graph, 'cpu', None, fields, **options)
     if kind == 'eigenvector':
         check_policy(graph, 'eig_node', fields)
+    if kind == 'harmonic' and options.get('sources') is not None:
+        _items(options['sources'], 'sources')
     if kind == 'harmonic' and 'normalized' in options:
         scaled = _normalized(graph, options, directed=True)
         ideal = options.pop('ideal_efficiency', None)
         options.pop('normalized')
         if scaled:
             if len(graph) < 2:
-                return None
+                return dict.fromkeys(graph)
             ref = 1 if ideal is None else _positive_reference(ideal, 'ideal_efficiency')
             values = nx.harmonic_centrality(graph, distance=fields.get('distance'), **options)
-            return values[node] / (len(graph) - 1) / ref
+            return {v: value / (len(graph) - 1) / ref for v, value in values.items()}
         if ideal is not None:
             raise ValueError('ideal_efficiency requires normalized harmonic scores')
     if kind == 'katz' and sum_one:
@@ -247,28 +324,31 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
         from graph_tiger.attacks import _eigenvector_centrality
         values = _eigenvector_centrality(graph, 'cpu', None, fields)
     else:
-        if kind in ['eigenvector', 'pagerank']:
+        if kind == 'eigenvector':
             graph = normalized_strength(graph, fields.get('strength'))
-        if kind in ['eigenvector', 'pagerank', 'katz']:
+        if kind in ['eigenvector', 'katz']:
             options['weight'] = fields.get('strength')
-        elif kind == 'betweenness':
-            options['weight'] = fields.get('distance')
         elif kind == 'harmonic':
             options['distance'] = fields.get('distance')
         values = methods[kind](graph, **options)
     if sum_one:
         total = fsum(values.values())
-        return values[node] / total if total and isfinite(total) else None
-    return values[node]
+        if not total or not isfinite(total):
+            return dict.fromkeys(graph)
+        return {v: value / total for v, value in values.items()}
+    return values
 
 
 def edge_score(graph, edge, kind, edge_fields=None, **options):
     """Select one edge's degree score or shortest-path betweenness.
 
+    With ``run_measure``, choose ``edge_degree``, ``weighted_edge_degree``
+    or ``edge_betweenness`` directly. For an endpoint combination, use
+    a name such as ``edge_degree_product``.
+
     :param edge: pair of adjacent vertices
     :param kind: degree, product, sum, min, max or betweenness
-    :param options: betweenness keywords such as normalized, k and seed. Degree scores take no
-        additional options.
+    :param options: normalized, k and seed for betweenness, or direction for degree scores
     :return: numeric score, or None for an absent edge
     """
 
@@ -279,31 +359,13 @@ def edge_score(graph, edge, kind, edge_fields=None, **options):
     if kind == 'betweenness':
         supplied.pop('seed', None)
     validate(graph, 'edge_score', supplied, fields, 'cpu')
+    if kind != 'betweenness':
+        return _degree_score(graph, kind, fields, edge=edge, **options)
     u, v = edge
     if not graph.has_edge(u, v):
         return None
-    if kind == 'betweenness':
-        if options.get('k') is not None:
-            options['k'] = _betweenness_samples(graph, options['k'])
-        scores = _edge_betweenness(graph, weight=fields.get('distance'), **options)
-        return scores[u, v] if (u, v) in scores else scores[v, u]
-    key = fields.get('strength')
-    direction = options.pop('direction', 'total')
-    degree = degree_view(graph, direction)
-    if kind == 'degree' and key and not options:
-        if graph.is_directed():
-            incident = {'in': [graph.in_edges], 'out': [graph.out_edges], 'total': [graph.in_edges, graph.out_edges]}
-            return sum(data[key] for a in (u, v) for edges in incident[direction]
-                       for x, y, data in edges(a, data=True) if (x, y) != (u, v))
-        # Count the other incident links directly, even if this edge dominates both degrees.
-        return sum(data[key] for a, b in [(u, v), (v, u)] for n, data in graph[a].items() if n != b)
-    a, b = degree(u, weight=key), degree(v, weight=key)
-    shared = graph[u][v][key] if key else 1
-    scores = {'degree': a + b - (2 if direction == 'total' else 1) * shared, 'product': a * b, 'sum': a + b,
-              'min': min(a, b), 'max': max(a, b)}
-    if kind not in scores or options:
-        raise ValueError('unknown degree score or options')
-    return scores[kind]
+    scores = _betweenness(graph, fields, False, **options)
+    return scores[u, v] if (u, v) in scores else scores[v, u]
 
 
 def modularity(graph, communities, edge_fields=None):
@@ -314,7 +376,7 @@ def modularity(graph, communities, edge_fields=None):
     :return: modularity in [−1, 1] for nonnegative strengths, or None for zero total strength
     """
 
-    groups = [set(c).intersection(graph) for c in communities]
+    groups = [set(_items(c, 'community')).intersection(graph) for c in _items(communities, 'communities')]
     if not nx.community.is_partition(graph, groups):
         raise ValueError('communities must partition the surviving vertices')
     graph, fields = validated_graph(graph, edge_fields)
@@ -357,7 +419,7 @@ def _cut_ratio(graph, group, limit, edge_fields, direction, expansion):
         return cut / denominator if denominator > 0 else None
 
     if group is not None:
-        return ratio(group)
+        return ratio(_items(group, 'group'))
     if len(graph) > limit:
         raise ValueError('exact graph cut exceeds size limit')
     # Only symmetric cuts can omit the complementary side.
@@ -437,7 +499,7 @@ def subgraph_size(graph, kind, k):
 
 
 def _boundary_size(graph, group, edge_fields=None, direction='total'):
-    side = set(group).intersection(graph)
+    side = set(_items(group, 'group')).intersection(graph)
     key = (edge_fields or {}).get('strength')
     if direction == 'total':
         return nx.cut_size(graph, side, set(graph) - side, weight=key)

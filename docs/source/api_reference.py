@@ -50,7 +50,8 @@ COMMON = {
     'node_style': 'Use supplied positions or the default layout. Choose force_atlas for ForceAtlas2.',
     'edge_style': 'Draw straight edges or use bundled for edge bundling.',
     'max_val': 'Upper reference value for scaling vertex colors and sizes.',
-    'robust_measure': 'Measure key recorded at each step.',
+    'robust_measure': 'Measure name or a single name mapped to its options. Records one score per step.',
+    'recalculate': 'Recompute a degree or betweenness ranking after each selection.',
     'normalized': 'Use the selected score reference or the initial population for process counts.',
     'measure_options': 'A dictionary of options keyed by the selected robust_measure.',
     'weight_bound': 'Fixed upper bound for the mapped edge role used by a normalized score.',
@@ -76,10 +77,10 @@ TYPES = {
     'number': ('radius p b c d beta r l tol rtol timeout intensity stretch overload_tolerance max_val '
                'weight_bound weight_unit ideal_efficiency deadline servers steal detection'),
     'bool': ('raw normalized relative log include_options directed use_gpu exact eigvals_only simple largest_component remove_self_loops shared_capacity '
-             'gif_snaps gif_animation plot_transition'),
-    'str': ('laplacian action aggregate allocation asset at attack backend budget_unit dataset defense direction disconnected '
+             'gif_snaps gif_animation plot_transition recalculate'),
+    'str': ('laplacian errors action aggregate allocation asset at attack backend budget_unit dataset defense direction disconnected '
             'edge_location graph_type kind measure method mode model node_capacity operation solver spend tie_break '
-            'which connectivity connectivity_kind edge_style node_style robust_measure diffusion'),
+            'which connectivity connectivity_kind edge_style node_style diffusion'),
     'mapping': ('capacities credentials edge_fields floors initial_load initial_state measure_options message_seeds numerics '
                 'positions reducers report sim_info plan kwargs options'),
     'iterable': ('args blocked_edges blocked_nodes candidates centers communities edges excluded group groups '
@@ -88,9 +89,9 @@ TYPES = {
     'node label': 'source target node root',
     'array': 'lam u',
     'callable': 'fragility hazard',
-    'str or mapping': 'hygiene',
-    'str or callable': 'objective',
-    'str, callable or iterable': 'metrics',
+    'str or mapping': 'hygiene robust_measure',
+    'str, mapping or callable': 'objective maximize minimize',
+    'str, mapping, callable or iterable': 'metrics',
     'int or str': 'n_jobs',
     'int or ∞': 'approx',
     'endpoint pair': 'edge',
@@ -109,6 +110,8 @@ TYPE = {name: kind for kind, names in TYPES.items() for name in names.split()}
 
 
 def parameter_type(module, name, key):
+    if key == 'target' and name in ('get_measures', 'get_attack_methods', 'get_defense_methods'):
+        return 'str'
     if key == 'n_jobs' and name not in SIMULATIONS and name != 'Simulation.run_simulation':
         return 'int'
     if key == 'routes' and module == 'failures':
@@ -145,6 +148,8 @@ def keyword_defaults(module, name):
                 del options[key]
         elif name != 'Simulation':
             options.update(normalized=False)
+        if name in ('Attack', 'Defense', 'Cascading', 'Diffusion'):
+            options.update(recalculate=False)
         if name in ('Attack', 'Defense', 'Cascading'):
             options.update(robust_measure='largest_connected_component', attack_approx=None, connectivity_kind='weak',
                            measure_options=None, weight_bound=None, ideal_efficiency=None, raw=False)

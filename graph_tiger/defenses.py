@@ -3,10 +3,11 @@ import networkx as nx
 from collections import defaultdict
 from itertools import combinations, permutations
 
-from graph_tiger._direction import check_policy, components, degree_view, oriented, policy_keys
+from graph_tiger._direction import check_policy, components, degree_view, oriented, policy_keys, policy_method
 from graph_tiger._edge_fields import attribute_source, degree_factors, validated_graph
 from graph_tiger.graphs import graph_loader
-from graph_tiger.simulations import Simulation
+from graph_tiger.simulations import Simulation, _simulation_options
+from graph_tiger._validation import check_backend, check_k, check_seed
 from graph_tiger.edge_manipulation import get_edge_netgel, _apply_defense_step
 from graph_tiger.attacks import get_node_ns as get_node_ns_attack
 from graph_tiger.attacks import get_node_pr as get_node_pr_attack
@@ -21,7 +22,8 @@ from graph_tiger.attacks import _eigenvector_centrality, _pagerank
 
 
 def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
-                       min_gpu_nodes=None, excluded=None, edge_fields=None, edge_attributes=None, direction=None):
+                       min_gpu_nodes=None, excluded=None, edge_fields=None, edge_attributes=None, direction=None,
+                       recalculate=False):
     """
     Select sites to protect or propose link edits without changing the input graph.
     Missing links follow graph node order for seeded draws and centrality ties.
@@ -30,6 +32,7 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph. NetShield requires undirected edges.
     :param method: key from get_defense_methods()
+    :param recalculate: rank the remaining nodes after each selection for degree or betweenness protection
     :param k: nonnegative budget, bounded by available targets or missing links
     :param seed: sets the seed in order to obtain reproducible defense runs
     :param backend: cpu, gpu, or auto for supported centrality methods
@@ -39,14 +42,13 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
         and attributes for new edges when requested
     """
 
+    unweighted = method == 'degree'
+    method = policy_method(method, recalculate)
     if method not in methods:
         raise ValueError("defense method '{}' is not implemented".format(method))
-    if backend not in ['auto', 'cpu', 'gpu']:
-        raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-    if min_gpu_nodes is not None and min_gpu_nodes < 0:
-        raise ValueError('min_gpu_nodes must be nonnegative')
-    if not isinstance(k, (int, np.integer)) or k < 0:
-        raise ValueError('k must be a nonnegative integer')
+    check_backend(backend, min_gpu_nodes)
+    seed = check_seed(seed)
+    check_k(k)
 
     graph, fields = validated_graph(graph, edge_fields)
     check_policy(graph, method, fields, direction)
@@ -74,10 +76,8 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
         raise ValueError('k exceeds the number of available edges')
 
     if category == 'node':
-        from graph_tiger.attacks import run_attack_method
-
         return run_attack_method(graph, method, k, seed=seed, backend=backend, direction=direction,
-                                 min_gpu_nodes=min_gpu_nodes, edge_fields=fields)
+                                 min_gpu_nodes=min_gpu_nodes, edge_fields={} if unweighted else fields)
 
     if method in ['add_edge_random', 'rewire_edge_random', 'rewire_edge_random_neighbor',
                   'rewire_edge_preferential', 'rewire_edge_preferential_random']:
@@ -101,17 +101,18 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     return changes
 
 
-def get_defense_methods(directed=False, graph=None, edge_fields=None):
+def get_defense_methods(directed=False, graph=None, edge_fields=None, target=None):
     """
     List the method keys accepted by run_defense_method.
 
     :param directed: list methods defined on digraphs, including those requiring strong connectivity
+    :param target: node, edge or all for descriptive names. Omit for the original keys.
     :param graph: optional graph to check direction and connectivity at its current state
     :param edge_fields: use the mapped strength to check positive-weight connectivity
     :return: registered keys, or a filtered list. Budget and edit feasibility are checked at selection.
     """
 
-    return policy_keys(methods, directed, graph, edge_fields)
+    return policy_keys(methods, directed, graph, edge_fields, target)
 
 
 def get_defense_category(method):
@@ -122,12 +123,7 @@ def get_defense_category(method):
     :return: 'node' or 'edge', or None for an unknown key
     """
 
-    category = None
-
-    if method in categories:
-        category = categories[method]
-
-    return category
+    return categories.get(policy_method(method))
 
 
 def get_node_ns(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_fields=None):
@@ -278,6 +274,7 @@ def get_central_edges(graph, k, method='eig', backend='cpu',
     :return: list of edges to add
     """
 
+    check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
     if method == 'pr':
         centrality = _pagerank(oriented(graph, direction), backend, min_gpu_nodes, edge_fields)
@@ -384,6 +381,7 @@ def add_edge_rnd(graph, k=3, rng=None, excluded=None):
     :return: a dictionary of the edges to be 'added'
     """
 
+    check_k(k)
     rng = np.random if rng is None else rng
     info = defaultdict(list)
     available = _nonedges(graph, excluded)
@@ -416,6 +414,7 @@ def add_edge_pref(graph, k=3, excluded=None, edge_fields=None, edge_attributes=N
     :return: a dictionary of the edges to be 'added'
     """
 
+    check_k(k)
     graph, fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
     strength = fields.get('strength')
@@ -448,6 +447,7 @@ def get_random_nonedges(graph, k, rng, excluded=None):
     :return: list of k distinct endpoint pairs. Raises ValueError if fewer pairs are available.
     """
 
+    check_k(k)
     available = _nonedges(graph, excluded)
 
     if k > len(available):
@@ -467,6 +467,7 @@ def rewire_edge_rnd(graph, k=3, rng=None, excluded=None):
     :return: a dictionary of the edges to be 'removed' and edges to be 'added'
     """
 
+    check_k(k)
     rng = np.random if rng is None else rng
     graph_ = graph.copy()
     info = defaultdict(list)
@@ -496,6 +497,7 @@ def rewire_edge_rnd_neighbor(graph, k=3, rng=None, excluded=None):
     :return: a dictionary of the edges to be 'removed' and edges to be 'added'
     """
 
+    check_k(k)
     rng = np.random if rng is None else rng
     graph_ = graph.copy()
     info = defaultdict(list)
@@ -541,6 +543,7 @@ def rewire_edge_pref(graph, k=3, rng=None, excluded=None, edge_fields=None, edge
     :return: a dictionary of the edges to be 'removed' and edges to be 'added'
     """
 
+    check_k(k)
     rng = np.random if rng is None else rng
     graph, fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
@@ -584,6 +587,7 @@ def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None, edge_fields=None, 
     :return: a dictionary of the edges to be 'removed' and edges to be 'added'
     """
 
+    check_k(k)
     rng = np.random if rng is None else rng
     graph, fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
@@ -683,9 +687,11 @@ class Defense(Simulation):
     :param kwargs: see parent class Simulation for additional options
     """
 
+    _aliases = Simulation._policy_aliases
     _allows_directed = True
     _batch_history = 'last'
 
+    @_simulation_options
     def __init__(self, graph, runs=10, steps=50, attack='id_node', defense=None, k_d=0, **kwargs):
         super().__init__(graph, runs, steps, k_d=k_d, **kwargs)
         self.graph = self.graph_og.copy()
@@ -703,12 +709,7 @@ class Defense(Simulation):
             'min_gpu_nodes': None,
         })
 
-        self._set_options(kwargs)
-        if self.prm['backend'] not in ['auto', 'cpu', 'gpu']:
-            raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-        if (self.prm['min_gpu_nodes'] is not None
-                and self.prm['min_gpu_nodes'] < 0):
-            raise ValueError('min_gpu_nodes must be nonnegative')
+        self._set_options(kwargs, 'defense')
 
         self._configure_measure()
         self._prepare_plots()
@@ -758,6 +759,7 @@ class Defense(Simulation):
         if self.prm['defense'] is not None and self.prm['k_d'] > 0:
             self.protected = run_defense_method(
                 self.graph_, self.prm['defense'], self.prm['k_d'], direction=self._policy_direction('defense'),
+                recalculate=self.prm['recalculate'],
                 seed=self.get_random_seed(), backend=self.prm['backend'],
                 edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                 min_gpu_nodes=self.prm['min_gpu_nodes'], excluded=failed_edges

@@ -5,8 +5,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import ListedColormap
 
-from graph_tiger.simulations import Simulation
-from graph_tiger.utils import counter_random, select_backend
+from graph_tiger._validation import probability as valid_probability
+from graph_tiger.simulations import Simulation, _simulation_options
+from graph_tiger.utils import _items, counter_random, select_backend
 
 
 class Influence(Simulation):
@@ -45,6 +46,7 @@ class Influence(Simulation):
     _allows_directed = True
     _batch_history = 'none'
 
+    @_simulation_options
     def __init__(self, graph, model='independent_cascade', runs=10, steps=100,
                  seeds=None, probability=..., threshold='threshold',
                  initial_state=None, message_seeds=None, tracked_state=1,
@@ -60,12 +62,12 @@ class Influence(Simulation):
                 raise ValueError('use edge_fields for edge probabilities')
         self.prm.update({
             'model': model,
-            'seeds': set() if seeds is None else set(seeds),
+            'seeds': set() if seeds is None else set(_items(seeds, 'seeds')),
             'probability': 0.1 if probability is ... else probability,
             'threshold': threshold,
             'initial_state': None if initial_state is None else dict(initial_state),
             'message_seeds': None if message_seeds is None else {
-                message: set(nodes) for message, nodes in message_seeds.items()
+                message: set(_items(nodes, 'message seeds')) for message, nodes in message_seeds.items()
             },
             'tracked_state': tracked_state,
             'tie_break': tie_break,
@@ -90,11 +92,6 @@ class Influence(Simulation):
         """
         if self.prm['model'] not in self.models:
             raise ValueError('unknown influence model')
-        if self.prm['backend'] not in {'auto', 'cpu', 'gpu'}:
-            raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-        if (self.prm['min_gpu_nodes'] is not None
-                and self.prm['min_gpu_nodes'] < 0):
-            raise ValueError('min_gpu_nodes must be nonnegative')
         if self.prm['model'] == 'voter' and self.prm['backend'] == 'gpu':
             raise ValueError('the asynchronous voter model is CPU-only')
         if self.graph_og.is_multigraph():
@@ -161,13 +158,9 @@ class Influence(Simulation):
         for value in values:
             if isinstance(value, str):
                 for _, _, data in graph.edges(data=True):
-                    edge_probability = data.get(value)
-                    if (not isinstance(edge_probability, Real)
-                            or not np.isfinite(edge_probability)
-                            or not 0 <= edge_probability <= 1):
+                    if not valid_probability(data.get(value)):
                         raise ValueError('edge probabilities must be in [0, 1]')
-            elif (not isinstance(value, Real) or not np.isfinite(value)
-                  or not 0 <= value <= 1):
+            elif not valid_probability(value):
                 raise ValueError('probability must be in [0, 1]')
 
     def _validate_linear_threshold(self):
@@ -184,7 +177,7 @@ class Influence(Simulation):
                 values.append(data[threshold])
         else:
             values = [threshold]
-        if any(not isinstance(value, Real) or not np.isfinite(value) or value <= 0
+        if any(isinstance(value, bool) or not isinstance(value, Real) or not np.isfinite(value) or value <= 0
                for value in values):
             raise ValueError('linear-threshold values must be positive')
 

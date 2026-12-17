@@ -1,5 +1,6 @@
 """Resolve scalar graph measures before a simulation or an experiment starts."""
 
+from collections.abc import Hashable, Mapping, Sequence
 from difflib import get_close_matches
 import math
 from numbers import Integral, Real
@@ -11,20 +12,51 @@ from graph_tiger._direction import check_direction, components
 from graph_tiger._edge_fields import require_undirected
 from graph_tiger.indices import cut_indices, _resistance_decrease
 from graph_tiger.measures import (measures, _DIRECTED_MEASURES, _GPU_CAPABLE_MEASURES, _in_bound_units,
-                                  _normalized, _validate_references)
+                                  _betweenness, _normalized, _validate_references)
 from graph_tiger.service import delivery, pair_service
-from graph_tiger.structure import structural_scores
+from graph_tiger.structure import _degree_score, _vertex_scores, structural_scores
 
 
-# Legacy names remain usable as separate result keys, including on plan replay.
+# Sign of the change under edge addition for the standard, exact score.
+# For fixed nodes, adding a link preserves every existing path and spanning tree.
+# The Laplacian gains a positive semidefinite rank-one term. For nonnegative
+# adjacency matrices, the spectral radius and counts of closed walks cannot fall.
+EDGE_MONOTONICITY = dict.fromkeys((
+    'algebraic_connectivity', 'spectral_radius', 'natural_connectivity', 'number_spanning_trees',
+    'average_inverse_distance', 'largest_connected_component', 'reachable_pairs', 'binary_connectivity',
+    'node_connectivity', 'edge_connectivity'), 1)
+EDGE_MONOTONICITY.update(effective_resistance=-1, component_count=-1)
+
+
+# Each name keeps its own result key, including on plan replay.
 ALIASES = {
     'log_spanning_trees': ('number_spanning_trees', {'log': True}),
     'normalized_laplacian_connectivity': ('algebraic_connectivity', {'laplacian': 'normalized'}),
     'relative_spectral_gap': ('spectral_gap', {'relative': True}),
     'largest_component_fraction': ('largest_connected_component', {'normalized': True}),
     'reachable_pair_fraction': ('reachable_pairs', {'normalized': True}),
-    'pair_resistance': ('effective_resistance', {})
+    'pair_resistance': ('effective_resistance', {}),
+    'core_number': ('vertex_score', {'kind': 'core'}),
+    'edge_betweenness': ('edge_score', {'kind': 'betweenness'})
 }
+ALIASES.update({key: ('vertex_score', {'kind': key})
+                for key in ('eigenvector', 'katz', 'pagerank', 'harmonic', 'betweenness')})
+ALIASES.update({'k_' + key + '_size': ('subgraph_size', {'kind': kind})
+                for key, kind in [('core', 'core'), ('shell', 'shell'), ('truss', 'truss'),
+                                  ('vertex_connected', 'vertex'), ('edge_connected', 'edge')]})
+ALIASES.update({'node_disjoint_paths': ('disjoint_paths', {'kind': 'vertex'}),
+                'edge_disjoint_paths': ('disjoint_paths', {'kind': 'edge'})})
+
+# Count and weight the same connections side by side, even with shared edge fields.
+_DEGREES = {'degree': 'node', 'edge_degree': 'degree'}
+_DEGREES.update({'edge_degree_' + key: key for key in ('product', 'sum', 'min', 'max')})
+_DEGREES.update({'weighted_' + key: kind for key, kind in _DEGREES.items()})
+
+SELECTORS = {'vertex_score': 'node', 'edge_score': 'edge', 'subgraph_size': 'graph', 'disjoint_paths': 'graph'}
+TARGETS = {'eccentricity': 'node', 'triangle_support': 'edge', 'alternative_betweenness': 'node'}
+TARGETS.update({key: 'node' if kind == 'node' else 'edge' for key, kind in _DEGREES.items()})
+TARGETS.update({key: 'node' if name == 'vertex_score' else 'edge' for key, (name, _) in ALIASES.items()
+                if name in ('vertex_score', 'edge_score')})
 
 CUTS = {'edge_expansion', 'toughness', 'scattering_number', 'vertex_integrity', 'vertex_tenacity'}
 DEMAND = {'delivered', 'lost_demand', 'reachable_demand', 'delivery_fraction', 'requested'}
@@ -33,13 +65,14 @@ COMPARISONS = ROUTES | {'resistance_decrease', 'reachable_pair_retention', 'refe
                         'reference_efficiency_ratio', 'operating_fraction', 'operating_edge_fraction',
                         'available_capacity_fraction'}
 
-DIRECTED = _DIRECTED_MEASURES | DEMAND | (COMPARISONS - {'resistance_decrease'}) | {
+DIRECTED = _DIRECTED_MEASURES | DEMAND | set(_DEGREES) | (COMPARISONS - {'resistance_decrease'}) | {
     'specified_pair_reachability', 'modularity', 'disjoint_paths', 'vertex_score', 'edge_score',
     'binary_connectivity', 'reachable_pairs', 'component_count', 'radius', 'eccentricity', 'boundary_size',
     'fault_tolerant_routes', 'alternative_betweenness', 'subgraph_size', 'number_spanning_trees',
     'conductance', 'edge_expansion'
 }
-DIRECTED.update(key for key, (name, _) in ALIASES.items() if name in DIRECTED)
+DIRECTED.update(key for key, (name, defaults) in ALIASES.items()
+                if name in DIRECTED and (name != 'subgraph_size' or defaults['kind'] in ('core', 'shell')))
 
 
 # Options specific to each score. An asterisk marks a required argument.
@@ -63,6 +96,10 @@ _OPTIONS = {
     'retained_efficiency': 'block_size', 'detour_fraction': 'stretch block_size'
 }
 _OPTIONS.update(dict.fromkeys(CUTS, 'limit'))
+for _name, _kind in _DEGREES.items():
+    _OPTIONS[_name] = ('*node' if _kind == 'node' else '*edge') + ' direction normalized'
+    if _name.startswith('weighted_'):
+        _OPTIONS[_name] += ' weight_bound'
 _OPTIONS['edge_expansion'] += ' direction'
 _OPTIONS['vertex_integrity'] += ' normalized'
 _OPTIONS.update(dict.fromkeys(DEMAND, '*trips routes blocked_nodes blocked_edges node_capacity shared_capacity'))
@@ -84,10 +121,30 @@ def names():
     return set(measures) | set(structural_scores) | set(_OPTIONS) | COMPARISONS | set(ALIASES)
 
 
+def selections(metrics, options, single=False, inherited=None):
+    """Expand inline settings before snapshotting shared iterators or replaying a plan."""
+    if not isinstance(metrics, Mapping):
+        return metrics, options
+    if single and len(metrics) != 1:
+        raise ValueError('select exactly one measure')
+    if options is not None and not isinstance(options, dict):
+        raise ValueError('measure_options must map names to option dictionaries')
+    settings = dict((inherited or {}) if options is None else options)
+    for name, values in metrics.items():
+        if not isinstance(name, str) or not isinstance(values, Mapping):
+            raise ValueError('inline measures must map names to option dictionaries')
+        if options is not None and name in options:
+            raise ValueError(f'supply options for {name} only once')
+        settings[name] = dict(values)
+    return (next(iter(metrics)) if single else list(metrics)), settings
+
+
 def resolve(name, options):
     if name not in ALIASES:
         return name, options
     canonical, defaults = ALIASES[name]
+    if 'kind' in defaults and 'kind' in options:
+        raise ValueError(f"{name} does not support 'kind'")
     for key, value in defaults.items():
         if key in options and options[key] != value:
             raise ValueError(f'{name} requires {key}={value!r}')
@@ -96,11 +153,18 @@ def resolve(name, options):
     return canonical, {**defaults, **options}
 
 
-def _arguments(name, options):
+def _arguments(name, options, label, target):
     spec = _OPTIONS.get(name, '').split()
+    if '*node' in spec and 'node' in options:
+        if options['node'] is None or not isinstance(options['node'], Hashable):
+            raise TypeError(f'{label} requires a node identifier')
     for key in spec:
-        if key.startswith('*') and key[1:] not in options:
-            raise TypeError(f"{name} requires you to supply {key[1:]}")
+        if key.startswith('*') and key[1:] != target and key[1:] not in options:
+            raise TypeError(f"{label} requires you to supply {key[1:]}")
+    if '*edge' in spec and 'edge' in options:
+        edge = options['edge']
+        if isinstance(edge, (str, bytes)) or not isinstance(edge, (Sequence, np.ndarray)) or len(edge) != 2:
+            raise TypeError(f'{label} requires an edge with two endpoints')
     allowed = {key.lstrip('*') for key in spec}
     if name in measures:
         allowed.update(_CORE)
@@ -124,14 +188,15 @@ def _arguments(name, options):
             raise ValueError('use edge_fields for edge attributes')
         if key not in allowed:
             if key in _KNOWN:
-                raise ValueError(f"{name} does not support '{key}' with these options")
+                raise ValueError(f"{label} does not support '{key}' with these options")
             match = get_close_matches(str(key), sorted(allowed or _KNOWN), n=1)
             hint = f" Did you mean '{match[0]}'?" if match else ''
-            raise TypeError(f"Unknown parameter '{key}' for {name}.{hint}")
+            raise TypeError(f"Unknown parameter '{key}' for {label}.{hint}")
 
 
-def validate(graph, name, options, fields, backend):
-    """Validate without computing the score, including on empty graphs."""
+def validate(graph, label, options, fields, backend, target=None):
+    """Resolve and validate the requested measure without computing its score."""
+    name, options = resolve(label, options)
     if name not in DIRECTED or (name == 'subgraph_size' and options.get('kind') in ('truss', 'edge', 'vertex')):
         require_undirected(graph, name)
     if name not in measures and (graph.is_multigraph() or nx.number_of_selfloops(graph)):
@@ -140,11 +205,11 @@ def validate(graph, name, options, fields, backend):
         raise TypeError('backend must be a string')
     if backend not in ('auto', 'cpu', 'gpu'):
         raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-    _arguments(name, options)
+    _arguments(name, options, label, target)
     if 'connectivity_kind' in options:
         components(graph, options['connectivity_kind'])
     if 'direction' in options:
-        total = (name in ('edge_score', 'conductance', 'boundary_size', 'edge_expansion')
+        total = (name in _DEGREES or name in ('edge_score', 'conductance', 'boundary_size', 'edge_expansion')
                  or options.get('kind') in ('degree', 'strength'))
         check_direction(graph, options['direction'], total)
     if name == 'number_spanning_trees':
@@ -218,7 +283,7 @@ def validate(graph, name, options, fields, backend):
         raise ValueError(f'normalized=True is not supported for this form of {name}')
     if name == 'available_capacity_fraction' and 'capacity' not in fields:
         raise ValueError('available_capacity_fraction requires a capacity field')
-    if name == 'alternative_betweenness' and (options.get('node') is None) == (options.get('edge') is None):
+    if name == 'alternative_betweenness' and not target and (options.get('node') is None) == (options.get('edge') is None):
         raise ValueError('alternative_betweenness requires a node or edge for scalar evaluation')
     if backend == 'gpu':
         if graph.is_directed():
@@ -236,9 +301,10 @@ def validate(graph, name, options, fields, backend):
         if name == 'average_clustering_coefficient' and options.get('weight_bound') is None:
             raise ValueError('normalized clustering requires weight_bound')
         _normalized(graph, dict(options, normalized=True, edge_fields=fields), role, directed=name in DIRECTED)
+    return name, options
 
 
-def prepare(graph, name, options, fields, backend, reference=None, timeout=None):
+def prepare(graph, name, options, fields, backend, reference=None, timeout=None, vectors=False):
     if timeout is not None:
         if isinstance(timeout, bool) or not isinstance(timeout, Real):
             raise TypeError('timeout must be a number of seconds')
@@ -248,11 +314,10 @@ def prepare(graph, name, options, fields, backend, reference=None, timeout=None)
         raise TypeError('measure must be a name')
     if name not in measures and name not in names():
         raise ValueError("measure '{}' is not implemented".format(name))
-    name, options = resolve(name, options)
     if name in COMPARISONS and reference is None:
         raise TypeError(f'{name} requires a reference graph')
-    validate(graph, name, options, fields, backend)
-    return name, options
+    target = TARGETS.get(name) if vectors and not {'node', 'edge'}.intersection(options) else None
+    return validate(graph, name, options, fields, backend, target)
 
 
 def _pairs(graph):
@@ -323,6 +388,9 @@ def calculate(graph, name, options, fields, backend, seed, raw, reference, cache
         if name == 'generalized_robustness_index' and 'k' not in options:
             options = dict(options, k=math.inf)
         return measures[name](graph, raw=raw, backend=backend, seed=seed, edge_fields=fields, **options)
+    if name in _DEGREES:
+        weights = fields if name.startswith('weighted_') else {}
+        return _degree_score(graph, _DEGREES[name], weights, **options)
     if name in DEMAND:
         key = ('delivery', id(options))
         if key not in cache:
@@ -349,6 +417,17 @@ def calculate(graph, name, options, fields, backend, seed, raw, reference, cache
         value = cache[limit][name]
         return value / len(graph) if options.get('normalized') else value
     if name in structural_scores:
+        if name == 'vertex_score' and 'node' not in options:
+            if options['kind'] == 'betweenness':
+                options = dict(options, seed=seed)
+            return _vertex_scores(graph, fields, **options)
+        if name == 'edge_score' and 'edge' not in options:
+            return _betweenness(graph, fields, False, seed=seed,
+                                **{key: value for key, value in options.items() if key != 'kind'})
+        if name == 'eccentricity' and 'node' not in options:
+            return {v: structural_scores[name](graph, v, edge_fields=fields, **options) for v in graph}
+        if name == 'triangle_support' and 'edge' not in options:
+            return {e: structural_scores[name](graph, e, **options) for e in graph.edges}
         if name in ('vertex_score', 'edge_score', 'alternative_betweenness', 'eccentricity',
                     'modularity', 'boundary_size', 'conductance', 'weighted_transitivity', 'radius'):
             options = dict(options, edge_fields=fields)

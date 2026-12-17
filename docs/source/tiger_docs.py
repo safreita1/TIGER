@@ -15,6 +15,7 @@ from docutils.parsers.rst import Directive
 from docutils.utils.math.latex2mathml import tex2mathml
 
 from api_reference import ApiEntries
+from graph_tiger._metrics import EDGE_MONOTONICITY
 from graph_tiger.measures import measures
 
 
@@ -33,11 +34,11 @@ class MeasureTable(Directive):
 
         html = ['<div class="table-scroll"><table class="measure-table"><thead><tr>',
                 '<th>Measure</th><th>Definition</th><th>Interpretation</th><th>Edge weight</th>',
-                '</tr></thead>']
+                '<th>Edge monotonicity</th></tr></thead>']
         for group, members in groupby(rows, key=lambda r: r['group']):
             html.append('<tbody>')
             if group:
-                html.append(f'<tr id="{nodes.make_id(group)}"><th scope="rowgroup" colspan="4">'
+                html.append(f'<tr id="{nodes.make_id(group)}"><th scope="rowgroup" colspan="5">'
                             f'{escape(group)}</th></tr>')
             for row in members:
                 key, module = row['key'], row['module']
@@ -49,7 +50,8 @@ class MeasureTable(Directive):
                             f'{escape(row["name"])}</a></td>')
                 for column in ('definition', 'interpretation', 'weight'):
                     html.append(f'<td>{escape(row[column])}</td>')
-                html.append('</tr>')
+                rule = {1: 'Nondecreasing', -1: 'Nonincreasing'}.get(EDGE_MONOTONICITY.get(key), '—')
+                html.append(f'<td>{rule}</td></tr>')
             html.append('</tbody>')
         html.append('</table></div>')
         return [nodes.raw('', ''.join(html), format='html')]

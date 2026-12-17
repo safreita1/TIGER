@@ -78,6 +78,7 @@ def oriented(matrix, direction):
 
 
 def references(g, fields, direction, weights, distances, conductance):
+    counts = oriented(nx.to_numpy_array(g, weight=None), direction).sum(axis=1)
     degree = oriented(weights, direction).sum(axis=1)
     factor = 2 if direction == 'total' else 1
     limit = (len(g) - 1) * factor
@@ -95,15 +96,23 @@ def references(g, fields, direction, weights, distances, conductance):
         yield 'vertex_score', dict(node=v, kind='strength'), degree[v]
         scaled = degree[v] / (limit * bound.get('weight_bound', 1))
         yield 'vertex_score', dict(node=v, kind='strength', normalized=True, **bound), scaled
+        yield 'degree', dict(node=v), counts[v]
+        yield 'weighted_degree', dict(node=v), degree[v]
+        yield 'weighted_degree', dict(node=v, normalized=True, **bound), scaled
         if direction != 'total':
             harmonic = sum(1 / paths[v, i] for i in g if i != v)
             yield 'vertex_score', dict(node=v, kind='harmonic'), harmonic
+            yield 'harmonic', dict(node=v), harmonic
             yield 'eccentricity', dict(node=v), radii[v] if np.isfinite(radii[v]) else None
             minor = np.delete(np.delete(laplacian, v, axis=0), v, axis=1)
             yield 'number_spanning_trees', dict(root=v), round(np.linalg.det(minor))
     for u, v in g.edges:
         score = degree[u] + degree[v] - factor * weights[u, v]
         yield 'edge_score', dict(edge=(u, v), kind='degree'), score
+        yield 'edge_degree', dict(edge=(u, v)), counts[u] + counts[v] - factor
+        yield 'weighted_edge_degree', dict(edge=(u, v)), score
+        maximum = (2 * limit - factor) * bound.get('weight_bound', 1)
+        yield 'weighted_edge_degree', dict(edge=(u, v), normalized=True, **bound), score / maximum
 
 
 def check_rankings(g, fields, direction, weights):
@@ -162,7 +171,7 @@ def test_measures_and_rankings():
                 count += check_rankings(g, fields, direction, weights)
             assert nx.utils.graphs_equal(g, original)
             count += 1
-    assert count >= 102784
+    assert count >= 181888
 
 
 def check_cuts(g, fields, direction, matrix):
@@ -226,7 +235,10 @@ def test_centrality_and_cuts():
                         value = run_measure(g, 'vertex_score', kind=name, node=node, direction=direction,
                                             edge_fields=fields, raw=True, **options)
                         assert same(value, score), (name, node, direction, fields, value, score)
-                        count += 1
+                        direct = run_measure(g, name, node=node, direction=direction,
+                                             edge_fields=fields, raw=True, **options)
+                        assert same(direct, score), (name, node, direction, fields, direct, score)
+                        count += 2
                     if name == 'katz':
                         continue
                     method = 'pr_node' if name == 'pagerank' else 'eig_node'
@@ -235,7 +247,7 @@ def test_centrality_and_cuts():
                         assert len(order) == len(set(order)) == len(g)
                         assert np.allclose(expected[order], np.sort(expected)[::-1], atol=1e-7)
                         count += 1
-    assert count >= 10128
+    assert count >= 10776
 
 
 def policy_result(g, steps, fields):
@@ -497,10 +509,12 @@ def test_worker_replay():
         g = network(shape)
         original = deepcopy(g)
         context = shape, kind, direction, fields
-        settings = {'vertex_score': dict(kind='strength', node=3, direction=direction)}
+        settings = {'weighted_degree': dict(node=3, direction=direction),
+                    'vertex_score': dict(kind='strength', node=3, direction=direction),
+                    'edge_degree': dict(edge=(0, 1), direction=direction)}
         options = dict(seed=217, edge_fields=fields, edge_attributes=attributes, connectivity_kind=kind,
                        measure_options=settings, trials=3, aggregate='mean')
-        metrics = list(group_scores(g, kind)) + ['vertex_score', 'infected_count']
+        metrics = list(group_scores(g, kind)) + list(settings) + ['infected_count']
         scenarios = []
         for method in ('rewire_edge_preferential_random', 'rewire_edge_preferential'):
             start = dict(start='SIS', infected=[0], d=.1)
@@ -510,13 +524,14 @@ def test_worker_replay():
                      dict(attack='rd_edge', direction=direction), dict(advance=2)]
             scenarios.append(dict(timeline=steps))
 
-        serial, parallel = [optimize(g, 'add_edge', 1, 'vertex_score', 'maximize', method='joint',
+        serial, parallel = [optimize(g, 'add_edge', 1, 'weighted_degree', 'maximize', method='joint',
                                      scenarios=scenarios, candidates=list(nx.non_edges(g))[:5],
                                      n_jobs=n, **options) for n in (1, 2)]
         assert serial['actions'] == parallel['actions'] and same(serial['after'], parallel['after']), context
         first, second = [evaluate(g, serial, metrics=metrics, scenarios=scenarios, n_jobs=n, trace='graph')
                          for n in (1, 2)]
         assert first['scores'] == second['scores'] and same(first['scores']['vertex_score'], serial['after']), context
+        assert first['scores']['weighted_degree'] == first['scores']['vertex_score'], context
         assert len(first['cases']) == len(second['cases']) == len(scenarios)
         for a, b in zip(first['cases'], second['cases']):
             assert len(a['trials']) == len(b['trials']) == options['trials']

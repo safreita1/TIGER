@@ -9,6 +9,7 @@ import networkx as nx
 import numpy as np
 
 from graph_tiger._edge_fields import native_number, validated_graph
+from graph_tiger.utils import _items
 
 
 def _positive(value):
@@ -67,7 +68,7 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
 
 def _trips(trips):
     result = []
-    for u, v, amount in trips:
+    for u, v, amount in _items(trips, 'trips'):
         if u == v or isinstance(amount, bool) or not _positive(amount):
             raise ValueError('trips require distinct endpoints and positive demand')
         result.append((u, v, native_number(amount)))
@@ -110,8 +111,8 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
     trips = _trips(trips)
     if blocked_nodes or blocked_edges:
         graph = graph.copy()
-        graph.remove_nodes_from(blocked_nodes)
-        graph.remove_edges_from(blocked_edges)
+        graph.remove_nodes_from(_items(blocked_nodes, 'blocked_nodes'))
+        graph.remove_edges_from(_items(blocked_edges, 'blocked_edges', edges=True))
     if routes is not None and len(routes) != len(trips):
         raise ValueError('supply one list of routes per trip')
     weight = fields.get('distance')

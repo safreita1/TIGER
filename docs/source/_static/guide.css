@@ -9,8 +9,8 @@
   line-height: 1.8;
 }
 .document .practice strong { margin-right: .6rem; }
-.document .measure-table thead th:first-child { width: 22%; }
-.document .measure-table thead th:last-child { width: 14%; }
+.document .measure-table thead th:first-child { width: 18%; }
+.document .measure-table thead th:last-child { width: 15%; }
 .document .measure-table tr { scroll-margin-top: 4rem; }
 .document .measure-table th[scope=rowgroup] {
   background: #dfefeb;

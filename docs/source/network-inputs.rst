@@ -139,11 +139,11 @@ additional columns as edge attributes, pass ``edge_attr=True``.
 Preparing the network for analysis
 ----------------------------------
 
-TIGER supports the widest range of measures, attacks, defenses and
-simulations on **simple, undirected graphs** (``nx.Graph``). A simple
-graph has at most one edge between each pair of nodes and no self-loops.
+TIGER supports the widest range of analyses on **simple, undirected
+graphs**, which have no self-loops and at most one edge per pair of nodes.
 
-The examples in this section use the graph defined below.
+We use an undirected graph for the four records below because we count
+interactions between nodes regardless of who initiated them.
 
 .. code-block:: python
 
@@ -155,49 +155,17 @@ The examples in this section use the graph defined below.
    graph = nx.Graph()
    graph.add_nodes_from(nodes)
    graph.add_edges_from(edges)
+   print(graph.is_directed())  # False
 
 .. _graph-direction:
 
 Choosing a direction
 ~~~~~~~~~~~~~~~~~~~~
 
-Choose a graph type based on whether a relationship has the same
-meaning in both directions.
-
-* **Undirected** (``nx.Graph``) — A single edge connects two nodes in
-  both directions.
-* **Directed** (``nx.DiGraph``) — An edge points from a source node to
-  a target node. The reverse connection requires a separate edge.
-
-In an undirected network, every path can be followed in reverse. In a
-directed network, the return path may follow a different route or may
-not exist. See :doc:`which operations support directed graphs <graph-support>`.
-
-We use an undirected graph because we count interactions regardless of
-who initiated them. You can check the graph type with
-``graph.is_directed()``, which returns ``False`` here.
-
-.. _repeated-interactions:
-
-Repeated connections
-~~~~~~~~~~~~~~~~~~~~
-
-In an undirected ``nx.Graph``, NetworkX automatically combines repeated
-connections into a single edge. For example, ``001–002`` and ``002–001``
-represent the same connection.
-
-If each observation represents a separate interaction, we can preserve
-the frequency as an edge weight.
-
-.. code-block:: python
-
-   nx.set_edge_attributes(graph, 0, "interactions")
-
-   for u, v in edges:
-       graph[u][v]["interactions"] += 1
-
-Nodes ``001`` and ``002`` are now connected by a single edge with an
-interaction count of two.
+* **Undirected** (``nx.Graph``) — Each edge works both ways, so every
+  path can be followed in reverse.
+* **Directed** (``nx.DiGraph``) — Each edge points from source to target.
+  In a :doc:`directed graph <graph-support>`, a return path may not exist.
 
 Self-loops
 ~~~~~~~~~~
@@ -232,22 +200,33 @@ connections, remove isolated nodes from a copy of the graph.
 Disconnected components
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-In an undirected network, nodes in the same component can reach one
-another. No path connects different components.
-
-For :ref:`measures that require connectivity <components-and-singletons>`,
-we can analyze the largest component separately.
+In an undirected network, a **connected component** is a group of nodes
+that can all reach one another but cannot reach any node outside the
+group. Use the original ``graph`` to include the isolated node ``004``.
 
 .. code-block:: python
 
    components = list(nx.connected_components(graph))
-   print(len(components))  # 2
+   for members in components:
+       print(sorted(members))
 
-   largest = max(components, key=len, default=set())
-   connected = graph.subgraph(largest).copy()
+.. code-block:: console
 
-Nodes ``001``, ``002`` and ``003`` form the largest component.
-Node ``004`` forms a component of its own.
+   ['001', '002', '003']
+   ['004']
+
+How you handle these components depends on what you want to measure.
+
+* **Keep all node pairs** — To measure access across the whole network,
+  include unreachable pairs in the total. Only **3 of 6 pairs (50%)**
+  have a path between them. The other three all involve ``004``.
+* **Analyze each component separately** — To study distances within
+  each group, calculate its mean shortest-path distance. The three pairs
+  in the first group are 1, 1 and 2 edges apart, averaging **1.33 edges**.
+  The component containing only ``004`` has no pairs, so its mean is undefined.
+* **Focus on the largest component** — To study the largest group that
+  remains connected, report how much of the network it contains. Here
+  it includes **3 of 4 nodes (75%)**.
 
 ``graph_loader`` keeps all components by default. Pass
 ``largest_component=True`` to load only the largest.
@@ -267,15 +246,28 @@ Node ``004`` forms a component of its own.
 Using edge weights
 ~~~~~~~~~~~~~~~~~~
 
-An unweighted network captures which nodes are connected. A weighted
-graph can also describe the frequency, duration or intensity of their
-interactions.
+An unweighted graph captures which nodes are connected. A weighted graph
+can also describe the frequency, duration or intensity of their interactions.
 
-When we counted :ref:`repeated connections <repeated-interactions>`, we
-stored the number of interactions on each edge of ``graph``. Inspect the
-edges and their attributes with NetworkX.
+.. _repeated-interactions:
+
+Repeated connections
+^^^^^^^^^^^^^^^^^^^^
+
+In an undirected ``nx.Graph``, NetworkX stores ``001–002`` and ``002–001``
+as a single edge. Each record represents a separate interaction, so we
+store the number of interactions as an edge weight.
+
+Count the original records in ``edges``. The ``graph.has_edge(u, v)`` check
+skips the self-loop we removed earlier.
 
 .. code-block:: python
+
+   nx.set_edge_attributes(graph, 0, "interactions")
+
+   for u, v in edges:
+       if graph.has_edge(u, v):
+           graph[u][v]["interactions"] += 1
 
    print(list(graph.edges(data=True)))
 
@@ -358,32 +350,39 @@ You can use the existing attribute names without modifying your graph.
 The same mapping works across measures, attacks, defenses, simulations,
 ``evaluate`` and ``optimize``.
 
-Comparing weighted and unweighted measures
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.. _comparing-weighted-and-unweighted-measures:
 
-A node’s **degree** counts its neighbors. Its **strength**, also called
-weighted degree, sums the weights of its incident edges.
+Degree and weighted degree
+^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-For our interaction network, use NetworkX to count neighbors and
-TIGER’s `vertex_score <api-structure.html#graph_tiger.structure.vertex_score>`__
-to sum interactions. We use the full graph so the comparison includes
-the isolated node.
+Two nodes can have the same number of neighbors but interact with them
+at different frequencies.
+
+* **Degree** counts distinct neighbors.
+* **Weighted degree** (also called **node strength**) sums the weights
+  of the edges incident to a node. Here it counts interactions.
+
+Node ``002`` interacted twice with ``001`` and once with ``003``. Its degree
+is **2** and its weighted degree is **3**.
+
+Omit ``node`` to get a dictionary of scores for the whole network. The
+``strength`` role in ``fields`` tells TIGER which attribute to sum.
 
 .. code-block:: python
 
    from graph_tiger.measures import run_measure
 
+   degree = run_measure(graph, "degree")
+   weighted = run_measure(graph, "weighted_degree", edge_fields=fields)
    for node in graph:
-       strength = run_measure(graph, "vertex_score", node=node,
-                              kind="strength", edge_fields=fields)
-       print(node, graph.degree[node], strength)
+       print(node, degree[node], weighted[node])
 
 .. list-table::
    :header-rows: 1
 
    * - Node
      - Degree
-     - Strength
+     - Weighted degree
    * - ``001``
      - 1
      - 2
@@ -412,15 +411,13 @@ also show how long a message takes to travel between each pair of
 neighbors. We’ll use these delays to calculate the **diameter**, the
 greatest shortest-path distance between any two nodes.
 
-The isolated node ``004`` has no path to the other nodes, so we use
-``connected``, the largest component we copied earlier. Suppose messages
-take four minutes between ``001`` and ``002`` and six minutes between
-``002`` and ``003``. Store these delays on the existing edges.
+Messages take four minutes between ``001`` and ``002`` and six minutes
+between ``002`` and ``003``. Store these delays on the existing edges.
 
 .. code-block:: python
 
-   connected["001"]["002"]["delay_minutes"] = 4
-   connected["002"]["003"]["delay_minutes"] = 6
+   graph["001"]["002"]["delay_minutes"] = 4
+   graph["002"]["003"]["delay_minutes"] = 6
 
 Each edge now has two attributes.
 
@@ -450,22 +447,29 @@ By default, diameter counts edges along a shortest path. With the
 ``distance`` role, TIGER adds the delays along each path to find the
 fastest route.
 
+Diameter requires a connected graph, so we calculate it separately for
+each component we identified earlier. ``graph.subgraph(members)`` selects
+the nodes in that component and the edges between them.
+
 .. code-block:: python
 
-   hops = run_measure(connected, "diameter")
-   minutes = run_measure(connected, "diameter", edge_fields=fields)
-   print(hops, minutes)  # 2 10
+   for members in components:
+       component = graph.subgraph(members)
+       hops = run_measure(component, "diameter")
+       minutes = run_measure(component, "diameter", edge_fields=fields)
+       print(sorted(members), hops, minutes)
 
-The most distant pair, ``001`` and ``003``, is **two edges** apart.
+In the first component, nodes ``001`` and ``003`` are **two edges** apart.
 A message takes **ten minutes** to travel between them through ``002``.
+The component containing only ``004`` has diameter zero in both cases.
 
-Use the same configuration to calculate the strength of node ``002``.
+Weighted degree depends only on the edges incident to a node, so we can
+use the full graph with the same configuration.
 
 .. code-block:: python
 
-   strength = run_measure(connected, "vertex_score", node="002",
-                          kind="strength", edge_fields=fields)
-   print(strength)  # 3
+   weighted = run_measure(graph, "weighted_degree", node="002", edge_fields=fields)
+   print(weighted)  # 3
 
 Diameter uses ``distance`` to add the delays (4 + 6 minutes). Weighted
 degree uses ``strength`` to add the interaction counts (2 + 1).

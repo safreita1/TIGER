@@ -7,8 +7,26 @@ actions within a budget. The existing attack, defense and simulation entry
 points remain available. Review the sampling, ordering and numerical changes
 below before comparing results with 0.8.0.
 
+### Experiment API
+
+* Add package functions for graph loading, full-precision measures, simulations, timeline events and plan replay. The existing module imports and defaults remain available.
+* Add descriptive simulation options, labeled scores, `maximize` and `minimize`, and independent error handling in `run_measure`. Reject Boolean values in numeric settings.
+* Warn and skip candidate scoring when edge monotonicity proves that the unchanged graph is optimal. Exact budgets still require a search.
+
 ### Directed graph and timeline fixes
 
+- Supply options directly in `metrics`, `objective` or `robust_measure`.
+  Previously, passing a dictionary to `metrics` silently discarded the values.
+  Lists of nodes, edges, trips, probabilities and selection weights now
+  reject ambiguous inputs that could silently change the result.
+- Omit the node or edge in `run_measure` to calculate all scores. Filter
+  discovery by target and graph. Use named path and subgraph measures and
+  descriptive attack and defense keys with optional `recalculate=True`.
+  Lateral movement accepts `random_node`, `degree` and `pagerank`.
+- The generic `kind` selectors and abbreviated policy keys are softly
+  deprecated for new code. They remain supported without runtime warnings,
+  including their original weighting and normalization conventions.
+  Default discovery lists and the separate `measure_options` argument remain supported.
 - New plans verify edge order on replay. Plans selected with streamed
   scenarios retain reusable inputs in `plan['scenarios']`. Replaying an
   empty iterator raises an error. Use an empty list for intentional omissions.
@@ -34,6 +52,11 @@ below before comparing results with 0.8.0.
 - `run_measure`, plan evaluation, optimization and graph observations in
   simulations share scalar scores and validation. Use
   `get_measures(include_options=True)` for the full list.
+- Select node and edge measures by name, including `degree`, `weighted_degree`,
+  `pagerank`, `edge_degree`, `weighted_edge_degree` and `edge_betweenness`.
+  Degree counts connections and weighted degree sums the mapped strengths.
+  Set `normalized=True` for a fraction of the maximum possible degree.
+  Existing `vertex_score` and `edge_score` calls retain their original scales.
 - Select `log=True` for spanning tree counts, `source` and `target` for
   pair resistance, `relative=True` for the relative adjacency gap and
   `laplacian="normalized"` for degree normalization. Prior keys still work.

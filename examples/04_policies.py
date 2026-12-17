@@ -7,8 +7,8 @@ from graph_tiger.evaluation import evaluate
 
 graph = nx.star_graph(4)
 # Both initial-degree policies choose the hub. Protection takes effect first.
-case = {'timeline': [{'defense': 'id_node', 'budget': 1},
-                     {'attack': 'id_node', 'budget': 1}]}
+case = {'timeline': [{'defense': 'degree', 'budget': 1},
+                     {'attack': 'degree', 'budget': 1}]}
 report = evaluate(graph, metrics='reachable_pair_retention', scenarios=case, trace=True, seed=29)
 for step in report['cases'][0]['trace']:
     print(step['event'], 'blocked', step['blocked'], 'failed', step['failed'])

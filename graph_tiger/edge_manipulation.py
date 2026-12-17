@@ -7,6 +7,7 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import eigs, eigsh, LinearOperator, splu
 
+from graph_tiger._validation import check_k, integer
 from graph_tiger._edge_fields import attribute_source, validated_graph
 
 
@@ -170,8 +171,7 @@ def get_edge_netmelt(graph, k=3, edge_fields=None):
     :return: list of edge tuples in descending first-order spectral impact
     """
 
-    if not isinstance(k, (int, np.integer)) or k < 0:
-        raise ValueError('k must be a nonnegative integer')
+    check_k(k)
     _validate_graph(graph)
     if k > graph.number_of_edges():
         raise ValueError('k exceeds the number of available edges')
@@ -197,8 +197,7 @@ def get_edge_netgel(graph, k=3, edge_fields=None, edge_attributes=None, excluded
     :return: list of edge tuples in descending first-order spectral impact
     """
 
-    if not isinstance(k, (int, np.integer)) or k < 0:
-        raise ValueError('k must be a nonnegative integer')
+    check_k(k)
     _validate_graph(graph)
     n = len(graph)
     possible = n * (n - 1) if graph.is_directed() else n * (n - 1) // 2
@@ -322,7 +321,7 @@ def spectral_candidates(graph, modes=5, per_end=10, minimum_degree=2, retirement
             or nx.number_of_selfloops(graph)):
         raise ValueError('spectral candidates require a connected simple graph')
     n = len(graph)
-    if (not all(isinstance(v, int) and v > 0 for v in [modes, per_end, retirement_cap])
+    if (not all(integer(v) and v > 0 for v in [modes, per_end, retirement_cap])
             or modes >= n or minimum_degree < 0):
         raise ValueError('invalid spectral candidate bounds')
     graph, fields = validated_graph(graph, edge_fields)

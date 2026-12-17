@@ -7,7 +7,10 @@ import networkx as nx
 import numpy as np
 from matplotlib.colors import ListedColormap
 
-from graph_tiger.simulations import Simulation
+from graph_tiger._direction import policy_method
+from graph_tiger._validation import check_seed
+from graph_tiger.simulations import Simulation, _simulation_options
+from graph_tiger.utils import _items
 
 
 # The chance that a user also logs on to a server, then the share of computers where each
@@ -26,10 +29,8 @@ def _check_graph(graph):
 
 def _nodes(graph, values, name):
     """Materialize node collections once so generators also work across resets."""
-    if isinstance(values, (str, bytes)):
-        raise ValueError(name + ' must be a collection of nodes')
     try:
-        nodes = set(values)
+        nodes = set(_items(values, name))
     except TypeError as exc:
         raise ValueError(name + ' must be a collection of nodes') from exc
     if any(node not in graph for node in nodes):
@@ -69,7 +70,7 @@ def place_credentials(graph, hygiene='medium', targets=(), seed=None):
     for name, value in settings.items():
         _probability(value, name)
     targets = _nodes(graph, targets, 'targets')
-    rng = nx.utils.create_py_random_state(seed)
+    rng = nx.utils.create_py_random_state(check_seed(seed))
     servers = _servers(graph)
     computers = [v for v in graph if v not in targets]
     workstations = [v for v in computers if v not in servers]
@@ -110,7 +111,7 @@ class LateralMovement(Simulation):
     :param graph: simple DiGraph recommended. Use a Graph only for symmetric connections.
     :param runs: positive number of independent attacks to average
     :param steps: maximum number of moves after the first computer
-    :param method: choose the next computer uniformly (rnd_node), by degree (id_node) or by PageRank (pr_node)
+    :param method: random_node, degree or pagerank for uniform, degree or PageRank sampling
     :param hygiene: level passed to place_credentials, which draws new logins for each run
     :param credentials: fixed mapping of synthetic account IDs to stored and opens node sets for every run.
         Recommended for undirected graphs. Supplying this mapping bypasses automatic placement.
@@ -125,10 +126,13 @@ class LateralMovement(Simulation):
     _allows_directed = True
     _batch_history = 'none'
 
+    @_simulation_options
     def __init__(self, graph, runs=100, steps=100, method='rnd_node', hygiene='medium', credentials=None,
                  source=None, targets=None, steal=0.5, detection=0, **kwargs):
         super().__init__(graph, runs, steps, **kwargs)
 
+        if method in ('random_node', 'degree', 'pagerank'):
+            method = policy_method(method)
         self.prm.update({
             'method': method,
             'hygiene': hygiene,
@@ -164,7 +168,7 @@ class LateralMovement(Simulation):
         if self.edge_fields or self.normalized or self.prm.get('edge_attributes') is not None:
             raise ValueError('lateral movement does not use edge attributes or normalized')
         if self.prm['method'] not in self.methods:
-            raise ValueError('method must be rnd_node, id_node or pr_node')
+            raise ValueError('method must be random_node, degree or pagerank')
         for key in ('steal', 'detection'):
             _probability(self.prm[key], key)
         if self.prm['source'] is not None and self.prm['source'] not in graph:

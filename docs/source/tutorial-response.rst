@@ -92,7 +92,7 @@ about a problem.
 An infection starts at either end of a five-site line. A monitor detects
 it only when it reaches the monitored site. You have to choose the site
 before you know which end is infected. Every infectious contact
-transmits (``b=1``) and nobody recovers (``d=0``), so the infection
+transmits (``transmission=1``) and nobody recovers (``recovery=0``), so the infection
 moves one link per round. Score a missed detection as six rounds, longer than
 the entire four-round observation window. Minimize the larger delay over
 the two possible sources. The middle site detects either source within two rounds.

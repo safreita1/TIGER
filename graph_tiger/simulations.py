@@ -1,7 +1,7 @@
 import os
 import random
 from copy import copy, deepcopy
-from functools import cached_property
+from functools import cached_property, wraps
 import numpy as np
 import pandas as pd
 import networkx as nx
@@ -12,11 +12,29 @@ from matplotlib.lines import Line2D
 from matplotlib import animation
 from matplotlib.colors import LinearSegmentedColormap
 
-from graph_tiger._direction import COMPONENT_SCORES, DEGREE_POLICIES, RANK_POLICIES, check_direction
+from graph_tiger._direction import COMPONENT_SCORES, DEGREE_POLICIES, RANK_POLICIES, check_direction, policy_method
 from graph_tiger._edge_fields import require_undirected, validated_graph
 from graph_tiger._parallel import restore_labels, simulation_batches, simulation_workers, trace_labels
+from graph_tiger._validation import check_backend, check_seed, integer
 from graph_tiger.measures import _run_score, _positive_reference, _validate_references
 from graph_tiger.utils import get_sparse_graph
+
+
+def _parameters(options, aliases):
+    """Translate before binding defaults so an explicit duplicate is always an error."""
+    for key, name in aliases.items():
+        if key in options:
+            if name in options:
+                raise TypeError(f'supply only one of {key} and {name}')
+            options[name] = options.pop(key)
+    return options
+
+
+def _simulation_options(init):
+    @wraps(init)
+    def initialize(self, *args, **kwargs):
+        return init(self, *args, **_parameters(kwargs, self._aliases))
+    return initialize
 
 
 class _PreparedGraph:
@@ -185,6 +203,9 @@ class Simulation:
     :param measure_options: options keyed by robust_measure, as in evaluate
     :param kwargs: optional parameters to change visualization settings
     """
+    _aliases = dict(trials='runs')
+    _policy_aliases = dict(_aliases, attack_budget='k_a', defense_budget='k_d',
+                           metric='robust_measure', attack_samples='attack_approx')
     _allows_directed = False
 
     def __init__(self, graph, runs, steps, **kwargs):
@@ -218,14 +239,15 @@ class Simulation:
         self.graph_og, self.edge_fields = validated_graph(self.graph_og, kwargs.get('edge_fields'))
         self.prm.update({key: value for key, value in kwargs.items() if key in self.prm})
 
-        if isinstance(runs, bool) or not isinstance(runs, (int, np.integer)) or runs <= 0:
+        self.prm['seed'] = check_seed(self.prm['seed'])
+        if not integer(runs) or runs <= 0:
             raise ValueError('runs must be a positive integer')
-        if isinstance(steps, bool) or not isinstance(steps, (int, np.integer)) or steps < 0:
+        if not integer(steps) or steps < 0:
             raise ValueError('steps must be a nonnegative integer')
 
         for key in ('k_a', 'k_d'):
             count = kwargs.get(key, 0)
-            if isinstance(count, bool) or not isinstance(count, (int, np.integer)) or count < 0:
+            if not integer(count) or count < 0:
                 raise ValueError(key + ' must be a nonnegative integer')
         simulation_workers(self.prm['n_jobs'], kwargs.get('backend', 'cpu'), self.graph, runs, steps)
         self.sim_info = defaultdict()
@@ -235,15 +257,26 @@ class Simulation:
         self.random = random.Random(self.prm['seed'])
         self.rng = np.random.RandomState(self.prm['seed'])
 
-    def _set_options(self, options):
+    def _set_options(self, options, policy=None):
         """Check model-specific keywords once the subclass has supplied its defaults."""
         shared = {'edge_fields', 'edge_attributes', '_prepare_plots', 'measure_options', 'normalized',
                   'raw', 'weight_bound', 'ideal_efficiency', 'direction', 'connectivity_kind'}
+        if policy is not None:
+            self.prm['recalculate'] = False
         for key in options:
             if key not in self.prm and key not in shared:
                 raise TypeError(f"Unknown parameter '{key}' for {type(self).__name__}")
         self.prm.update(options)
-        if options.get('measure_options') is not None:
+        if 'backend' in self.prm:
+            check_backend(self.prm['backend'], self.prm.get('min_gpu_nodes'))
+        if 'recalculate' in options:
+            policy_method(self.prm[policy], options['recalculate'])
+        if 'robust_measure' in self.prm:
+            from graph_tiger._metrics import selections
+
+            self.prm['robust_measure'], self.prm['measure_options'] = selections(
+                self.prm['robust_measure'], self.prm.get('measure_options'), single=True)
+        if self.prm.get('measure_options') is not None:
             from graph_tiger.evaluation import _snapshot
 
             # Read shared iterators once, before the model or a score consumes them.
@@ -256,18 +289,19 @@ class Simulation:
                 methods.add(self.prm.get('defense'))
             if self.prm.get('diffusion') and self.prm.get('k'):
                 methods.add(self.prm.get('method'))
+            methods = {policy_method(method) for method in methods}
             local = self.prm.get('model') == 'local_load_sharing'
             if not local and not methods.intersection(DEGREE_POLICIES | RANK_POLICIES):
                 raise ValueError('direction requires a directional policy or local load sharing')
             check_direction(self.graph_og, options['direction'], not methods.intersection(RANK_POLICIES))
         if 'connectivity_kind' in options and self.prm.get('robust_measure') not in COMPONENT_SCORES:
             raise ValueError('connectivity_kind requires a component measure')
-        if self.prm.get('attack_approx') is not None and self.prm.get('attack') not in (
+        if self.prm.get('attack_approx') is not None and policy_method(self.prm.get('attack')) not in (
                 'ib_node', 'rb_node', 'ib_edge', 'rb_edge'):
             raise ValueError('attack_approx requires a betweenness attack')
 
     def _policy_direction(self, key):
-        if self.prm[key] in DEGREE_POLICIES or self.prm[key] in RANK_POLICIES:
+        if policy_method(self.prm[key]) in DEGREE_POLICIES | RANK_POLICIES:
             return self.prm.get('direction')
 
     def _configure_measure(self, counts=False):

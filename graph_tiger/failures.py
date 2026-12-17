@@ -1,12 +1,14 @@
 """Seeded outage cases for matched evaluation and optimization."""
 
 import math
-from numbers import Integral, Real
+from numbers import Real
 from random import Random
 
 import networkx as nx
 
 from graph_tiger._edge_fields import validated_graph
+from graph_tiger.utils import _items
+from graph_tiger._validation import check_seed, integer, probability as valid_probability
 
 
 def nearby_groups(graph, size, order=None):
@@ -18,7 +20,7 @@ def nearby_groups(graph, size, order=None):
     """
 
     order = list(graph if order is None else order)
-    if (not isinstance(size, Integral) or size < 1 or len(order) != len(graph)
+    if (not integer(size) or size < 1 or len(order) != len(graph)
             or set(order) != set(graph)):
         raise ValueError('supply a positive group size and a permutation of the nodes')
     remaining = set(graph)
@@ -100,7 +102,8 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
 
     if graph.is_multigraph() or nx.number_of_selfloops(graph) or asset not in ['node', 'edge', 'both']:
         raise ValueError('choose node or edge failures on a simple graph')
-    if not isinstance(trials, Integral) or trials < 1:
+    seed = check_seed(seed)
+    if not integer(trials) or trials < 1:
         raise ValueError('trials must be a positive integer')
     graph, fields = validated_graph(graph, edge_fields)
     edge_key = tuple if graph.is_directed() else frozenset
@@ -131,7 +134,7 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
     if groups is None:
         units = [[item] for item in assets]
     else:
-        units = [list(group) for group in groups]
+        units = [list(_items(group, 'group', asset == 'edge')) for group in _items(groups, 'groups')]
         for group in units:
             if not group:
                 raise ValueError('each group must contain valid assets')
@@ -143,21 +146,21 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
     n = len(units)
     def probabilities(p):
         if isinstance(p, Real):
-            if not 0 <= p <= 1:
+            if not valid_probability(p):
                 raise ValueError('probability must be between zero and one')
             return [p] * n
-        rates = list(p)
-        if len(rates) != n or any(not isinstance(rate, Real) or not 0 <= rate <= 1 for rate in rates):
+        rates = list(_items(p, 'probability'))
+        if len(rates) != n or any(not valid_probability(rate) for rate in rates):
             raise ValueError('provide probabilities between zero and one for all sampling units')
         return rates
 
     if count is None and weights is not None:
         raise ValueError('weights require a fixed count')
     if spatial:
-        if (groups is not None or positions is None or not 0 <= intensity <= 1
+        if (groups is not None or positions is None or not valid_probability(intensity)
                 or sum(v is not None for v in (radius, polygon, hazard)) != 1):
             raise ValueError('provide positions and one radius, polygon or hazard')
-        if radius is not None and (not isinstance(radius, Real) or not math.isfinite(radius) or radius < 0):
+        if radius is not None and (isinstance(radius, bool) or not isinstance(radius, Real) or not math.isfinite(radius) or radius < 0):
             raise ValueError('provide a finite nonnegative radius')
         if hazard is not None and (not callable(hazard) or intensity != 1):
             raise ValueError('supply a distance-dependent hazard instead of constant intensity')
@@ -216,24 +219,24 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
                 if radius is not None and distance > radius:
                     return 0.
                 exposure = hazard(distance) if hazard is not None else intensity
-            if not isinstance(exposure, Real) or not math.isfinite(exposure) or exposure < 0:
+            if isinstance(exposure, bool) or not isinstance(exposure, Real) or not math.isfinite(exposure) or exposure < 0:
                 raise ValueError('hazard must give finite nonnegative exposure')
             return fragility(item, exposure) if fragility is not None else exposure
 
         spatial_rates = {}
     elif regimes is not None:
-        regimes = [(w, probabilities(p)) for w, p in regimes]
-        if not regimes or any(not math.isfinite(w) or w <= 0 for w, _ in regimes):
+        regimes = [(w, probabilities(p)) for w, p in _items(regimes, 'regimes')]
+        if not regimes or any(isinstance(w, bool) or not math.isfinite(w) or w <= 0 for w, _ in regimes):
             raise ValueError('regimes require positive finite weights')
         scale = max(w for w, _ in regimes)
         regime_weights = [w / scale for w, _ in regimes]
     elif probability is not None:
         rates = probabilities(probability)
     else:
-        weights = [1] * n if weights is None else list(weights)
-        if len(weights) != n or any(not math.isfinite(w) or w < 0 for w in weights):
+        weights = [1] * n if weights is None else list(_items(weights, 'weights'))
+        if len(weights) != n or any(isinstance(w, bool) or not math.isfinite(w) or w < 0 for w in weights):
             raise ValueError('provide a nonnegative finite weight for each sampling unit')
-        if not isinstance(count, Integral) or not 0 <= count <= sum(w > 0 for w in weights):
+        if not integer(count) or not 0 <= count <= sum(w > 0 for w in weights):
             raise ValueError('count exceeds the number of eligible sampling units')
         log_weights = [(i, math.log(w)) for i, w in enumerate(weights) if w > 0]
 

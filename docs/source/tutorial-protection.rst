@@ -22,7 +22,7 @@ highest-degree node, the order of their actions determines whether the hub
 survives.
 
 A **timeline** lists events in the order they happen. Both events use
-``id_node`` to rank nodes by their initial degree. Node 0 has four
+``degree`` to rank nodes by their initial degree. Node 0 has four
 neighbors. Each other node has one. The defense protects node 0 first, so
 the attack on it fails.
 

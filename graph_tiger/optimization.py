@@ -2,7 +2,7 @@
 
 from itertools import combinations, islice, permutations
 import math
-from numbers import Integral
+import warnings
 from random import Random
 
 import networkx as nx
@@ -12,10 +12,32 @@ from graph_tiger._edge_fields import attribute_source, edge_changes, validate_da
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.evaluation import evaluate, _apply, _fingerprint, _Infeasible, _metric_name, _snapshot, _validate_graph
 from graph_tiger.edge_manipulation import _verified_swaps, _trial_swap, _fiedler, _swap_filter
-from graph_tiger.utils import _natural_connectivity, get_laplacian
+from graph_tiger.utils import _items, _natural_connectivity, get_laplacian
 from graph_tiger.indices import resistance_estimates, _low_rank_scores
 from graph_tiger.measures import _validate_references, _normalized
-from graph_tiger._metrics import resolve as resolve_measure
+from graph_tiger._metrics import EDGE_MONOTONICITY, resolve as resolve_measure, selections
+from graph_tiger._validation import check_seed, integer
+
+
+class OptimizationWarning(UserWarning):
+    """An optional budget cannot improve the requested objective."""
+
+
+def _monotonicity(action, name, direction, options):
+    """Return an explanation only when the exact score has a known direction."""
+    if action not in ('add_edge', 'remove_edge') or not isinstance(name, str):
+        return
+    if options.get('laplacian') == 'normalized' or options.get('k', math.inf) != math.inf:
+        return
+    if name == 'log_spanning_trees':
+        name = 'number_spanning_trees'
+    delta = EDGE_MONOTONICITY.get(name, 0) * (1 if action == 'add_edge' else -1)
+    if delta == (1 if direction == 'minimize' else -1):
+        edit = 'Adding' if action == 'add_edge' else 'Removing'
+        change = 'decrease' if delta == 1 else 'increase'
+        return (f"{edit} edges cannot {change} {name.replace('_', ' ')}. "
+                "Keeping the original graph is optimal with spend='up_to'. "
+                "Use spend='exact' to require the full budget.")
 
 
 def _pool(graph, action, mode, candidates):
@@ -25,7 +47,7 @@ def _pool(graph, action, mode, candidates):
         if candidates is None:
             raise ValueError('supply a finite portfolio of candidate actions')
         for move in candidates:
-            if not isinstance(move, dict) or not isinstance(move.get('cost', 1), Integral) or move.get('cost', 1) < 1:
+            if not isinstance(move, dict) or not integer(move.get('cost', 1)) or move.get('cost', 1) < 1:
                 raise ValueError('each portfolio action requires a positive integer cost')
             yield dict(move, cost=int(move.get('cost', 1)))
         return
@@ -38,7 +60,7 @@ def _pool(graph, action, mode, candidates):
             yield {key: [node]}
         return
 
-    edges = list(graph.edges)
+    edges = graph.edges
     pairs = permutations if graph.is_directed() else combinations
     if action in ['add_edge', 'remove_edge', 'protect_edge']:
         key = {'add_edge': 'added', 'remove_edge': 'removed', 'protect_edge': 'protected_edges'}[action]
@@ -244,19 +266,22 @@ def _screen(graph, pool, objective, direction, keep, fields, normalized=False):
     return [action for action, _ in islice(_rank(scores, -1), keep)]
 
 
-def optimize(graph, action, budget, objective, direction, method='greedy', mode=None,
+def optimize(graph, action, budget, objective=None, direction=None, method='greedy', mode=None,
              candidates=None, spend='up_to', budget_unit='replacements', solver=None,
              connectivity='allow', disconnected='by_measure', measure_options=None,
              scenarios=None, aggregate=None, at=None, seed=None, backend='cpu',
              max_evaluations=100000, numerics=None, trials=1, beam_width=10,
-             reducers=None, edge_fields=None, edge_attributes=None, floors=None, n_jobs=1, connectivity_kind='weak'):
+             reducers=None, edge_fields=None, edge_attributes=None, floors=None, n_jobs=1, connectivity_kind='weak',
+             *, maximize=None, minimize=None):
     """Select a replayable plan on a bounded simple graph.
 
     :param graph: simple Graph or DiGraph to preserve throughout the search.
     :param action: remove_node, remove_edge, add_edge, rewire_edge, protect_node, protect_edge or portfolio
     :param budget: nonnegative integer cost limit
-    :param objective: registered scalar, process output or graph callback
+    :param objective: registered scalar, one measure mapped to its options, process output or graph callback
     :param direction: maximize or minimize
+    :param maximize: objective to maximize, supplied in place of objective and direction
+    :param minimize: objective to minimize, supplied in place of objective and direction
     :param method: ranked, greedy, joint, edgerewire or miobi
     :param mode: replacement, fixed_endpoint or degree_preserving for rewire_edge
     :param candidates: fixed pool of nodes, edges or rewiring dictionaries
@@ -286,8 +311,15 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
         metadata. For streamed scenarios, pass the saved plan['scenarios'] to evaluate.
     """
 
+    if maximize is not None or minimize is not None:
+        if objective is not None or direction is not None or (maximize is not None and minimize is not None):
+            raise ValueError('supply maximize, minimize or objective with direction, only once')
+        objective, direction = (maximize, 'maximize') if maximize is not None else (minimize, 'minimize')
+        if aggregate is None and scenarios is not None:
+            aggregate = 'mean'
     jobs = workers(n_jobs, backend)
     streams = {}
+    objective, measure_options = selections(objective, measure_options, single=True)
     graph, fields, scenarios, measure_options = _validate_graph(
         graph, edge_fields, scenarios, connectivity_kind, measure_options, streams)
     resolve = attribute_source(edge_attributes, fields, graph.is_directed())
@@ -311,16 +343,16 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
         raise ValueError('a cost budget requires a cost field and an edge action')
     if budget_unit not in ['replacements', 'cost'] and not (budget_unit == 'swaps' and mode == 'degree_preserving'):
         raise ValueError('swaps require degree_preserving mode')
-    if not isinstance(budget, Integral) or budget < 0:
+    if not integer(budget) or budget < 0:
         raise ValueError('budget must be a nonnegative integer')
-    if not isinstance(max_evaluations, Integral) or max_evaluations < 1:
+    if not integer(max_evaluations) or max_evaluations < 1:
         raise ValueError('max_evaluations must be a positive integer')
     budget = int(budget)
     cost = 2 if mode == 'degree_preserving' and budget_unit == 'replacements' else 1
     if spend == 'exact' and budget % cost:
         raise ValueError('exact budget cannot be spent on complete swaps')
 
-    if solver == 'beam' and (not isinstance(beam_width, Integral) or beam_width < 1):
+    if solver == 'beam' and (not integer(beam_width) or beam_width < 1):
         raise ValueError('beam_width must be a positive integer')
     if action == 'portfolio' and candidates is None:
         raise ValueError('supply candidates for portfolio search')
@@ -357,12 +389,12 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     if screen is not None and screen.get('method') == 'probes':
         if (method != 'greedy' or scenarios is not None or action != 'add_edge'
                 or kernel not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']
-                or set(screen) - {'method', 'keep', 'probes'} or not isinstance(screen.get('keep'), Integral)
+                or set(screen) - {'method', 'keep', 'probes'} or not integer(screen.get('keep'))
                 or screen['keep'] < 1 or custom_options or backend != 'cpu'):
             raise ValueError('probe screening requires a direct CPU resistance or tree addition search')
     elif screen is not None and method != 'miobi':
         if (set(screen) != {'method', 'keep'} or screen.get('method') != 'first_order'
-                or not isinstance(screen.get('keep'), Integral) or screen['keep'] < 1
+                or not integer(screen.get('keep')) or screen['keep'] < 1
                 or method != 'greedy' or scenarios is not None or action not in ['add_edge', 'remove_edge', 'rewire_edge']
                 or objective_options.get('laplacian') == 'normalized'
                 or kernel not in ['algebraic_connectivity', 'spectral_radius', 'spectral_gap', 'natural_connectivity']):
@@ -371,11 +403,15 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
             raise ValueError('dense screening is limited to 2000 nodes')
 
     if candidates is not None:
+        _items(candidates, 'candidates')
         candidates = _snapshot(list(islice(candidates, max_evaluations + 1)))
+        if action in ('add_edge', 'remove_edge', 'protect_edge'):
+            _items(candidates, 'candidates', edges=True)
     floors = _snapshot(floors)
     if not isinstance(objective, str) and not callable(objective):
         raise ValueError('objective must be a metric name or graph callback')
     name = _metric_name(objective)
+    seed = check_seed(seed)
     if seed is None:
         seed = Random().randrange(2**31)
     options = dict(metrics=[objective] + [key for key in (floors or {}) if key != name],
@@ -394,6 +430,10 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                     edge_fields=fields,
                     measure_options=measure_options or {}, backend=backend,
                     connectivity=connectivity, disconnected=disconnected, connectivity_kind=connectivity_kind)
+    if callable(objective):
+        metadata['objective_fn'] = objective
+    if reducers:
+        metadata['reducers'] = dict(reducers)
     # A timeline can add links independently of the chosen actions.
     if scenarios is not None and edge_attributes is not None:
         metadata['edge_attributes'] = _snapshot(edge_attributes)
@@ -444,6 +484,11 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                 key = fields[role]
                 bounds[key] = min(bounds.get(key, math.inf), float(settings['weight_bound']))
 
+    def check_bounds(data):
+        for key, bound in bounds.items():
+            if data[key] > bound:
+                raise ValueError(f'{key} exceeds weight_bound')
+
     def pool_for(current):
         moves = _pool(current, action, mode, candidates)
         pool = list(islice(moves, max_evaluations + 1))
@@ -457,9 +502,8 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                 if len(move['attributes']) != len(added):
                     raise ValueError('supply one attribute dictionary per addition')
                 move['attributes'] = [validate_data(data, fields) for data in move['attributes']]
-                for key, bound in bounds.items():
-                    if any(data[key] > bound for data in move['attributes']):
-                        raise ValueError(f'{key} exceeds weight_bound')
+                for data in move['attributes']:
+                    check_bounds(data)
             if priced:
                 key = fields['cost']
                 if added:
@@ -476,7 +520,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                 or measure_options or backend != 'cpu' or reducers or at is not None
                 or disconnected not in ['by_measure', 'raise'] or not graph or not nx.is_connected(graph)):
             raise ValueError('edgerewire requires connected degree-preserving algebraic connectivity maximization')
-        if connectivity not in ['require', 'preserve', 'allow'] or not isinstance(trials, Integral) or trials < 1:
+        if connectivity not in ['require', 'preserve', 'allow'] or not integer(trials) or trials < 1:
             raise ValueError('invalid connectivity or trial count')
     if method == 'edgerewire' and size and len(graph) >= 4:
         # The verified initial eigenpair also supplies the first ranking.
@@ -500,7 +544,26 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     if floors and not metadata['baseline_feasible']:
         best = -sign * math.inf
 
-    if method == 'edgerewire':
+    # Only a fixed graph and a feasible baseline admit this proof. A timeline
+    # can change the population, the failure process or the edge attributes.
+    explanation = None
+    if (budget and spend == 'up_to' and scenarios is None and not floors and not reducers
+            and disconnected == 'by_measure' and not numerics and method != 'miobi'):
+        explanation = _monotonicity(action, kernel, direction, objective_options)
+    if explanation:
+        # A fixed set of attributes can be validated on a single proposed edge.
+        first = next(_pool(graph, action, mode, candidates), None)
+        if first is None:
+            explanation = None
+        elif candidates is not None or (action == 'add_edge' and callable(edge_attributes)):
+            pool_for(graph)
+        elif action == 'add_edge' and resolve is not None:
+            check_bounds(resolve(*first['added'][0]))
+    if explanation:
+        metadata.update(optimal=True, explanation=explanation)
+        reason = 'no_improvement'
+        warnings.warn(explanation, OptimizationWarning, stacklevel=2)
+    elif method == 'edgerewire':
         current = graph.copy()
         metadata['gains'] = []
         metadata['connectivity'] = 'require'
@@ -685,6 +748,6 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
         move['cost'] = spent if method == 'joint' else move.get('cost', cost)
     plan = {'actions': selected, 'before': before, 'after': best, 'spent': spent,
             'remaining': budget - spent, 'stop_reason': reason, 'metadata': metadata}
-    if streams and scenarios is not None:
+    if scenarios is not None:
         plan['scenarios'] = scenarios
     return plan

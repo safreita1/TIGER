@@ -8,6 +8,7 @@ from itertools import combinations, permutations
 from numbers import Integral, Real
 import networkx as nx
 
+from graph_tiger._validation import check_seed
 from graph_tiger._direction import largest_component as _largest_component
 from graph_tiger._edge_fields import attribute_source, validated_graph
 
@@ -163,6 +164,7 @@ def erdos_reyni(n, p=None, seed=None, directed=False):
     :return: a NetworkX graph
     """
 
+    seed = check_seed(seed)
     if not isinstance(directed, bool):
         raise TypeError('directed must be a boolean')
     _count(n, 'n')
@@ -183,6 +185,7 @@ def watts_strogatz(n, m=4, p=0.05, seed=None):
     :return: a NetworkX graph
     """
 
+    seed = check_seed(seed)
     _count(n, 'n')
     _count(m, 'm', maximum=n)
     _probability(p)
@@ -201,6 +204,7 @@ def barabasi_albert(n, m=3, seed=None):
     :return: a NetworkX graph
     """
 
+    seed = check_seed(seed)
     _count(n, 'n')
     _count(m, 'm', 1, n - 1)
     return nx.generators.barabasi_albert_graph(n=n, m=m, seed=seed)
@@ -217,6 +221,7 @@ def clustered_scale_free(n, m=3, p=0.3, seed=None):
     :return: a NetworkX graph
     """
 
+    seed = check_seed(seed)
     _count(n, 'n')
     _count(m, 'm', 1, n - 1)
     _probability(p)
@@ -235,6 +240,7 @@ def rewired_graph(graph, swaps=1, seed=None, max_tries=100, edge_fields=None, ed
     :return: a rewired copy. Connectivity can change and swaps may cancel.
     """
 
+    seed = check_seed(seed)
     _count(swaps, 'swaps')
     _count(max_tries, 'max_tries', swaps)
     if graph.is_multigraph() or nx.number_of_selfloops(graph):
@@ -283,6 +289,7 @@ def fixed_edges(n, m, seed=None, directed=False):
     :return: Graph or DiGraph
     """
 
+    seed = check_seed(seed)
     if not isinstance(directed, bool):
         raise TypeError('directed must be a boolean')
     _count(n, 'n')
@@ -300,6 +307,7 @@ def random_regular(n, d, seed=None):
     """
 
     _count(n, 'n')
+    seed = check_seed(seed)
     _count(d, 'd', maximum=n - 1)
     if n * d % 2:
         raise ValueError('n times d must be even')
@@ -315,6 +323,7 @@ def expected_degree(weights, seed=None):
     :return: undirected NetworkX Graph
     """
 
+    seed = check_seed(seed)
     weights = list(weights)
     for value in weights:
         _nonnegative(value, 'weight')
@@ -334,6 +343,7 @@ def geometric(n, radius, dim=2, seed=None):
     """
 
     _count(n, 'n')
+    seed = check_seed(seed)
     _count(dim, 'dim', 1)
     _nonnegative(radius, 'radius')
     return nx.random_geometric_graph(n, radius, dim=dim, seed=seed) if n else nx.Graph()
@@ -363,6 +373,7 @@ def block_model(sizes, p, seed=None, directed=False):
     :return: Graph or DiGraph
     """
 
+    seed = check_seed(seed)
     _validate_blocks(sizes, p, directed)
     return nx.stochastic_block_model(sizes, p, seed=seed, directed=directed)
 
@@ -382,6 +393,7 @@ def degree_corrected_block(sizes, p, theta, seed=None, directed=False):
     :return: Graph or DiGraph
     """
 
+    seed = check_seed(seed)
     _validate_blocks(sizes, p, directed)
     if len(theta) != sum(sizes):
         raise ValueError('supply one propensity per vertex')
@@ -422,6 +434,7 @@ def enterprise(n, servers=0.03, hubs=9, peers=2, seed=None):
     :return: NetworkX DiGraph. An arc from A to B means that A connects to B.
     """
 
+    seed = check_seed(seed)
     _count(n, 'n')
     _probability(servers)
     _count(hubs, 'hubs', 1)

@@ -2,7 +2,7 @@
 
 from itertools import combinations
 import math
-from numbers import Integral, Real
+from numbers import Real
 
 import networkx as nx
 import numpy as np
@@ -10,6 +10,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.linalg import eigsh, splu
 from scipy.special import logsumexp
 
+from graph_tiger._validation import check_seed, integer
 from graph_tiger._edge_fields import attribute_source, edge_changes, validated_graph
 from graph_tiger.utils import _natural_connectivity, get_adjacency_spectrum, get_laplacian, get_laplacian_spectrum
 
@@ -27,7 +28,7 @@ def cut_indices(graph, limit=16, edge_fields=None):
     """
 
     n = len(graph)
-    if graph.is_multigraph() or graph.is_directed() or not 1 <= n <= limit:
+    if graph.is_multigraph() or graph.is_directed() or not integer(limit) or not 1 <= n <= limit:
         raise ValueError('cut indices require a nonempty simple undirected graph within the size limit')
     graph, fields = validated_graph(graph, edge_fields)
     strength = fields.get('strength')
@@ -56,7 +57,7 @@ def natural_bounds(graph, k, edge_fields=None):
     :return: pair of lower and upper natural connectivity bounds, equal for the full spectrum
     """
 
-    if graph.is_directed() or not isinstance(k, Integral) or not 1 <= k <= len(graph):
+    if graph.is_directed() or not integer(k) or not 1 <= k <= len(graph):
         raise ValueError('choose one to n modes of an undirected graph')
     values = np.sort(get_adjacency_spectrum(graph, k=k, edge_fields=edge_fields, which='LA', eigvals_only=True))[-k:]
     if k == len(graph):
@@ -91,7 +92,7 @@ def resistance_bounds(graph, k, rtol=None, edge_fields=None):
     conductance = fields.get('conductance')
     _check_resistance_graph(graph)
     n = len(graph)
-    if not isinstance(k, Integral) or not 2 <= k <= n:
+    if not integer(k) or not 2 <= k <= n:
         raise ValueError('choose two to n Laplacian modes')
     if rtol is not None and (not isinstance(rtol, Real) or not math.isfinite(rtol) or rtol < 0):
         raise ValueError('rtol must be finite and nonnegative')
@@ -130,10 +131,11 @@ def resistance_estimates(graph, edges, probes=30, seed=None, modes=0, edge_field
     graph, fields = validated_graph(graph, edge_fields)
     conductance = fields.get('conductance')
     _check_resistance_graph(graph)
-    if not isinstance(probes, Integral) or probes < 1:
+    seed = check_seed(seed)
+    if not integer(probes) or probes < 1:
         raise ValueError('probes must be a positive integer')
     n = len(graph)
-    if not isinstance(modes, Integral) or not 0 <= modes < n:
+    if not integer(modes) or not 0 <= modes < n:
         raise ValueError('modes must be between zero and n-1')
     index = {u: i for i, u in enumerate(graph)}
     edges = list(edges)

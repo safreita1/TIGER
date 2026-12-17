@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import warnings
+from collections.abc import Iterator, Mapping, Set
 from contextlib import suppress
 from functools import lru_cache
 
@@ -16,10 +17,9 @@ from scipy.sparse.linalg import eigsh
 
 
 from graph_tiger._direction import components
+from graph_tiger._validation import check_backend, integer
 from graph_tiger._edge_fields import validated_graph
 
-
-_BACKENDS = {'auto', 'cpu', 'gpu'}
 
 _AUTO_GPU_THRESHOLDS = {
     'average_distance': 250,
@@ -47,6 +47,19 @@ _AUTO_GPU_THRESHOLDS = {
     'competitive_cascade': None,
     'netshield': None
 }
+
+
+def _items(values, label, edges=False):
+    """Reject ambiguous collections without losing generator values or NetworkX views."""
+    if isinstance(values, (str, bytes)) or (isinstance(values, Mapping) and not isinstance(values, Set)):
+        raise ValueError(f'{label} requires a collection. Use a list for a single item')
+    if edges:
+        if isinstance(values, Iterator):
+            values = list(values)
+        for pair in values:
+            if isinstance(pair, (str, bytes, Mapping)) or len(pair) != 2:
+                raise ValueError(f'{label} requires pairs of endpoints')
+    return values
 
 
 def automatic_gpu_threshold(operation, exact=False):
@@ -230,10 +243,7 @@ def select_networkx_backend(
     :return: dictionary describing the selection
     """
 
-    if backend not in _BACKENDS:
-        raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-    if min_gpu_nodes is not None and min_gpu_nodes < 0:
-        raise ValueError('min_gpu_nodes must be nonnegative')
+    check_backend(backend, min_gpu_nodes)
 
     threshold = (automatic_gpu_threshold(operation, exact=exact)
                  if min_gpu_nodes is None else min_gpu_nodes)
@@ -362,10 +372,7 @@ def select_backend(
     :return: dictionary describing the selection
     """
 
-    if backend not in _BACKENDS:
-        raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-    if min_gpu_nodes is not None and min_gpu_nodes < 0:
-        raise ValueError('min_gpu_nodes must be nonnegative')
+    check_backend(backend, min_gpu_nodes)
 
     status = (gpu_status() if backend != 'cpu'
               else dict(available=None, device_name=None, free_memory=None))
@@ -526,7 +533,7 @@ def get_shortest_path_statistics(
         if backend == 'gpu':
             raise ValueError('weighted shortest paths require the CPU')
         backend = 'cpu'
-    if not isinstance(block_size, (int, np.integer)) or block_size <= 0:
+    if not integer(block_size) or block_size <= 0:
         raise ValueError('block_size must be a positive integer')
 
     n = len(graph)

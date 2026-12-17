@@ -48,18 +48,29 @@ Four stations form a line, **0–1–2–3**. Counting each pair once gives
 
 ```python
 import networkx as nx
-from graph_tiger.evaluation import evaluate
-from graph_tiger.measures import run_measure
+import graph_tiger as tiger
 
 rail = nx.path_graph(4)
-assert run_measure(rail, 'reachable_pairs') == 6
-result = evaluate(rail, metrics=['reachable_pairs', 'reachable_pair_retention'],
-                  scenarios={'remove_nodes': [1]})
-print(result['scores'])
-assert result['scores']['reachable_pair_retention'] == 1 / 6
+assert tiger.measure(rail, 'reachable_pairs') == 6
+result = tiger.evaluate(rail, metrics=['reachable_pairs', 'reachable_pair_retention'],
+                        scenarios={'remove_nodes': [1]})
+assert result.scores['reachable_pair_retention'] == 1 / 6
+
+plan = tiger.optimize(rail, 'add_edge', 1, maximize='reachable_pairs',
+                      scenarios={'remove_nodes': [1]})
+assert tiger.evaluate(rail, plan).scores['reachable_pairs'] == 3
 ```
 
-Use the same measure names in `run_measure`, `evaluate` and `optimize`.
+The new edge reconnects all three remaining stations. `tiger.evaluate` reuses the
+plan’s objective and closure. Pass `scenarios=None` to test the plan without the closure.
+See [package functions](https://graph-tiger.readthedocs.io/en/latest/api-shortcuts.html)
+for simulations, timelines and result history.
+
+Use the same measure names in `tiger.measure`, `tiger.evaluate` and `tiger.optimize`.
+For [node and edge measures](https://graph-tiger.readthedocs.io/en/latest/api-structure.html#node-edge-measures),
+`tiger.measure(rail, 'degree')` returns a dictionary for all stations.
+Use `node=1` for one station or pass `metrics={'degree': {'node': 1}}`
+to `tiger.evaluate`. Find other measures with `tiger.get_measures(target='node')`.
 The [measure API](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#measure-options)
 shows how to reuse options across plans and simulations.
 

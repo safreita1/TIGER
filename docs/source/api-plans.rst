@@ -7,9 +7,21 @@ scenarios, so you can compare the selected plan with the original graph.
 The `rail example <optimize-measures.html#choosing-two-rail-links>`_ compares six
 possible plans. See :doc:`combinations` for changes during a simulation.
 
-Use the same graph measure keys as ``run_measure``. Pass
-:ref:`measure-specific options <measure-options>` under each key.
+Use the same graph measure keys as ``run_measure``. For example,
+``metrics={"degree": {"node": 0}, "reachable_pairs": {}}`` requests two
+scores. An empty dictionary uses the defaults. To maximize the first
+score, use ``maximize={"degree": {"node": 0}}``. The equivalent
+``objective={"degree": {"node": 0}}`` and ``direction="maximize"``
+remain available. Use distinct :doc:`labels <api-shortcuts>` to compare
+two settings of one measure. See :ref:`measure-options` for more examples.
 The starting graph supplies the reference for comparison scores.
+For delivery measures, ``metrics={"delivered": {"trips": trips}, "lost_demand": {}}``
+uses the same trip requests for both scores.
+
+Supply outages and candidate pools as collections. For example,
+``{"remove_nodes": ["AB"]}`` removes one site named AB.
+Use ``{"remove_edges": [("A", "B")]}`` for a link between two sites.
+Bare strings and dictionaries in place of these collections raise an error.
 
 Pass ``n_jobs`` at the top level to :ref:`parallelize a search or replay <parallel-experiments>`. Each call
 chooses its own worker count. Replaying a parallel search defaults to one
@@ -54,7 +66,9 @@ were loaded in a different order. New plans check both orders. Older
 plans can only check the topology and node order.
 A plan from ``optimize`` supplies its edge mapping, measurement options, seed, trial
 count, aggregation rule, connectivity rule, observation scope and
-backend. Pass ``metrics`` and ``scenarios`` again.
+backend. With ``graph_tiger.evaluation.evaluate``, pass ``metrics`` and
+``scenarios`` again. For :ref:`automatic replay <package-replay>` use
+``import graph_tiger as tiger`` and ``tiger.evaluate(graph, plan)``.
 
 The plan stores the values of links it adds. If a later timeline event
 adds another link, replay uses the original ``edge_attributes`` mapping
@@ -79,7 +93,7 @@ scenarios choose a common metric such as ``reachable_pairs``. See
 A scenario can give ``remove_nodes`` and ``remove_edges`` after the decision,
 or a ``timeline`` of ordered single-operation dictionaries. Use ``decision``
 for one named slot, ``attack`` and ``defense`` for policy names with optional
-``budget``, ``start`` for one supported model with its options, and ``advance``
+``budget`` and ``recalculate``, ``start`` for one supported model with its options, and ``advance``
 for a nonnegative number of rounds. A positive ``weight`` applies to a
 scenario in a mean. Reuse the selection scenarios to check the search
 result, or supply new ones to test the same plan under other conditions.
@@ -198,6 +212,14 @@ since gone offline no longer occupies a candidate position.
 
 Optimization
 ------------
+
+Supply ``maximize``, ``minimize`` or the pair ``objective`` and
+``direction``. Combining these forms raises an error. When
+:ref:`edge-monotonicity` rules out an improvement, the default
+``spend="up_to"`` returns ``stop_reason="no_improvement"`` with
+``plan["metadata"]["optimal"]`` set to true. The warning text is
+available in ``plan["metadata"]["explanation"]``. Use ``spend="exact"``
+to search for the best feasible full-budget plan.
 
 All three rewiring modes accept directed graphs. A replacement
 exchanges one arc for another. A fixed-endpoint edit preserves the

@@ -14,6 +14,94 @@ from graph_tiger.measures import get_measures, num_spanning_trees, run_measure
 from graph_tiger.optimization import optimize
 
 
+def test_named_degrees():
+    graph = nx.Graph()
+    graph.add_weighted_edges_from([('a', 'b', 2), ('b', 'c', 3)], weight='count')
+    graph.add_node('d')
+    fields = {'strength': 'count'}
+    options = dict(degree=dict(node='b'), weighted_degree=dict(node='b'),
+                   edge_degree=dict(edge=('b', 'a')), weighted_edge_degree=dict(edge=('b', 'a')))
+    expected = dict(degree=2, weighted_degree=5, edge_degree=1, weighted_edge_degree=3)
+    scaled = dict(degree=2/3, weighted_degree=5/12, edge_degree=1/4, weighted_edge_degree=3/16)
+    for name, settings in options.items():
+        assert run_measure(graph, name, edge_fields=fields, **settings) == expected[name]
+        if name.startswith('weighted_'):
+            settings['weight_bound'] = 4
+        settings['normalized'] = True
+        assert math.isclose(run_measure(graph, name, edge_fields=fields, **settings), scaled[name])
+    result = evaluate(graph, metrics=list(options), measure_options=options, edge_fields=fields)
+    assert result['scores'] == scaled
+    # Existing objectives and saved plans keep the original centrality convention.
+    assert run_measure(graph, 'vertex_score', kind='degree', node='b', edge_fields=fields) == 5/3
+    assert run_measure(graph, 'edge_score', kind='degree', edge=('a', 'b'), edge_fields=fields) == 3
+    assert run_measure(graph, 'degree', node='absent') is None
+    assert run_measure(graph, 'edge_degree', edge=('a', 'd')) is None
+    assert run_measure(nx.empty_graph(1), 'degree', node=0) == 0
+    assert run_measure(nx.empty_graph(1), 'degree', node=0, normalized=True) is None
+    assert run_measure(nx.path_graph(2), 'edge_degree', edge=(0, 1), normalized=True) is None
+
+
+def test_named_endpoint_scores():
+    # The reverse arc counts as a separate connection. Only a -> b is excluded from edge degree.
+    graph = nx.DiGraph()
+    graph.add_weighted_edges_from([('a', 'b', 4), ('b', 'a', 1), ('b', 'c', 3), ('d', 'a', 2)])
+    fields = {'strength': 'weight'}
+    for direction, counts, weights in [('in', (2, 1), (3, 4)), ('out', (1, 2), (4, 4)),
+                                       ('total', (3, 3), (7, 8))]:
+        factor = 2 if direction == 'total' else 1
+        for prefix, pair, bound in [('', counts, 1), ('weighted_', weights, 4)]:
+            a, b = pair
+            limit = 3 * factor * bound
+            options = dict(direction=direction, edge_fields=fields)
+            scale = dict(normalized=True)
+            if prefix:
+                scale['weight_bound'] = bound
+            assert run_measure(graph, prefix + 'degree', node='a', **options) == a
+            assert math.isclose(run_measure(graph, prefix + 'degree', node='a', **options, **scale), a / limit)
+            for suffix, value, divisor in [('', a + b - factor * bound, 2 * limit - factor * bound),
+                                           ('_sum', a + b, 2 * limit), ('_product', a * b, limit ** 2),
+                                           ('_min', min(a, b), limit), ('_max', max(a, b), limit)]:
+                name = prefix + 'edge_degree' + suffix
+                assert run_measure(graph, name, edge=('a', 'b'), **options) == value
+                scaled = run_measure(graph, name, edge=('a', 'b'), **options, **scale)
+                assert math.isclose(scaled, value / divisor), (name, direction)
+
+    graph['a']['b']['weight'] = 1e308
+    assert run_measure(graph, 'weighted_edge_degree', edge=('a', 'b'), edge_fields=fields) == 7
+    assert run_measure(graph, 'weighted_edge_degree', edge_fields=fields)['a', 'b'] == 7
+    assert run_measure(graph, 'weighted_edge_degree_product', edge=('a', 'b'), edge_fields=fields,
+                       weight_bound=1e308, normalized=True) == (1/6) ** 2
+
+
+def test_named_centralities():
+    # On a square, opposite nodes split their shortest paths equally between two routes.
+    graph = nx.cycle_graph(4)
+    expected = dict(core_number=2, pagerank=.25, harmonic=2.5, eigenvector=.5,
+                    katz=.5, betweenness=1/6, edge_betweenness=1/3)
+    for name, value in expected.items():
+        target = dict(edge=(0, 1)) if name == 'edge_betweenness' else dict(node=0)
+        assert math.isclose(run_measure(graph, name, raw=True, **target), value), name
+    assert run_measure(graph, 'betweenness', node=0, normalized=False) == .5
+    assert run_measure(graph, 'edge_betweenness', edge=(1, 0), normalized=False) == 2
+
+
+def test_degree_plan_replay():
+    graph = nx.path_graph(4)
+    nx.set_edge_attributes(graph, 1, 'traffic')
+    options = dict(weighted_degree=dict(node=0, normalized=True, weight_bound=4),
+                   degree=dict(node=0), edge_degree=dict(edge=(0, 1)))
+    settings = dict(measure_options=options, edge_fields={'strength': 'traffic'})
+    plan = optimize(graph, 'add_edge', 1, 'weighted_degree', 'maximize',
+                    edge_attributes={'traffic': 3}, **settings)
+    assert plan['before'] == 1/12 and plan['after'] == 1/3
+    scores = evaluate(graph, plan, metrics=list(options))['scores']
+    assert scores == dict(weighted_degree=1/3, degree=2, edge_degree=2)
+    assert graph.degree[0] == 1
+    with np.testing.assert_raises_regex(ValueError, 'weight_bound'):
+        optimize(graph, 'add_edge', 1, 'weighted_degree', 'maximize',
+                 edge_attributes={'traffic': 5}, **settings)
+
+
 def test_measure_variants():
     graph = nx.cycle_graph(4)
     assert math.isclose(num_spanning_trees(graph, log=True, raw=True), math.log(4))
@@ -58,6 +146,15 @@ def test_measure_validation():
             ('vertex_score', dict(node=0, kind=1), TypeError),
             ('vertex_score', dict(node=0, kind='pagerank', alpha=1), ValueError),
             ('vertex_score', dict(node=0, kind='eigenvector', tol=0), ValueError),
+            ('degree', dict(node=None), TypeError),
+            ('weighted_degree', dict(node=0, weight_bound=2), ValueError),
+            ('degree', dict(node=0, normalized=True, weight_bound=2), ValueError),
+            ('pagerank', dict(node=0, kind='degree'), ValueError),
+            ('edge_degree', dict(node=0), TypeError),
+            ('edge_degree', dict(edge='01'), TypeError),
+            ('weighted_edge_degree', dict(edge=None), TypeError),
+            ('edge_betweenness', dict(edge=(0, 1, 2)), TypeError),
+            ('edge_betweenness', dict(edge=(0, 1), endpoints=True), ValueError),
             ('subgraph_size', dict(kind='truss', k=1), ValueError),
             ('disjoint_paths', dict(source=0, target=1, kind='both'), ValueError),
             ('component_count', dict(alpha=.1), ValueError),
@@ -72,6 +169,9 @@ def test_measure_validation():
             optimize(graph, 'add_edge', 1, name, 'maximize', measure_options=settings)
         with np.testing.assert_raises(error):
             Attack(graph, robust_measure=name, measure_options=settings)
+    for name, target in [('pagerank', 'node'), ('edge_betweenness', 'edge')]:
+        with np.testing.assert_raises_regex(TypeError, name + '.*' + target):
+            evaluate(graph, metrics=name)
     with np.testing.assert_raises(TypeError):
         num_spanning_trees(graph, normlized=True)
     with np.testing.assert_raises(TypeError):
@@ -108,12 +208,24 @@ def test_every_scalar_on_one_graph():
                    triangle_support=dict(edge=(0, 1)), fault_tolerant_routes=dict(hops=2, failures=1),
                    subgraph_size=dict(kind='core', k=2), boundary_size=dict(group=[0, 1]),
                    modularity=dict(communities=[[0, 1], [2, 3]]), pair_resistance=dict(source=0, target=3))
+    for name in ('degree', 'weighted_degree', 'eigenvector', 'katz', 'pagerank', 'harmonic',
+                 'betweenness', 'core_number'):
+        options[name] = dict(node=1)
+    options['edge_betweenness'] = dict(edge=(0, 1))
+    for name in ('k_core_size', 'k_shell_size', 'k_truss_size', 'k_vertex_connected_size', 'k_edge_connected_size'):
+        options[name] = dict(k=2)
+    for name in ('node_disjoint_paths', 'edge_disjoint_paths'):
+        options[name] = dict(source=0, target=3)
+    for prefix in ('edge_degree', 'weighted_edge_degree'):
+        for suffix in ('', '_product', '_sum', '_min', '_max'):
+            options[prefix + suffix] = dict(edge=(0, 1))
     for name in ('requested', 'delivered', 'lost_demand', 'reachable_demand', 'delivery_fraction'):
         options[name] = dict(trips=[(0, 3, 5)])
     comparisons = {'reference_pair_fraction', 'reachable_pair_retention', 'reference_efficiency_ratio',
                    'operating_fraction', 'operating_edge_fraction', 'available_capacity_fraction',
                    'resistance_decrease', 'detour_fraction', 'retained_efficiency'}
     names = get_measures(include_options=True)
+    assert set(options).issubset(names)
     scores = evaluate(graph, metrics=names, measure_options=options, edge_fields=fields)['scores']
     for name in names:
         settings = options.get(name, {})
@@ -196,6 +308,10 @@ def test_option_errors_before_running():
 
 
 def main():
+    test_named_degrees()
+    test_named_endpoint_scores()
+    test_named_centralities()
+    test_degree_plan_replay()
     test_option_errors_before_running()
     test_every_scalar_on_one_graph()
     test_log_tree_updates_and_limits()

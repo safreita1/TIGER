@@ -8,6 +8,10 @@ Simulations API
 A single run records one possible sequence of events. Averaging several
 runs estimates the typical outcome at each step.
 
+Use :ref:`tiger.simulate <simulation-names>` for the mean curve and
+final score. The model classes accept the same descriptive names,
+including ``trials`` for ``runs``.
+
 Call ``run_single_sim()`` to inspect one realization. Read its
 ``sim_info`` before resetting. Use ``run_simulation()`` for a mean curve.
 It resets the state after every run, including the last. See
@@ -19,6 +23,16 @@ To reuse a graph across runs, call ``prepare_graph``
 the constructor. The :doc:`parallel simulation tutorial <tutorial-workers>`
 checks that the results agree across worker counts.
 
+Use ``recalculate=True`` to update a :ref:`degree or betweenness
+ranking <named-policies>` after each selection. It applies to the
+attack in ``Attack`` and ``Cascading``, the protection policy in
+``Defense``, and the intervention method in ``Diffusion``. In a
+:doc:`timeline <timelines>`, set it separately on each event.
+
+Use a collection for the initial nodes, even for a single label.
+For example, ``seeds=["AB"]`` activates one node in an influence model.
+Use ``infected=["AB"]`` to start an epidemic at that node in a timeline.
+
 Choosing the scale of a simulation curve
 ----------------------------------------
 
@@ -27,7 +41,7 @@ The largest component has size one, half the surviving population and
 one third of the original population. Choose the denominator that answers
 your question before averaging runs.
 
-Here ``id_node`` targets the highest-degree site, the middle one.
+Here ``degree`` targets the highest-degree site, the middle one.
 The first run divides component size by the surviving population.
 The second measures the diameter in travel time. Each link takes two
 minutes, and we allow up to four minutes per link for the comparison.
@@ -39,12 +53,12 @@ minutes, and we allow up to four minutes per link for the comparison.
 
    graph = nx.path_graph(3)
    nx.set_edge_attributes(graph, 2, "minutes")
-   sim = Attack(graph, steps=1, attack="id_node", normalized=True)
+   sim = Attack(graph, steps=1, attack="degree", normalized=True)
    assert sim.run_single_sim() == [1, 0.5]
 
    options = {"diameter": {"normalized": True, "weight_bound": 4, "raw": True}}
-   sim = Attack(graph, steps=1, attack="id_node", edge_fields={"distance": "minutes"},
-                robust_measure="diameter", measure_options=options)
+   sim = Attack(graph, steps=1, attack="degree", edge_fields={"distance": "minutes"},
+                robust_measure=options)
    assert sim.run_single_sim() == [0.5, None]
 
 The intact path takes four minutes. Its reference is two links at four

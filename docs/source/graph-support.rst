@@ -25,10 +25,10 @@ conditions in the tables before applying a method to a particular graph.
    from graph_tiger.defenses import get_defense_methods
    from graph_tiger.measures import get_measures
 
-   scores = get_measures(include_options=True, directed=True)
+   scores = get_measures(target="node", directed=True)
    attacks = get_attack_methods(directed=True)
    defenses = get_defense_methods(directed=True)
-   assert "vertex_score" in scores and "pr_node" in attacks and "pr_node" in defenses
+   assert "pagerank" in scores and "pr_node" in attacks and "pr_node" in defenses
 
 To check a specific graph, pass ``graph=`` instead. On a one-way
 path, PageRank is defined but an eigenvector ranking requires a
@@ -143,7 +143,8 @@ the normalization bounds.
    * - ``number_spanning_trees``
      - Both
      - conductance
-     - Directed trees require a root. The count is zero if the root cannot reach every node in the chosen direction.
+     - Directed trees require a root. If it cannot reach every node in the chosen direction,
+       the count is zero and its logarithm (``log=True`` or ``log_spanning_trees``) is negative infinity.
    * - ``algebraic_connectivity``
      - Undirected
      - conductance
@@ -178,15 +179,14 @@ incoming links has in-degree centrality 1.
 
    G = nx.DiGraph([("A", "B"), ("C", "B"), ("B", "C")])
    for direction in ("in", "out", "total"):
-       score = run_measure(G, "vertex_score", node="B", kind="degree",
-                           direction=direction)
+       score = run_measure(G, "degree", node="B", direction=direction, normalized=True)
        print(direction, score)  # in 1.0, out 0.5, total 0.75
 
 Each direction has two possible links, so the total divides three
 links by four. The same graph has one weak component and two strong
 components. A can reach B and C, but neither can reach A.
 
-* **Scores.** Degree and strength default to ``"total"``. Harmonic,
+* **Scores.** Degree and weighted degree default to ``"total"``. Harmonic,
   PageRank, Katz and eigenvector scores default to ``"in"``.
   See :doc:`api-structure` for divisors and directed cuts.
 * **Rankings.** Pass ``direction`` to a degree, PageRank or eigenvector
@@ -209,11 +209,10 @@ centrality is to add the arc from B to A.
    from graph_tiger.evaluation import evaluate
 
    G = nx.DiGraph([("A", "B"), ("C", "B"), ("B", "C")])
-   options = {"vertex_score": {"kind": "degree", "node": "B", "direction": "out"}}
-   plan = optimize(G, "add_edge", 1, "vertex_score", "maximize",
-                   measure_options=options)
-   report = evaluate(G, plan, metrics="vertex_score")
-   assert plan["before"] == 0.5 and report["scores"]["vertex_score"] == 1
+   options = {"degree": {"node": "B", "direction": "out", "normalized": True}}
+   plan = optimize(G, "add_edge", 1, "degree", "maximize", measure_options=options)
+   report = evaluate(G, plan, metrics="degree")
+   assert plan["before"] == 0.5 and report["scores"]["degree"] == 1
 
 Routes and individual scores
 -----------------------------
@@ -248,7 +247,7 @@ routes in both directions, the number who can travel depends on
      - Both
      - —
      - Missing or separated endpoints contribute zero. Trip weights come from the requests.
-   * - ``disjoint_paths`` (edge or vertex)
+   * - ``node_disjoint_paths``, ``edge_disjoint_paths`` (formerly ``disjoint_paths``)
      - Both
      - —
      - Zero for separated endpoints
@@ -256,14 +255,30 @@ routes in both directions, the number who can travel depends on
      - Both
      - strength
      - Scores the given partition across all components. Undefined at zero total strength.
-   * - ``vertex_score``
+   * - ``degree``, ``core_number``
      - Both
-     - strength for degree, strength, eigenvector, Katz and PageRank. Distance for harmonic and betweenness. Core counts neighbors.
-     - Harmonic gives unreachable vertices zero credit. Directed eigenvector centrality needs strong connectivity through positive strengths.
-   * - ``edge_score``
+     - —
+     - Degree counts incoming, outgoing or all links. Core number uses total degree.
+   * - ``weighted_degree``, ``eigenvector``, ``katz``, ``pagerank``
      - Both
-     - strength for degree, product, sum, min and max. Distance for betweenness.
-     - Existing edges only. Absent edges return ``None``.
+     - strength
+     - Directed eigenvector centrality needs strong connectivity through positive strengths.
+   * - ``harmonic``, ``betweenness``, ``edge_betweenness``
+     - Both
+     - distance
+     - Unreachable pairs contribute zero.
+   * - ``edge_degree``, ``edge_degree_product``, ``edge_degree_sum``, ``edge_degree_min``, ``edge_degree_max``
+     - Both
+     - —
+     - Use the same direction at both endpoints. Missing edges return ``None``.
+   * - ``weighted_edge_degree``, ``weighted_edge_degree_product``, ``weighted_edge_degree_sum``, ``weighted_edge_degree_min``, ``weighted_edge_degree_max``
+     - Both
+     - strength
+     - Use the endpoint strengths. Normalizing mapped weights requires a common ``weight_bound``.
+   * - ``vertex_score``, ``edge_score``
+     - Both
+     - Depends on ``kind``
+     - Compatibility keys. See :ref:`node and edge measures <node-edge-measures>` for equivalent calls.
    * - ``alternative_betweenness``
      - Both
      - distance
@@ -272,10 +287,14 @@ routes in both directions, the number who can travel depends on
      - Both
      - strength
      - Zero for separated groups of positive volume. Undefined without a positive denominator.
-   * - ``subgraph_size``
-     - Both for cores and shells
+   * - ``k_core_size``, ``k_shell_size``
+     - Both
      - —
-     - Directed cores use total degree. Trusses and k-connected regions require an undirected graph.
+     - Directed cores and shells use total degree.
+   * - ``k_truss_size``, ``k_vertex_connected_size``, ``k_edge_connected_size``
+     - Undirected
+     - —
+     - Count the nodes in the truss or largest qualifying region. The original ``subgraph_size`` selector still works.
    * - ``fault_tolerant_routes``
      - Both
      - —

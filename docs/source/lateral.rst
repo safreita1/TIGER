@@ -46,8 +46,8 @@ from a visited node and access through an acquired account.
 
 One step visits at most one new node. Eligible targets take priority.
 Within the eligible group, ``method`` gives uniform probability
-(``rnd_node``) or weights each choice by its degree (``id_node``) or
-PageRank (``pr_node``) in the original graph. With probability
+(``random_node``) or weights each choice by its degree (``degree``) or
+PageRank (``pagerank``) in the original graph. With probability
 ``detection`` the run ends before the move completes. Reaching a target
 or exhausting all possible moves also ends the run.
 

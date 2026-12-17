@@ -2,12 +2,12 @@ import networkx as nx
 import numpy as np
 from collections import defaultdict
 from collections.abc import Mapping
-from numbers import Real
 
 from graph_tiger._direction import degree_view
 from graph_tiger._edge_fields import validated_graph
+from graph_tiger._validation import nonnegative, probability
 from graph_tiger.service import _trips
-from graph_tiger.simulations import Simulation
+from graph_tiger.simulations import Simulation, _simulation_options
 from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import _betweenness_samples
 from graph_tiger.attacks import run_attack_method, get_attack_category
@@ -112,9 +112,12 @@ class Cascading(Simulation):
     :param kwargs: see parent class Simulation for additional options
     """
 
+    _aliases = Simulation._policy_aliases
     _allows_directed = True
+    models = ('motter_lai', 'crucitti', 'local_load_sharing', 'legacy_redistribution')
     _batch_history = 'none'
 
+    @_simulation_options
     def __init__(self, graph, model='motter_lai', runs=10, steps=100, l=0.8, r=0.2,
                  beta=0, allocation='degree', initial_load=None, capacities=None,
                  initial_failures=None, overload_tolerance=0, trips=None, **kwargs):
@@ -146,11 +149,11 @@ class Cascading(Simulation):
             'min_gpu_nodes': 1000
         })
 
-        self._set_options(kwargs)
+        self._set_options(kwargs, 'attack')
         self.validate_parameters()
 
         if self.prm['model'] == 'crucitti':
-            if 'robust_measure' in kwargs and kwargs['robust_measure'] != 'network_efficiency':
+            if 'robust_measure' in kwargs and self.prm['robust_measure'] != 'network_efficiency':
                 raise ValueError('Crucitti reports network_efficiency')
             self.prm['robust_measure'] = 'network_efficiency'
 
@@ -188,26 +191,21 @@ class Cascading(Simulation):
         :return: None on success. Raises ValueError for invalid model inputs.
         """
 
-        models = ['motter_lai', 'crucitti', 'local_load_sharing', 'legacy_redistribution']
-        if self.prm['model'] not in models:
+        if self.prm['model'] not in self.models:
             raise ValueError('unknown cascading model')
-        if self.prm['backend'] not in ['auto', 'cpu', 'gpu']:
-            raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-        if self.prm['min_gpu_nodes'] is not None and self.prm['min_gpu_nodes'] < 0:
-            raise ValueError('min_gpu_nodes must be nonnegative')
-        if not 0 <= self.prm['l'] <= 1:
+        if not probability(self.prm['l']):
             raise ValueError('l must satisfy 0 <= l <= 1')
-        if not np.isfinite(self.prm['r']) or self.prm['r'] < 0:
+        if not nonnegative(self.prm['r']):
             raise ValueError('r must be nonnegative')
         if self.prm['model'] == 'local_load_sharing':
             # Keep capacity arithmetic consistent for Python and NumPy scalar margins.
             self.prm['r'] = float(self.prm['r'])
-        if not np.isfinite(self.prm['beta']) or self.prm['beta'] < 0:
+        if not nonnegative(self.prm['beta']):
             raise ValueError('beta must be nonnegative')
         if self.prm['allocation'] not in ['degree', 'greedy', 'proportional', 'max_flow']:
             raise ValueError('unknown local allocation policy')
         tolerance = self.prm['overload_tolerance']
-        if not isinstance(tolerance, Real) or not np.isfinite(tolerance) or tolerance < 0:
+        if not nonnegative(tolerance):
             raise ValueError('overload_tolerance must be finite and nonnegative')
         if tolerance and self.prm['model'] != 'local_load_sharing':
             raise ValueError('overload_tolerance requires local_load_sharing')
@@ -228,7 +226,7 @@ class Cascading(Simulation):
             if values is not None:
                 if not isinstance(values, Mapping) or set(values) != set(self.graph_og):
                     raise ValueError(key + ' must map every graph node exactly once')
-                if any(not isinstance(v, Real) or not np.isfinite(v) or v < 0 for v in values.values()):
+                if not all(nonnegative(v) for v in values.values()):
                     raise ValueError(key + ' must contain finite nonnegative numbers')
                 self.prm[key] = {n: float(values[n]) for n in self.graph_og}
         if self.prm['initial_failures'] is not None:
@@ -433,6 +431,7 @@ class Cascading(Simulation):
         elif self.prm['attack'] is not None and self.prm['k_a'] > 0:
             attacked = run_attack_method(self.graph, self.prm['attack'], self.prm['k_a'],
                                          direction=self._policy_direction('attack'),
+                                         recalculate=self.prm['recalculate'],
                                          approx=self.prm['attack_approx'], seed=self.get_random_seed(),
                                          backend=self.prm['backend'],
                                          edge_fields=self.edge_fields,

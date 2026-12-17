@@ -9,8 +9,8 @@ from graph_tiger.influence import Influence
 def test_graph_support_guide():
     root = Path(__file__).resolve().parents[2]
     guide = (root / 'docs/source/graph-support.rst').read_text(encoding='utf8')
-    for registry in (measures.measures, structure.structural_scores, attacks.methods, defenses.methods,
-                     Influence.models):
+    for registry in (measures.get_measures(include_options=True), structure.structural_scores,
+                     attacks.methods, defenses.methods, Influence.models):
         for name in registry:
             assert '``' + name + '``' in guide, name
     tables = guide.split('   * - ')

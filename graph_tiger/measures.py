@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
 from graph_tiger._direction import fully_connected, oriented
 from graph_tiger._edge_fields import validated_graph
+from graph_tiger._validation import check_seed
 from graph_tiger.indices import _electrical
 from graph_tiger.utils import (
     _legacy_backend,
@@ -68,14 +69,13 @@ def _measure_input(graph, name, options, **explicit):
 def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
                 min_gpu_nodes=None, timeout=None, seed=None,
                 distance_block_size=1024, raw=False, edge_fields=None, normalized=None,
-                weight_bound=None, ideal_efficiency=None, reference=None, **options):
+                weight_bound=None, ideal_efficiency=None, reference=None, errors=None, **options):
     """
     Evaluate one registered robustness measure.
 
     :param graph: NetworkX graph. Use get_measures(directed=True) for directed support.
-    :param measure: scalar key from get_measures(include_options=True). Directed CPU options include
-        spectral_radius, the three distance measures, specified_pair_reachability, disjoint_paths,
-        modularity and demand delivery scores.
+    :param measure: scalar key from get_measures(include_options=True). Supply node for a node
+        measure such as degree or pagerank, or edge for a link measure such as edge_betweenness.
     :param k: source sample size or retained spectral rank for measures supporting approximation.
         Infinity requests the full calculation.
     :param backend: cpu, gpu or auto for supported operations
@@ -89,16 +89,21 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     :param weight_bound: fixed positive ceiling for lengths, strengths or conductances
     :param ideal_efficiency: positive mean inverse ideal distance for the same pairs
     :param reference: original graph for comparisons such as resistance_decrease
+    :param errors: 'raise' or 'coerce' for timeouts and NetworkX errors. Omit for the legacy raw behavior.
     :param options: keywords of the selected measure, such as log=True for number_spanning_trees
     :param raw: preserve numerical precision and propagate timeout and NetworkX errors. This flag
         does not normalize scores.
-    :return: number in the selected measure’s units, or None for an undefined score. With raw=False
+    :return: a dictionary for a named node or edge measure without a target. Otherwise a number
+        in the selected measure’s units, or None for an undefined score. With raw=False
         a timeout or NetworkX error also returns None.
     """
 
     from graph_tiger._metrics import COMPARISONS, prepare
 
     backend = _legacy_backend(backend, use_gpu)
+    seed = check_seed(seed)
+    if errors not in (None, 'raise', 'coerce'):
+        raise ValueError("errors must be 'raise' or 'coerce'")
     if not isinstance(graph, nx.Graph):
         raise TypeError('graph must be a NetworkX graph')
     if not isinstance(raw, (bool, np.bool_)):
@@ -120,11 +125,11 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
                        ('ideal_efficiency', ideal_efficiency), ('min_gpu_nodes', min_gpu_nodes)]:
         if value is not None:
             options[key] = value
-    name, options = prepare(graph, measure, options, fields, backend, reference, timeout)
-    return _run_score(graph, name, options, fields, backend, seed, raw, reference, {}, timeout)
+    name, options = prepare(graph, measure, options, fields, backend, reference, timeout, vectors=True)
+    return _run_score(graph, name, options, fields, backend, seed, raw, reference, {}, timeout, errors)
 
 
-def _run_score(graph, measure, options, fields, backend, seed, raw, reference, cache, timeout):
+def _run_score(graph, measure, options, fields, backend, seed, raw, reference, cache, timeout, errors=None):
     from graph_tiger._metrics import calculate
 
     if reference is not None:
@@ -140,16 +145,11 @@ def _run_score(graph, measure, options, fields, backend, seed, raw, reference, c
         result = executor.submit(calculate, *args)
         return result.result(timeout=timeout)
 
-    except FutureTimeoutError:
-        if raw:
+    except (FutureTimeoutError, nx.NetworkXException) as error:
+        if errors == 'raise' or (errors is None and raw):
             raise
-        print('timed out', measure)
-        return None
-
-    except nx.NetworkXException as e:
-        if raw:
-            raise
-        print('error', e, measure)
+        if errors is None:
+            print('timed out' if isinstance(error, FutureTimeoutError) else f'error {error}', measure)
         return None
 
     finally:
@@ -181,7 +181,7 @@ def _validate_references(name, options):
     role = {'average_distance': 'distance', 'diameter': 'distance', 'spectral_radius': 'strength',
             'natural_connectivity': 'strength', 'average_clustering_coefficient': 'strength',
             'algebraic_connectivity': 'conductance', 'relative_conductance': 'conductance'}.get(name)
-    if kind == 'strength':
+    if kind == 'strength' or name == 'weighted_degree' or name.startswith('weighted_edge_degree'):
         role = 'strength'
     if options.get('weight_bound') is not None:
         if not role or (not normalized and name != 'relative_conductance'):
@@ -270,12 +270,15 @@ def _betweenness_samples(graph, k, vertex=False):
     return int(k)
 
 
-def get_measures(include_options=False, directed=False):
+def get_measures(include_options=False, directed=False, target=None, graph=None, edge_fields=None):
     """
     List the registered keys accepted by run_measure.
 
     :param directed: restrict the list to keys with directed support on the CPU
     :param include_options: include scores requiring arguments, reference graphs and compatibility names
+    :param target: node, edge, graph or all. Omit to keep the original benchmark list.
+    :param graph: optional graph to check direction and support for eigenvector scores
+    :param edge_fields: edge roles for the supplied graph
     :return: list of strings
     """
 
@@ -283,10 +286,31 @@ def get_measures(include_options=False, directed=False):
         raise TypeError('include_options must be a boolean')
     if not isinstance(directed, bool):
         raise TypeError('directed must be a boolean')
-    from graph_tiger._metrics import DIRECTED, names
-    keys = sorted(names()) if include_options else list(measures)
+    from graph_tiger._direction import _connected_support
+    from graph_tiger._metrics import DIRECTED, SELECTORS, TARGETS, names
+    if target not in (None, 'node', 'edge', 'graph', 'all'):
+        raise ValueError('target must be node, edge, graph or all')
+    if graph is None and edge_fields is not None:
+        raise ValueError('edge_fields requires a graph')
+    full = include_options or target is not None or graph is not None
+    keys = sorted(names()) if full else list(measures)
+    if graph is not None:
+        if graph.is_multigraph() or nx.number_of_selfloops(graph):
+            raise ValueError('measure lookup requires a simple graph without loops')
+        graph, fields = validated_graph(graph, edge_fields)
+        if directed and not graph.is_directed():
+            raise ValueError('directed=True requires a directed graph')
+        directed = graph.is_directed()
+        if directed and not _connected_support(graph, fields.get('strength')):
+            keys.remove('eigenvector')
+        if 'capacity' not in fields:
+            keys.remove('available_capacity_fraction')
+    if full and not include_options:
+        keys = [key for key in keys if key not in SELECTORS]
+    if target not in (None, 'all'):
+        keys = [key for key in keys if TARGETS.get(key, SELECTORS.get(key, 'graph')) == target]
     return [name for name in keys if not directed or
-            (name in DIRECTED and (include_options or name != 'number_spanning_trees'))]
+            (name in DIRECTED and (full or name != 'number_spanning_trees'))]
 
 
 '''
@@ -470,21 +494,15 @@ def avg_vertex_betweenness(graph, k=np.inf, **kwargs):
 
     graph = _measure_input(graph, 'average_vertex_betweenness', kwargs, k=k)
     normalized = _normalized(graph, kwargs, directed=True)
-    samples = _betweenness_samples(graph, k, vertex=True)
     if len(graph) == 0:
         return 0
 
-    dispatch = networkx_backend_kwargs(
-        graph, kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
-        operation='average_vertex_betweenness', exact=samples is None
-    )
     if graph.is_multigraph() and 'distance' not in (kwargs.get('edge_fields') or {}):
         # Parallel links do not change unweighted vertex paths.
         graph = nx.DiGraph(graph) if graph.is_directed() else nx.Graph(graph)
-    node_centralities = nx.betweenness_centrality(
-        graph, k=samples, normalized=False, endpoints=False,
-        seed=kwargs.get('seed'), weight=(kwargs.get('edge_fields') or {}).get('distance'), **dispatch
-    )
+    node_centralities = _betweenness(graph, kwargs.get('edge_fields'), True, k,
+                                     kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
+                                     normalized=False, endpoints=False, seed=kwargs.get('seed'))
     avg_betw = sum(list(node_centralities.values())) / len(node_centralities)
     if normalized and len(graph) > 2:
         avg_betw /= (len(graph) - 1) * (len(graph) - 2) / (1 if graph.is_directed() else 2)
@@ -508,6 +526,16 @@ def _edge_betweenness(graph, k=None, seed=None, normalized=True, **options):
     return {edge: value * (len(graph) / k) for edge, value in scores.items()}
 
 
+def _betweenness(graph, edge_fields, vertex, k=np.inf, backend='cpu', min_gpu_nodes=None, **options):
+    """Use the same sources and path weights for individual scores, rankings and means."""
+    samples = _betweenness_samples(graph, k, vertex=vertex)
+    operation = 'average_vertex_betweenness' if vertex else 'average_edge_betweenness'
+    dispatch = networkx_backend_kwargs(graph, backend, min_gpu_nodes, operation=operation,
+                                       exact=not vertex or samples is None)
+    score = nx.betweenness_centrality if vertex else _edge_betweenness
+    return score(graph, k=samples, weight=(edge_fields or {}).get('distance'), **options, **dispatch)
+
+
 def avg_edge_betweenness(graph, k=np.inf, **kwargs):
     """
     Average shortest-path credit over edges, splitting ties among shortest routes :cite:`ellens2013graph`.
@@ -520,15 +548,9 @@ def avg_edge_betweenness(graph, k=np.inf, **kwargs):
 
     graph = _measure_input(graph, 'average_edge_betweenness', kwargs, k=k)
     normalized = _normalized(graph, kwargs, directed=True)
-    samples = _betweenness_samples(graph, k)
-    dispatch = networkx_backend_kwargs(
-        graph, kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
-        operation='average_edge_betweenness'
-    )
-    edge_centralities = _edge_betweenness(
-        graph, k=samples, normalized=False, seed=kwargs.get('seed'),
-        weight=(kwargs.get('edge_fields') or {}).get('distance'), **dispatch
-    )
+    edge_centralities = _betweenness(graph, kwargs.get('edge_fields'), False, k,
+                                     kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
+                                     normalized=False, seed=kwargs.get('seed'))
     if not edge_centralities:
         return 0
 

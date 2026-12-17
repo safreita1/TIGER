@@ -22,8 +22,16 @@ UNDIRECTED_METRICS = (set(measures.measures) - DIRECTED - {'number_spanning_tree
     'triangle_support', 'weighted_transitivity', 'normalized_laplacian_connectivity', 'transitivity',
     'toughness', 'vertex_integrity', 'scattering_number',
     'vertex_tenacity', 'pair_resistance', 'resistance_decrease', 'bridges',
-    'articulation_points', 'relative_spectral_gap', 'relative_conductance'
+    'articulation_points', 'relative_spectral_gap', 'relative_conductance',
+    'k_truss_size', 'k_vertex_connected_size', 'k_edge_connected_size'
 }
+NAMED_POLICIES = dict(degree='id_node', weighted_degree='id_node', betweenness='ib_node',
+                      pagerank='pr_node', eigenvector='eig_node', netshield='ns_node', random_node='rnd_node',
+                      edge_degree_product='id_edge', weighted_edge_degree_product='id_edge',
+                      edge_betweenness='ib_edge', netmelt='netmelt_edge', random_edge='rnd_edge',
+                      line_degree='deg_line_edge', line_eigenvector='eig_line_edge', line_pagerank='pr_line_edge',
+                      line_netshield='ns_line_edge', netgel='add_edge_netgel', add_edge_pagerank='add_edge_pr',
+                      add_edge_eigenvector='add_edge_eig', add_edge_degree='add_edge_deg')
 ROLES = dict(distance='length', strength='traffic', conductance='wire', probability='chance',
              efficiency='rate', cost='price', capacity='seats')
 SHAPES = ('connected', 'split', 'strong', 'weak', 'separate', 'fragmented', 'dag', 'disjoint')
@@ -56,6 +64,7 @@ def network(shape, weight):
 
 
 def policy_error(graph, name):
+    name = NAMED_POLICIES.get(name, name)
     if graph.is_directed():
         if name in ('ns_node', 'ns_line_edge'):
             return 'undirected'
@@ -143,10 +152,10 @@ def checks(g, fields, attrs):
         if name == 'average_clustering_coefficient' and 'strength' not in fields:
             reject = reject or 'weight_bound'
         yield 'normalized', name, reject, lambda: measures.run_measure(g, name, **scale, **opts)
-    for name in attacks.methods:
+    for name in [*attacks.methods, *(k for k, original in NAMED_POLICIES.items() if original in attacks.methods)]:
         reject = policy_error(g, name)
         yield 'attack', name, reject, lambda: attacks.run_attack_method(g, name, 1, seed=4, **opts)
-    for name in defenses.methods:
+    for name in [*defenses.methods, *(k for k, original in NAMED_POLICIES.items() if original in defenses.methods)]:
         reject = policy_error(g, name)
         yield 'defense', name, reject, lambda: defenses.run_defense_method(g, name, 1, seed=4, **fresh)
     run = dict(runs=1, steps=2, seed=4, **opts)
@@ -269,20 +278,36 @@ def checks(g, fields, attrs):
         args['relative_conductance'] = dict(weight_bound=3)
     if directed:
         args.update(number_spanning_trees=dict(root=0), log_spanning_trees=dict(root=0))
+    nodes = ('degree', 'weighted_degree', 'eigenvector', 'katz', 'pagerank', 'harmonic', 'betweenness', 'core_number')
+    edges = ['edge_betweenness']
+    for prefix in ('edge_degree', 'weighted_edge_degree'):
+        edges.extend(prefix + suffix for suffix in ('', '_product', '_sum', '_min', '_max'))
+    for name in nodes:
+        args[name] = dict(node=1)
+    for name in edges:
+        args[name] = dict(edge=(0, 1))
+    sizes = ('k_core_size', 'k_shell_size', 'k_truss_size', 'k_vertex_connected_size', 'k_edge_connected_size')
+    paths = ('node_disjoint_paths', 'edge_disjoint_paths')
+    for name in sizes:
+        args[name] = dict(k=2)
+    for name in paths:
+        args[name] = dict(source=0, target=6)
     extra = ('reachable_pair_retention reachable_pairs operating_fraction component_count delivered lost_demand '
              'reachable_demand delivery_fraction retained_efficiency detour_fraction detection_delay edge_expansion '
              'toughness vertex_integrity scattering_number vertex_tenacity pair_resistance log_spanning_trees '
              'resistance_decrease bridges articulation_points relative_spectral_gap relative_conductance '
              'operating_edge_fraction available_capacity_fraction reference_pair_fraction reachable_pair_fraction '
              'reference_efficiency_ratio').split()
-    for name in [*measures.measures, *structure.structural_scores, *extra]:
+    for name in [*measures.measures, *structure.structural_scores, *extra, *nodes, *edges, *sizes, *paths]:
         reject = undirected if name in UNDIRECTED_METRICS else None
+        if name == 'eigenvector' and directed:
+            reject = perron
         if name == 'available_capacity_fraction' and 'capacity' not in fields:
             reject = reject or 'capacity'
         options = {name: args[name]} if name in args else {}
         if name in ('lost_demand', 'reachable_demand', 'delivery_fraction'):
             options[name] = args['delivered']
-        yield 'metric', name, reject, lambda: evaluate(g, metrics=name, measure_options=options, seed=4, **opts)
+        yield 'metric', name, reject, lambda: evaluate(g, metrics=options or name, seed=4, **opts)
 
 
 def check_value(g, fields, family, name, result):
@@ -332,9 +357,9 @@ def check_value(g, fields, family, name, result):
             assert np.isclose(result, expected[name], atol=.00501)
     elif family == 'attack':
         assert len(result) == 1
-        assert result[0] in (g.nodes if name.endswith('_node') else g.edges)
+        assert result[0] in (g.nodes if NAMED_POLICIES.get(name, name).endswith('_node') else g.edges)
     elif family == 'defense':
-        if name.endswith('_node'):
+        if NAMED_POLICIES.get(name, name).endswith('_node'):
             assert len(result) == 1 and result[0] in g
         else:
             assert len(result['added']) == 1 and not g.has_edge(*result['added'][0])
@@ -469,7 +494,7 @@ def write_audit(filename):
 
     # Fail if a graph, field combination or group of operations disappears.
     assert len(counts) == len(SHAPES) * (2 ** len(ROLES) + 2)
-    assert min(counts.values()) >= 264, counts.most_common()[-1]
+    assert min(counts.values()) >= 317, counts.most_common()[-1]
     print(sum(counts.values()), 'graph support cases checked')
 
 

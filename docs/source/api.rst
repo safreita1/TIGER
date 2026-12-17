@@ -25,6 +25,7 @@ outages, use :ref:`evaluate <evaluation-entry>`.
 .. toctree::
    :maxdepth: 1
 
+   Package functions <api-shortcuts>
    Graphs and datasets <api-graphs>
    Robustness measures <api-measures>
    Structural measures <api-structure>

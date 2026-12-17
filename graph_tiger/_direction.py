@@ -15,6 +15,31 @@ DEGREE_POLICIES = {'id_node', 'rd_node', 'id_edge', 'rd_edge', 'deg_line_edge', 
 RANK_POLICIES = EIGENVECTOR_POLICIES | {'pr_node', 'pr_line_edge', 'add_edge_pr'}
 COMPONENT_SCORES = {'largest_connected_component', 'largest_component_fraction', 'component_count', 'binary_connectivity'}
 
+# Existing policy keys remain valid in saved plans. Explicit degree names select
+# counts or strengths even when the same fields are used for several operations.
+POLICIES = {
+    'degree': 'id_node', 'weighted_degree': 'id_node', 'betweenness': 'ib_node',
+    'pagerank': 'pr_node', 'eigenvector': 'eig_node', 'netshield': 'ns_node', 'random_node': 'rnd_node',
+    'edge_degree_product': 'id_edge', 'weighted_edge_degree_product': 'id_edge',
+    'edge_betweenness': 'ib_edge', 'netmelt': 'netmelt_edge', 'random_edge': 'rnd_edge',
+    'line_degree': 'deg_line_edge', 'line_eigenvector': 'eig_line_edge',
+    'line_pagerank': 'pr_line_edge', 'line_netshield': 'ns_line_edge',
+    'netgel': 'add_edge_netgel', 'add_edge_pagerank': 'add_edge_pr',
+    'add_edge_eigenvector': 'add_edge_eig', 'add_edge_degree': 'add_edge_deg'
+}
+RECALCULATED = {'id_node': 'rd_node', 'ib_node': 'rb_node', 'id_edge': 'rd_edge', 'ib_edge': 'rb_edge'}
+
+
+def policy_method(name, recalculate=False):
+    if not isinstance(recalculate, bool):
+        raise TypeError('recalculate must be a boolean')
+    method = POLICIES.get(name, name)
+    if recalculate:
+        if method not in RECALCULATED:
+            raise ValueError('recalculate requires an initial degree or betweenness policy')
+        return RECALCULATED[method]
+    return method
+
 
 def check_direction(graph, direction, total=True):
     if direction not in (('in', 'out', 'total') if total else ('in', 'out')):
@@ -76,7 +101,7 @@ def _connected_support(graph, key):
     return bool(support) and fully_connected(support)
 
 
-def policy_keys(methods, directed, graph, edge_fields):
+def policy_keys(methods, directed, graph, edge_fields, target=None):
     """Filter direction and connectivity without running the rankings."""
     if not isinstance(directed, bool):
         raise TypeError('directed must be a boolean')
@@ -89,7 +114,9 @@ def policy_keys(methods, directed, graph, edge_fields):
         if directed and not graph.is_directed():
             raise ValueError('directed=True requires a directed graph')
         directed = graph.is_directed()
-    if graph is None and not directed:
+    if target not in (None, 'all', 'node', 'edge'):
+        raise ValueError('target must be node, edge or all')
+    if graph is None and not directed and target is None:
         return methods.keys()
 
     excluded = set(UNDIRECTED_POLICIES) if directed else set()
@@ -102,7 +129,13 @@ def policy_keys(methods, directed, graph, edge_fields):
                 excluded.update(EIGENVECTOR_POLICIES - {'eig_line_edge'})
         if directed and not _line_connected(graph):
             excluded.add('eig_line_edge')
-    return [key for key in methods if key not in excluded]
+    keys = [key for key in methods if key not in excluded]
+    if target is None:
+        return keys
+    if target != 'all':
+        keys = [key for key in keys if key.endswith('_node') == (target == 'node')]
+    named = [key for key, method in POLICIES.items() if method in keys]
+    return named + [key for key in keys if key not in POLICIES.values() and key not in RECALCULATED.values()]
 
 
 def check_policy(graph, method, fields, direction=None):

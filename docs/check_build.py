@@ -163,9 +163,16 @@ def check_api(root, pages):
 
     import networkx as nx
 
+    import graph_tiger
     from graph_tiger import attacks, defenses, graphs, indices, measures, service, structure
+    from graph_tiger._metrics import EDGE_MONOTONICITY
+    from graph_tiger._direction import policy_method
     from graph_tiger._edge_fields import _ROLES
     from graph_tiger.influence import Influence
+
+    shortcuts = pages['api-shortcuts.html'].select_one('[role=main]').get_text()
+    for name in graph_tiger.__all__:
+        assert 'tiger.' + name in shortcuts, name
 
     entries = {entry['id']: entry for name, page in pages.items() if name.startswith('api-')
                for entry in page.select('details.api-entry[id]')}
@@ -244,7 +251,7 @@ def check_api(root, pages):
 
     for module, registry in [('measures', measures.measures), ('attacks', attacks.methods),
                              ('defenses', defenses.methods)]:
-        table = pages['api-' + module + '.html'].find('table')
+        table = pages['api-' + module + '.html'].select_one('.method-keys table')
         assert column(table, 1) == set(registry), module
         for row in table.select('tbody tr'):
             key = row.td.get_text(strip=True)
@@ -252,6 +259,14 @@ def check_api(root, pages):
             assert row.a.get_text(strip=True) == function, (module, key)
             assert row.a['href'] in {'#api-' + module + '-' + function,
                                      '#graph_tiger.' + module + '.' + function}, (module, key)
+
+    rankings = pages['api-attacks.html'].select_one('#selecting-a-ranking table')
+    assert column(rankings, 2) == set(attacks.get_attack_methods(target='all'))
+    assert column(rankings, 3) == set(attacks.get_attack_methods())
+    for row in rankings.select('tbody tr'):
+        originals = {code.get_text() for code in row.select('td:nth-child(3) code')}
+        for key in row.select('td:nth-child(2) code'):
+            assert policy_method(key.get_text()) in originals, key
 
     # Only public calculations belong in the guide. Options and returned fields
     # live inside their function's API entry.
@@ -264,14 +279,16 @@ def check_api(root, pages):
     for family in ('measures', 'adjacency', 'laplacian', 'service'):
         table = pages[family + '.html'].select_one('.measure-table')
         assert [cell.get_text() for cell in table.select('thead th')] == [
-            'Measure', 'Definition', 'Interpretation', 'Edge weight']
+            'Measure', 'Definition', 'Interpretation', 'Edge weight', 'Edge monotonicity']
         for row in table.select('tr[data-key]'):
             key = row['data-key']
             assert key in expected and key not in found, (family, key)
             found.add(key)
             cells = row.select('td')
-            assert len(cells) == 4 and all(c.get_text(strip=True) for c in cells), key
-            roles = re.split(' and | or ', cells[-1].get_text().lower())
+            assert len(cells) == 5 and all(c.get_text(strip=True) for c in cells), key
+            rule = {1: 'Nondecreasing', -1: 'Nonincreasing'}.get(EDGE_MONOTONICITY.get(key), '—')
+            assert cells[-1].get_text() == rule, key
+            roles = re.split(' and | or ', cells[-2].get_text().lower())
             assert set(roles) <= _ROLES | {'—'}, key
             page, anchor = row.a['href'].split('#')
             entry = pages[page].find('details', id=anchor, class_='api-entry')

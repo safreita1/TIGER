@@ -12,6 +12,10 @@ process history, such as peak infections, requires a simulation.
 
 The guide covers :doc:`the four measure families <robustness>` and
 :doc:`how approximations affect accuracy <approximation>`.
+For :ref:`node and edge measures <node-edge-measures>`, omit the target
+to get every score in one call, or select a single target with
+``run_measure(graph, "degree", node=0)`` or
+``run_measure(graph, "edge_betweenness", edge=(0, 1))``.
 
 Map :ref:`edge attributes <edge-weight-roles>` according to the quantity
 being measured. Shortest paths use ``distance``, the adjacency matrix uses
@@ -54,8 +58,12 @@ observation to its largest component makes that fraction one whenever
 any site survives. To track losses against a fixed population, use
 :ref:`a reference score <additional-evaluator-keys>`.
 
-Use ``raw=True`` for full precision. It also propagates timeouts and
-NetworkX exceptions that would otherwise give ``None``. An undefined
+``run_measure`` rounds scores to two decimals by default. Set ``raw=True``
+to keep full precision. By default, rounded calls return ``None`` on a
+timeout or NetworkX error and raw calls raise the exception. Select
+``errors="raise"`` or ``errors="coerce"`` to control this independently
+of rounding. The :doc:`package function <api-shortcuts>` ``tiger.measure``
+uses full precision and raises errors by default. An undefined
 value, an infinite resistance and a measured zero have different meanings.
 When summing path lengths or degrees, TIGER widens fixed-width NumPy
 edge values without changing the attributes on the input graph.
@@ -115,11 +123,15 @@ Inverse distance gives unreachable pairs zero.
 Measure functions
 -----------------
 
-The table lists the keys returned by ``get_measures()``. Each works
-without measure-specific arguments. For the full list, including
-:doc:`structural scores <api-structure>`, :doc:`service scores <api-service>`
-and compatibility names, use ``get_measures(include_options=True)``.
-Each function entry explains its options and related scores.
+Use ``get_measures(target="node")``, ``"edge"`` or ``"graph"`` to browse by
+the object being scored. Use ``target="all"`` to see all three groups.
+Pass ``graph=G`` to filter by graph type and ``edge_fields`` to check
+mapped capacity and directed eigenvector support. Some measures still
+need inputs such as a pair of endpoints, a reference graph or demand.
+
+The table lists the original 17 benchmark keys returned by
+``get_measures()``. For the complete list including compatibility
+names, use ``get_measures(include_options=True)``.
 
 .. raw:: html
 
@@ -155,9 +167,10 @@ Each function entry explains its options and related scores.
 Using a measure across experiments
 ----------------------------------
 
-Pass options directly to ``run_measure``. For a plan or a simulation,
-group those options by measure name in ``measure_options``. This lets
-several scores use different settings in one experiment.
+Use a name alone for default settings. For custom settings, pass
+keywords to ``run_measure`` or map the name to its options in an
+experiment. A single mapping can specify several scores for ``evaluate``.
+An optimization objective or simulation observation takes one score.
 
 A spanning tree connects every node without a cycle. A four-node
 ring has four spanning trees, one for each link we can leave out.
@@ -178,14 +191,17 @@ its natural logarithm directly.
    initial = run_measure(graph, name, log=True, raw=True)
    assert math.isclose(initial, math.log(4))
 
-   plan = optimize(graph, "add_edge", 1, name, "maximize", measure_options=options)
+   plan = optimize(graph, "add_edge", 1, options, "maximize")
    result = evaluate(graph, plan, metrics=name)
    assert math.isclose(result["scores"][name], math.log(8))
 
 Either diagonal doubles the count. Replay inherits the plan's options.
 To record this score after each change in an attack, defense or
-overload simulation, pass ``robust_measure=name, measure_options=options,
-raw=True``. The original key ``log_spanning_trees`` still works, including
+overload simulation, pass ``robust_measure=options, raw=True``.
+The separate ``measure_options`` argument still works. Supplying the
+same name both inline and in that argument raises an error. An inline
+entry replaces the saved settings for that name when replaying a plan.
+The original key ``log_spanning_trees`` still works, including
 when requesting the count and its logarithm as separate results.
 
 Comparisons such as ``resistance_decrease`` need the original graph.
@@ -446,7 +462,7 @@ in the weighted calculation. Without an eligible wedge the score is zero.
 **How strong is one site relative to its potential?** The corner
 where we attached the new link has total strength 1 + 1 + 2 = 4.
 With three possible neighbors and strength at most two per link,
-the maximum is six. For ``vertex_score``, use ``kind="strength"``,
+the maximum is six. For ``weighted_degree``, use
 ``normalized=True`` and ``weight_bound=2`` to obtain **4/6**.
 
 Other `centrality scores <measures.html#node-and-edge-importance>`__ use different divisors.

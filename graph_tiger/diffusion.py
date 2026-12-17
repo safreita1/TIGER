@@ -2,10 +2,10 @@ import numpy as np
 from collections import defaultdict
 from copy import deepcopy
 from functools import partial
-from numbers import Real
 
 from graph_tiger._parallel import simulation_batches
-from graph_tiger.simulations import Simulation
+from graph_tiger._validation import integer, probability
+from graph_tiger.simulations import Simulation, _simulation_options
 from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import spectral_radius
 from graph_tiger.attacks import run_attack_method, get_attack_category
@@ -68,9 +68,12 @@ class Diffusion(Simulation):
     :param kwargs: see parent class Simulation for additional options
     """
 
+    _aliases = dict(Simulation._aliases, transmission='b', recovery='d', initial_fraction='c')
     _allows_directed = True
+    models = ('SIS', 'SIR')
     _batch_history = 'none'
 
+    @_simulation_options
     def __init__(self, graph, model='SIS', runs=10, steps=5000, b=..., d=0.01, c=1, **kwargs):
         super().__init__(graph, runs, steps, **kwargs)
 
@@ -89,7 +92,7 @@ class Diffusion(Simulation):
             'min_gpu_nodes': None
         })
 
-        self._set_options(kwargs)
+        self._set_options(kwargs, 'method')
         self.validate_parameters()
 
         self.vaccinated = set()
@@ -144,6 +147,7 @@ class Diffusion(Simulation):
             if get_attack_category(self.prm['method']) == 'node':
                 self.vaccinated = set(run_attack_method(
                     self.graph, self.prm['method'], self.prm['k'], direction=self._policy_direction('method'),
+                    recalculate=self.prm['recalculate'],
                     seed=self.get_random_seed(), backend=self.prm['backend'],
                     edge_fields=self.edge_fields,
                     min_gpu_nodes=self.prm['min_gpu_nodes']
@@ -153,6 +157,7 @@ class Diffusion(Simulation):
             elif get_attack_category(self.prm['method']) == 'edge':
                 edge_info = run_attack_method(
                     self.graph, self.prm['method'], self.prm['k'], direction=self._policy_direction('method'),
+                    recalculate=self.prm['recalculate'],
                     seed=self.get_random_seed(), backend=self.prm['backend'],
                     edge_fields=self.edge_fields,
                     min_gpu_nodes=self.prm['min_gpu_nodes']
@@ -167,6 +172,7 @@ class Diffusion(Simulation):
             if get_defense_category(self.prm['method']) == 'edge':
                 edge_info = run_defense_method(
                     self.graph, self.prm['method'], self.prm['k'], direction=self._policy_direction('method'),
+                    recalculate=self.prm['recalculate'],
                     seed=self.get_random_seed(), backend=self.prm['backend'],
                     edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                     min_gpu_nodes=self.prm['min_gpu_nodes']
@@ -189,10 +195,10 @@ class Diffusion(Simulation):
         :return: None on success. Raises ValueError for invalid model inputs.
         """
 
-        if self.prm['model'] not in ['SIS', 'SIR']:
+        if self.prm['model'] not in self.models:
             raise ValueError("model must be 'SIS' or 'SIR'")
         for key in ['b', 'd', 'c']:
-            if not isinstance(self.prm[key], Real) or not 0 <= self.prm[key] <= 1:
+            if not probability(self.prm[key]):
                 raise ValueError('{0} must satisfy 0 <= {0} <= 1'.format(key))
         if self.prm['runs'] <= 0:
             raise ValueError('runs must be positive')
@@ -200,13 +206,8 @@ class Diffusion(Simulation):
             raise ValueError('steps must be nonnegative')
         if self.prm['diffusion'] not in [None, 'min', 'max']:
             raise ValueError("diffusion must be None, 'min', or 'max'")
-        if self.prm['diffusion'] is not None and (self.prm['k'] is None or self.prm['k'] < 0):
+        if self.prm['diffusion'] is not None and (not integer(self.prm['k']) or self.prm['k'] < 0):
             raise ValueError('k must be nonnegative when diffusion is requested')
-        if self.prm['backend'] not in ['auto', 'cpu', 'gpu']:
-            raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-        if (self.prm['min_gpu_nodes'] is not None
-                and self.prm['min_gpu_nodes'] < 0):
-            raise ValueError('min_gpu_nodes must be nonnegative')
 
     def track_simulation(self, step):
         """

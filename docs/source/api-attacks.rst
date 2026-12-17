@@ -5,8 +5,9 @@ Attacks API
 
 ``graph_tiger.attacks``
 
-Call ``get_attack_methods(directed=True)`` to list the methods that accept
-arcs. Pass ``graph=G`` instead to check direction and connectivity on G.
+Call ``get_attack_methods(target="node")`` or ``get_attack_methods(target="edge")``
+to list rankings. Use ``target="all"`` for both. Pass ``directed=True`` to limit
+the list to directed policies, or ``graph=G`` to check connectivity as well.
 Degree policies rank by total degree. PageRank and eigenvector policies
 credit incoming links. Set ``direction="in"`` or ``"out"`` to rank by
 one direction, including on the line graph. Betweenness counts ordered trips.
@@ -19,15 +20,59 @@ The ``Attack`` class records a score after any advance defense and
 then after each removal attempt. A protected target can leave the
 score unchanged. The :doc:`attack guide <attacks>` explains how each rule selects its next target.
 
-For :ref:`weighted rankings <edge-weight-roles>`, degree uses ``strength``
-and shortest-path betweenness uses ``distance``. The
+For :ref:`weighted rankings <edge-weight-roles>`, ``weighted_degree`` uses
+``strength`` and shortest-path betweenness uses ``distance``. The
 :doc:`attack tutorial <tutorial-removals>` compares fixed and recalculated
 targets under the same removal budget.
 
-Choose a method key by the target and the ranking. For example,
-``id_node`` ranks stations by their starting degree. Use ``rd_node`` if
-the ranking should change after each removal, or ``id_edge`` to target
-links. Pass the key to ``run_attack_method`` or as ``attack`` in ``Attack``.
+.. _named-policies:
+
+Selecting a ranking
+-------------------
+
+Use the same names in ``run_attack_method``, ``Attack`` and timeline
+events. A fixed ranking scores the original graph once. For degree,
+endpoint degree products and betweenness, ``recalculate=True`` selects
+the next target on the remaining graph after each selection.
+
+.. list-table::
+   :class: support-table
+   :header-rows: 1
+   :widths: 33 40 27
+
+   * - Target
+     - Ranking
+     - Original keys
+   * - Node connections
+     - ``degree``, ``weighted_degree``
+     - ``id_node``, ``rd_node``
+   * - Node betweenness
+     - ``betweenness``
+     - ``ib_node``, ``rb_node``
+   * - Node influence
+     - ``pagerank``, ``eigenvector``, ``netshield``
+     - ``pr_node``, ``eig_node``, ``ns_node``
+   * - Endpoint degree product
+     - ``edge_degree_product``, ``weighted_edge_degree_product``
+     - ``id_edge``, ``rd_edge``
+   * - Edge betweenness
+     - ``edge_betweenness``
+     - ``ib_edge``, ``rb_edge``
+   * - Edge removal by NetMelt
+     - ``netmelt``
+     - ``netmelt_edge``
+   * - Line graph
+     - ``line_degree``, ``line_pagerank``, ``line_eigenvector``, ``line_netshield``
+     - ``deg_line_edge``, ``pr_line_edge``, ``eig_line_edge``, ``ns_line_edge``
+   * - Random removal
+     - ``random_node``, ``random_edge``
+     - ``rnd_node``, ``rnd_edge``
+
+The original keys remain available for replay and are listed by
+``get_attack_methods()``. The original degree policies use strengths
+when mapped. Choose ``degree`` or ``edge_degree_product`` to count links
+regardless of the mapping. A recalculated policy ranks a working copy.
+Protection can still block an attempted removal.
 
 .. raw:: html
 

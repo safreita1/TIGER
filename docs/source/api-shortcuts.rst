@@ -1,0 +1,185 @@
+Package functions
+=================
+
+Use ``import graph_tiger as tiger`` to load a network, calculate a score,
+choose a plan and evaluate the result. The package functions use the same
+graphs, measures and models as the individual modules. Existing imports
+continue to work.
+
+Networks and measures
+---------------------
+
+* ``tiger.load_graph(graph_type, **options)`` returns a NetworkX graph.
+  Use ``tiger.get_datasets()`` and ``tiger.get_generators()`` for lists of
+  accepted names. See :doc:`api-graphs` for each generator’s arguments.
+* ``tiger.get_measures(graph)``, ``tiger.get_attacks(graph)`` and
+  ``tiger.get_defenses(graph)`` list names supported by a graph. Omit the
+  graph for the default undirected list. Use ``target="node"`` or
+  ``target="edge"`` to narrow the results.
+* ``tiger.measure(graph, name, **options)`` returns a full-precision
+  score. A node or edge measure returns a dictionary unless you specify
+  a single ``node`` or ``edge``. By default, computation errors propagate.
+  Use ``errors="coerce"`` to return ``None`` on timeouts and NetworkX
+  errors. Invalid arguments still raise an error. See :doc:`api-measures`.
+
+To compare two settings of one measure, give each result a distinct
+label in ``metrics``. Here node 1 receives two edges and sends one.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.DiGraph([(0, 1), (2, 1), (1, 0)])
+   assert tiger.measure(graph, "degree", node=1, direction="in") == 2
+   metrics = {
+       "incoming": {"measure": "degree", "node": 1, "direction": "in"},
+       "outgoing": {"measure": "degree", "node": 1, "direction": "out"},
+   }
+   assert tiger.evaluate(graph, metrics=metrics).scores == {"incoming": 2, "outgoing": 1}
+
+.. _package-replay:
+
+Plans and scenarios
+-------------------
+
+``tiger.optimize(graph, action, budget, ...)`` returns a plan dictionary.
+Choose one objective with ``maximize=`` or ``minimize=``. Both accept a
+score name, a mapping from one name to its options, or a graph function
+that returns a scalar. The existing ``objective`` and ``direction`` pair
+works too. See :ref:`edge-monotonicity` for when TIGER issues a
+``tiger.OptimizationWarning`` and leaves the budget unspent.
+
+``tiger.evaluate(graph, plan)`` applies the actions to a copy of the graph,
+then reports scores under the conditions used to select the plan.
+Omit the plan to evaluate the original network. Pass ``metrics`` to
+change the scores or ``scenarios`` to change the conditions. For random
+outages, ``tiger.sample_failures(graph, count=1, trials=10, seed=7)``
+returns ten :doc:`failure scenarios <api-failures>`.
+
+For example, removing node 1 from a four-node path leaves one connected
+pair. A new edge can connect all three surviving nodes, giving three pairs.
+Setting ``scenarios=None`` evaluates the same plan with all four nodes present.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   path = nx.path_graph(4)
+   plan = tiger.optimize(path, "add_edge", 1, maximize="reachable_pairs",
+                         scenarios={"remove_nodes": [1]})
+   assert plan["before"] == 1
+   assert tiger.evaluate(path, plan).scores["reachable_pairs"] == plan["after"] == 3
+   assert tiger.evaluate(path, plan, scenarios=None).scores["reachable_pairs"] == 6
+
+With ``maximize`` or ``minimize`` the default across scenarios is the
+weighted mean. Pass ``aggregate="min"`` or ``aggregate="max"`` to select
+an extreme. See :ref:`optimization-entry` for all search options.
+
+Replay uses the saved objective, scenarios, seed, trials and measurement
+settings. Preserve node and edge order when reloading a graph. Supply a
+seed to repeat random draws. A callback in a plan must remain available
+in Python. The original ``graph_tiger.evaluation.evaluate`` keeps its
+own :ref:`defaults <evaluation-entry>` for metrics and scenarios.
+
+.. _simulation-names:
+
+Simulations and timelines
+-------------------------
+
+``tiger.simulate(graph, model, **options)`` runs one model and returns
+the mean curve, including step zero. Use ``tiger.get_simulations()`` to
+list model names. Each model accepts the same settings as its class.
+You can use either spelling below. Supplying both for one option raises
+an error. Use integers for counts and seeds, and numbers for probabilities.
+Boolean values are valid only for flags.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Parameter
+     - Original name
+     - Meaning
+   * - ``trials``
+     - ``runs``
+     - Number of independent simulation runs.
+   * - ``transmission``
+     - ``b``
+     - Probability of transmission per infectious contact in SIS or SIR.
+   * - ``recovery``
+     - ``d``
+     - Probability of recovery per step in SIS or SIR.
+   * - ``initial_fraction``
+     - ``c``
+     - Fraction infected at the start of SIS or SIR.
+   * - ``attack_budget``
+     - ``steps`` or ``k_a``
+     - Attack steps in Attack, or initial attack size in Defense and Cascading.
+   * - ``defense_budget``
+     - ``k_d``
+     - Defense budget in Attack, Defense and Cascading.
+   * - ``metric``
+     - ``robust_measure``
+     - Score recorded at each step in Attack, Defense and Cascading.
+   * - ``attack_samples``
+     - ``attack_approx``
+     - Sample size for attack rankings that support sampling.
+
+Use ``tiger.evaluate(graph, timeline=events, ...)`` when an intervention
+or observation must happen at a particular time. Each helper returns
+one event dictionary. List events in execution order.
+
+* ``tiger.attack(method, budget=1, **options)`` and
+  ``tiger.defend(method, budget=1, **options)`` apply a named policy.
+* ``tiger.start(model, **options)`` initializes a process.
+  ``tiger.advance(steps)`` moves the process forward by that many steps.
+
+On a path, an infection starting at one end reaches one new node per
+step when transmission is certain and no one recovers.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(4)
+   events = [tiger.start("SIS", infected=[0], transmission=1, recovery=0),
+             tiger.advance(2)]
+   result = tiger.evaluate(graph, timeline=events, metrics="infected_count", trace="graph")
+   assert result.scores["infected_count"] == 3
+   assert result.history()[-1]["time"] == 2
+   assert len(result.graph()) == 4
+
+For several timelines, pass ``scenarios=[{"timeline": events}, ...]``
+in place of ``timeline``. See :ref:`timeline-results` for available
+outcomes and how to record them.
+
+Reading results
+---------------
+
+``tiger.evaluate`` and ``tiger.simulate`` return a ``tiger.Result``.
+It behaves like a dictionary. ``result.scores`` and ``result["scores"]``
+give the same final scores. For SIS the simulation curve counts infected
+nodes, while for SIR it counts recovered nodes. With ``normalized=True``
+the corresponding keys are ``infected_fraction`` and ``recovered_fraction``.
+Influence models use ``active_count`` or ``active_fraction`` for the
+active or tracked state. For attack, defense and cascade simulations,
+the selected measure keeps full precision unless you request ``raw=False``.
+Crucitti always reports network efficiency.
+
+* ``result.history()`` returns the mean simulation curve. For evaluations,
+  request ``trace=True`` and use ``result.history(case=0, trial=0)`` to
+  read the first trial of the first scenario. Indices start at zero.
+  You can omit an index when there is only one choice.
+* ``result.graph(step=-1)`` returns the last graph saved with
+  ``trace="graph"``. Use ``step`` for an index into the recorded frames
+  and ``case`` and ``trial`` to select a run.
+* ``result.standard_error`` gives the standard errors across trials for a
+  single scenario, or an empty dictionary if unavailable. For multiple
+  scenarios, read ``result["cases"][i]["standard_error"]`` for each
+  repeated experiment.
+* ``result.plot()`` returns Matplotlib axes for the mean curve or the
+  number of nodes in an evaluation trace. Use ``metric="edges"`` or
+  an outcome such as ``metric="infected_count"`` to choose another trace.
+  Supply ``case`` and ``trial`` as for history, and ``ax`` to reuse axes.

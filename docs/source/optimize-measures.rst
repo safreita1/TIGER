@@ -40,24 +40,21 @@ the longest shortest trip, so check its value in each scenario.
 .. code-block:: python
 
    import networkx as nx
-   from graph_tiger.optimization import optimize
-   from graph_tiger.evaluation import evaluate
+   import graph_tiger as tiger
 
    line = nx.path_graph(list('ABCDEFG'))
    links = [('A', 'C'), ('A', 'E'), ('C', 'E'), ('E', 'G')]
    closures = [{'remove_nodes': [station]} for station in 'BDF']
 
-   plan = optimize(line, action='add_edge', budget=2, candidates=links,
-                   objective='reachable_pairs', direction='maximize',
-                   scenarios=closures, aggregate='mean',
-                   method='joint', spend='exact')
+   plan = tiger.optimize(line, 'add_edge', 2, candidates=links,
+                         maximize='reachable_pairs', scenarios=closures,
+                         aggregate='mean', method='joint', spend='exact')
 
    print(plan['actions'][0]['added'])
    print(f"Mean connected pairs rose from {plan['before']:.2f} to {plan['after']:.2f}")
    assert plan['after'] == 15
 
-   report = evaluate(line, plan, metrics=['reachable_pairs', 'diameter'],
-                     scenarios=closures, aggregate='mean')
+   report = tiger.evaluate(line, plan, metrics=['reachable_pairs', 'diameter'])
    for case in report['cases']:
        print(case['scores'])
        assert case['scores']['reachable_pairs'] == 15
@@ -95,6 +92,56 @@ Use ``spend='exact'`` to require the full budget, even if gains plateau.
 The default ``up_to`` permits an early stop. Check ``spent``, ``remaining`` and
 ``stop_reason`` before comparing results. Infeasible or incomplete spending
 can change a comparison. Supply ``candidates`` to bound large searches.
+
+.. _edge-monotonicity:
+
+Monotonicity and budget constraints
+-----------------------------------
+
+An optional budget lets the optimizer keep the network unchanged. For
+some scores, the direction of an edge edit alone tells us that no edit
+can improve the score. This property is called **monotonicity**.
+
+For example, adding an edge of positive conductance increases or preserves
+the ordinary Laplacian’s second eigenvalue, **algebraic connectivity**.
+The new edge adds a nonnegative term to the energy of every possible
+assignment of values to the nodes. Removing an edge reverses that change.
+If the goal is to maximize algebraic connectivity, removing edges can
+at best preserve the original score.
+
+On a square with one diagonal, removing the diagonal preserves algebraic
+connectivity at 2. Removing a side lowers it to 1. The spending rule
+determines which question the optimizer answers.
+
+* ``spend="up_to"`` asks whether a removal can improve the score. TIGER
+  issues an ``OptimizationWarning`` and returns the unchanged graph’s
+  score with an empty plan. No candidate scores are needed.
+* ``spend="exact"`` requires a removal. TIGER searches for the edge whose
+  removal leaves the highest score.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   square = nx.cycle_graph(4)
+   square.add_edge(0, 2)
+   plan = tiger.optimize(square, "remove_edge", 1, maximize="algebraic_connectivity",
+                         spend="exact")
+   assert plan["actions"][0]["removed"] == [(0, 2)]
+   assert round(plan["after"], 8) == 2
+
+The edge monotonicity column in the :doc:`measure tables <robustness>`
+describes single-edge additions with fixed nodes and existing weights.
+For example, an added edge preserves every existing path and spanning
+tree. Effective resistance can only fall or stay the same.
+
+The shortcut applies to known exact scores on the original graph.
+The normalized Laplacian changes the degree scaling when an edge changes,
+so its second eigenvalue can move either way. TIGER also skips this
+shortcut for rewiring, custom objectives, scenarios, timelines and
+performance floors. A plateau during a greedy search alone does not prove
+that no combination of edits can help.
 
 See :doc:`network-design` for ways to account for prices, feasibility
 constraints and uncertainty. To screen a large candidate set before

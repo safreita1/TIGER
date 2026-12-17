@@ -97,12 +97,12 @@ python -m pytest tests/accuracy/directed_matrix.py -q
 python -c "from tests.accuracy.test_graph_support import write_audit; write_audit('graph-support.csv')"
 ```
 
-The first command runs seven tests covering 140,600 comparisons and
+The first command runs seven tests covering 206,752 comparisons and
 consistency checks. They include directional rankings, policy ordering,
 bounded searches, nine process models and serial versus two-worker replay.
 The second command expands the regular graph support test to all 128
 subsets of the seven edge roles plus plain and unit-weight controls.
-The `graph-support` job saves the 274,560 outcomes as a CSV artifact.
+The `graph-support` job saves the 329,680 outcomes as a CSV artifact.
 The `scientific-results` artifact contains the JUnit reports.
 
 For numerical changes, run

@@ -5,9 +5,14 @@ Defenses API
 
 ``graph_tiger.defenses``
 
-Call ``get_defense_methods(directed=True)`` to list directed policies.
-Pass ``graph=G`` instead to check direction and connectivity on G.
-Node protection uses the same rankings as :doc:`api-attacks`.
+Use ``get_defense_methods(target="node")`` for protection or
+``get_defense_methods(target="edge")`` for additions and rewiring.
+Pass ``directed=True`` to list directed policies or ``graph=G`` to
+check connectivity as well. Node protection uses the same
+:ref:`rankings <named-policies>` as attacks. With ``recalculate=True``,
+degree and betweenness policies remove each selected node from a
+temporary copy before ranking the next. The protected nodes stay in
+the network.
 For degree, PageRank and eigenvector policies, ``direction`` changes
 the ranking while retaining the orientation of candidate arcs. A missing
 arc can be added even when the reverse arc exists. Each entry in
@@ -25,9 +30,14 @@ attributes on existing links and ``edge_attributes`` to supply values
 for new links.
 
 Choose a method key by the change you can make. For example, use
-``id_node`` to guard high-degree sites, ``add_edge_random`` to build
+``degree`` to guard high-degree sites, ``add_edge_random`` to build
 a random link or ``rewire_edge_random`` to keep the link count fixed.
 Pass the key to ``run_defense_method`` or as ``defense`` in ``Defense``.
+
+For edge additions use ``netgel``, ``add_edge_degree``, ``add_edge_pagerank``
+or ``add_edge_eigenvector``. The corresponding original keys are
+``add_edge_netgel``, ``add_edge_deg``, ``add_edge_pr`` and ``add_edge_eig``.
+``get_defense_methods()`` still lists the original keys.
 
 .. raw:: html
 

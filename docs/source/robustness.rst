@@ -22,9 +22,15 @@ TIGER groups robustness measures into four families.
   meets during a disruption and how long recovery takes.
 
 Each table links to the API and lists the :ref:`edge weight
-<edge-weight-roles>` each measure uses. A dash indicates that the measure
+<edge-weight-roles>` each measure uses. A dash in that column means the measure
 uses no edge weights. The :ref:`normalization rules <measure-normalization>`
 explain how to compare networks of different sizes.
+
+**Edge monotonicity** describes what happens when you add an edge while
+keeping the nodes and existing edge weights fixed. A nondecreasing score
+can rise or stay the same. A nonincreasing score can fall or stay the same.
+Removing an edge reverses these directions. A dash means TIGER makes no
+guarantee. See :ref:`edge-monotonicity` for the scope of these rules.
 
 :doc:`Approximation <approximation>` reduces the cost of computing scores
 on large networks. :doc:`Optimization <optimize-measures>` uses those scores

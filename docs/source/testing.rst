@@ -109,7 +109,7 @@ CI, install the reference versions from the repository root.
    python -m pip install -e ".[test]" -c tests/constraints.txt
 
 The scientific job checks how direction, component selection and edge
-weights interact. Seven tests make 140,600 comparisons, including
+weights interact. Seven tests make 206,752 comparisons, including
 PageRank against a direct linear solve, small searches against all
 feasible plans in the candidate set, and serial against parallel replay.
 
@@ -120,7 +120,7 @@ feasible plans in the candidate set, and serial against parallel replay.
 The graph support job expands the regular matrix from 11 to 130 field
 configurations. It tests every subset of the seven roles plus plain
 and unit-weight controls. The ``graph-support`` artifact contains a CSV
-with 274,560 outcomes across eight graphs and 264 operations. Each row
+with 329,680 outcomes across eight graphs and 317 operations. Each row
 records a result, an expected rejection, an undefined score or an
 infinite value. To generate the same file locally, run
 

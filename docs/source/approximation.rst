@@ -162,8 +162,8 @@ the return trip separately when it exists.
 
 For an average, use ``average_vertex_betweenness`` or
 ``average_edge_betweenness``. For one node or edge, use
-``vertex_score`` or ``edge_score`` with ``kind="betweenness"``
-and the corresponding ``node`` or ``edge``. Sample at least two sources
+``betweenness`` with ``node`` or ``edge_betweenness`` with ``edge``.
+Sample at least two sources
 for nodes and one for edges. Omit ``k`` or set it to the number of
 nodes to use every source.
 

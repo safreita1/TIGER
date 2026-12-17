@@ -32,9 +32,9 @@ Fixed and recalculated rankings
    <p>A fixed ranking uses the original graph for every choice. A recalculated ranking accounts for the changes caused by earlier removals.</p>
    <p>Suppose we close two stations on the line <strong>0–1–2–3–4</strong>, starting with the station with the most neighbors. Stations 1, 2 and 3 tie with two neighbors each. In this graph, node order breaks the tie in favor of 1. Removing station 1 changes the degree of station 2, so the next choice depends on when the ranking is calculated.</p>
 
-* **Initial degree** (``id_node``) keeps the original order. It selects
+* **Initial degree** keeps the original order. It selects
   1 and then 2. Stations 3 and 4 can still reach each other.
-* **Recalculated degree** (``rd_node``) counts neighbors again after
+* **Recalculated degree** counts neighbors again after
   removing 1. Station 2 now has only one neighbor. Station 3 still
   has two, so it goes next. The three remaining stations are isolated.
 
@@ -49,18 +49,18 @@ selected stations to ``evaluate`` to count the remaining trips.
    from graph_tiger.evaluation import evaluate
 
    line = nx.path_graph(5)
-   for rule in ['id_node', 'rd_node']:
-       targets = run_attack_method(line, rule, k=2)
+   for update in [False, True]:
+       targets = run_attack_method(line, "degree", k=2, recalculate=update)
        report = evaluate(line, metrics='reachable_pairs',
                          scenarios={'remove_nodes': targets})
-       print(rule, targets, report['scores']['reachable_pairs'])
+       print(targets, report['scores']['reachable_pairs'])
 
 The first rule leaves **one pair**, the second **none**. If the
 question is which stations carry the most trips, rank by
-`betweenness <api-structure.html#graph_tiger.structure.vertex_score>`__ instead. On this line four trips
-pass through station 2 and only three through 1. Both initial
-(``ib_node``) and recalculated (``rb_node``) betweenness therefore
-start at 2. Only the latter updates the ranking after each removal.
+:ref:`betweenness <node-edge-measures>` instead. On this line four trips
+pass through station 2 and only three through 1. Both initial and
+recalculated betweenness therefore start at 2. Use the same
+``recalculate`` setting with :ref:`either ranking <named-policies>`.
 
 .. raw:: html
 
@@ -77,7 +77,7 @@ See :ref:`edge roles <edge-weight-roles>` for the required values.
 .. raw:: html
 
    <h3 id="section-1">Choosing a target</h3>
-   <p>The first part of a method name gives the ranking and the suffix names the target. For example, <code>id_node</code> ranks sites by their initial degree. To choose random sites for comparison, use <code>rnd_node</code>.</p>
+   <p>The following example uses the original keys <code>id_node</code> and <code>rnd_node</code> for initial degree and random removal. The corresponding names are <code>degree</code> and <code>random_node</code> on this unweighted graph.</p>
    <span id="section-2"></span><p>For link closures, look for methods ending in <code>_edge</code>. Compare <code>ib_edge</code> with <code>rnd_edge</code> to see whether removing links on many shortest paths causes more damage than losing the same number of links at random.</p>
    <h3 id="section-3">Measuring the damage</h3>
    <p>The size of the largest connected group measures how much of the network stays together as members leave. On the 34-member karate club network, compare eight departures in order of initial degree with eight departures in each of 50 random orders.</p>

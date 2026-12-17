@@ -5,10 +5,11 @@ from itertools import combinations
 import numpy as np
 from scipy.sparse.linalg import eigsh
 
-from graph_tiger._direction import check_policy, components, degree_view, oriented, policy_keys
+from graph_tiger._direction import check_policy, components, degree_view, oriented, policy_keys, policy_method
 from graph_tiger._edge_fields import require_undirected, degree_factors, normalized_strength, validated_graph
-from graph_tiger.simulations import Simulation
-from graph_tiger.measures import _betweenness_samples, _edge_betweenness
+from graph_tiger.simulations import Simulation, _simulation_options
+from graph_tiger._validation import check_backend, check_k, check_seed
+from graph_tiger.measures import _betweenness
 from graph_tiger.graphs import graph_loader
 from graph_tiger.utils import (
     get_adjacency_spectrum,
@@ -26,13 +27,14 @@ def _component_status(original, current, connectivity_kind):
 
 
 def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
-                      min_gpu_nodes=None, edge_fields=None, direction=None):
+                      min_gpu_nodes=None, edge_fields=None, direction=None, recalculate=False):
     """
     Rank targets for removal without changing the input graph.
 
     :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph. NetShield requires undirected edges.
     :param method: key from get_attack_methods()
+    :param recalculate: recompute degree or betweenness after each selected removal
     :param k: nonnegative number of targets, at most the available count
     :param approx: number of sampled sources for betweenness. Use the default for all sources.
         Vertex samples require at least two sources.
@@ -42,17 +44,18 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
     :return: a list of nodes or edges selected for attack
     """
 
+    unweighted = method in ('degree', 'edge_degree_product')
+    method = policy_method(method, recalculate)
     if method not in methods:
         raise ValueError("attack method '{}' is not implemented".format(method))
-    if backend not in ['auto', 'cpu', 'gpu']:
-        raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-    if min_gpu_nodes is not None and min_gpu_nodes < 0:
-        raise ValueError('min_gpu_nodes must be nonnegative')
-    if not isinstance(k, (int, np.integer)) or k < 0:
-        raise ValueError('k must be a nonnegative integer')
+    check_backend(backend, min_gpu_nodes)
+    seed = check_seed(seed)
+    check_k(k)
     if approx is not None and method not in ('ib_node', 'rb_node', 'ib_edge', 'rb_edge'):
         raise ValueError('approx requires a betweenness attack')
     graph, fields = validated_graph(graph, edge_fields)
+    if unweighted:
+        fields = {}
     check_policy(graph, method, fields, direction)
     options = {} if direction is None else {'direction': direction}
     if k == 0 and method == 'netmelt_edge':
@@ -94,6 +97,7 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
 def _top_nodes(graph, centrality, k):
     """Rank centrality with stable graph-order handling for numerical ties."""
 
+    check_k(k)
     order = {node: index for index, node in enumerate(graph.nodes)}
     return sorted(
         centrality,
@@ -104,6 +108,7 @@ def _top_nodes(graph, centrality, k):
 def _top_edges(graph, centrality, k):
     """Rank edge centrality while preserving the graph's edge orientation."""
 
+    check_k(k)
     scored = []
     for index, edge in enumerate(graph.edges):
         key = edge if graph.is_directed() or edge in centrality else (edge[1], edge[0])
@@ -111,17 +116,18 @@ def _top_edges(graph, centrality, k):
     scored.sort(key=lambda item: (-round(float(item[1]), 7), item[2]))
     return [edge for edge, _, _ in scored[:k]]
 
-def get_attack_methods(directed=False, graph=None, edge_fields=None):
+def get_attack_methods(directed=False, graph=None, edge_fields=None, target=None):
     """
     List the method keys accepted by run_attack_method.
 
     :param directed: list methods defined on digraphs, including those requiring strong connectivity
+    :param target: node, edge or all for descriptive names. Omit for the original keys.
     :param graph: optional graph to check direction and connectivity at its current state
     :param edge_fields: use the mapped strength to check positive-weight connectivity
     :return: registered keys, or a filtered list. Budget and edit feasibility are checked at selection.
     """
 
-    return policy_keys(methods, directed, graph, edge_fields)
+    return policy_keys(methods, directed, graph, edge_fields, target)
 
 
 def get_attack_category(method):
@@ -133,12 +139,7 @@ def get_attack_category(method):
     :return: 'node' or 'edge', or None for an unknown key
     """
 
-    category = None
-
-    if method in categories:
-        category = categories[method]
-
-    return category
+    return categories.get(policy_method(method))
 
 
 def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None):
@@ -150,6 +151,7 @@ def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None)
     :return: a list of node labels to attack
     """
 
+    check_k(k)
     if scipy.sparse.issparse(graph):
         sparse_graph = graph.tocsr()
         data = sparse_graph.data
@@ -210,7 +212,7 @@ def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None)
 
     return [nodes_graph[idx] for idx in nodes]
 
-def _pagerank(graph, backend, min_gpu_nodes, edge_fields=None):
+def _pagerank(graph, backend, min_gpu_nodes, edge_fields=None, **options):
     """Resolve close scores before the seven-decimal policy tie break."""
     dispatch = networkx_backend_kwargs(graph, backend, min_gpu_nodes, operation='pagerank')
     key = (edge_fields or {}).get('strength')
@@ -221,7 +223,9 @@ def _pagerank(graph, backend, min_gpu_nodes, edge_fields=None):
         if any(key in data for _, _, data in graph.edges(data=True)):
             graph = graph.copy()
             nx.set_edge_attributes(graph, 1., key)
-    return nx.pagerank(graph, alpha=0.85, tol=1e-10, max_iter=500, weight=key, **dispatch)
+    options.setdefault('tol', 1e-10)
+    options.setdefault('max_iter', 500)
+    return nx.pagerank(graph, weight=key, **options, **dispatch)
 
 
 def get_node_pr(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None, direction=None):
@@ -309,6 +313,7 @@ def get_node_id(graph,  k=3, edge_fields=None, direction=None):
     :return: a list of nodes to attack
     """
 
+    check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
     centrality = dict(degree_view(graph, direction)(weight=(edge_fields or {}).get('strength')))
     nodes = heapq.nlargest(k, centrality, key=centrality.get)
@@ -326,6 +331,7 @@ def get_node_rd(graph, k=3, edge_fields=None, direction=None):
 
     :return: a list of nodes to attack
     """
+    check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
 
@@ -353,14 +359,7 @@ def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     """
 
     graph, edge_fields = validated_graph(graph, edge_fields)
-    samples = _betweenness_samples(graph, approx, vertex=True)
-    dispatch = networkx_backend_kwargs(
-        graph, backend, min_gpu_nodes,
-        operation='average_vertex_betweenness', exact=samples is None
-    )
-    centrality = nx.betweenness_centrality(
-        graph, k=samples, seed=seed, weight=(edge_fields or {}).get('distance'), **dispatch
-    )
+    centrality = _betweenness(graph, edge_fields, True, approx, backend, min_gpu_nodes, seed=seed)
     nodes = _top_nodes(graph, centrality, k)
 
     return nodes
@@ -378,6 +377,7 @@ def get_node_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
 
     :return: a list of nodes to attack
     """
+    check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
 
@@ -403,6 +403,7 @@ def get_node_rnd(graph, k=3, rng=None):
 
     :return: a list of nodes to attack
     """
+    check_k(k)
     rng = np.random if rng is None else rng
     nodes = list(graph)
     return [nodes[i] for i in rng.choice(len(nodes), k, replace=False)]
@@ -504,6 +505,7 @@ def get_edge_id(graph, k=3, edge_fields=None, direction=None):
     :return: a list of edge tuples to attack
     """
 
+    check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
     key = (edge_fields or {}).get('strength')
     degree = degree_factors(graph, key, direction)
@@ -523,6 +525,7 @@ def get_edge_rd(graph, k=3, edge_fields=None, direction=None):
 
     :return: a list of edge tuples to attack
     """
+    check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
 
@@ -550,14 +553,7 @@ def get_edge_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     """
 
     graph, edge_fields = validated_graph(graph, edge_fields)
-    samples = _betweenness_samples(graph, approx)
-    dispatch = networkx_backend_kwargs(
-        graph, backend, min_gpu_nodes,
-        operation='average_edge_betweenness'
-    )
-    centrality = _edge_betweenness(
-        graph, k=samples, seed=seed, weight=(edge_fields or {}).get('distance'), **dispatch
-    )
+    centrality = _betweenness(graph, edge_fields, False, approx, backend, min_gpu_nodes, seed=seed)
     edges = _top_edges(graph, centrality, k)
 
     return edges
@@ -576,6 +572,7 @@ def get_edge_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     :return: a list of edge tuples to attack
     """
 
+    check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
     top_edges = []
     graph_ = graph.copy()
@@ -601,6 +598,7 @@ def get_edge_rnd(graph, k=3, rng=None):
 
     :return: a list of edge tuples to attack
     """
+    check_k(k)
     edges = list(graph.edges)
     rng = np.random if rng is None else rng
     idx = rng.choice(len(edges), k, replace=False)
@@ -670,9 +668,11 @@ class Attack(Simulation):
     :param kwargs: see parent class Simulation for additional options
     """
 
+    _aliases = dict(Simulation._policy_aliases, attack_budget='steps')
     _allows_directed = True
     _batch_history = 'last'
 
+    @_simulation_options
     def __init__(self, graph, runs=10, steps=50, attack='id_node', defense=None, k_d=0, **kwargs):
         super().__init__(graph, runs, steps, k_d=k_d, **kwargs)
         self.graph = self.graph_og.copy()
@@ -689,12 +689,7 @@ class Attack(Simulation):
             'min_gpu_nodes': None,
         })
 
-        self._set_options(kwargs)
-        if self.prm['backend'] not in ['auto', 'cpu', 'gpu']:
-            raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-        if (self.prm['min_gpu_nodes'] is not None
-                and self.prm['min_gpu_nodes'] < 0):
-            raise ValueError('min_gpu_nodes must be nonnegative')
+        self._set_options(kwargs, 'attack')
 
         self._configure_measure()
         self._prepare_plots()
@@ -744,6 +739,7 @@ class Attack(Simulation):
         if attack_seed is not None:
             self.attacked = run_attack_method(
                 self.graph_, self.prm['attack'], self.prm['steps'], direction=self._policy_direction('attack'),
+                recalculate=self.prm['recalculate'],
                 approx=self.prm['attack_approx'], seed=attack_seed,
                 backend=self.prm['backend'],
                 edge_fields=self.edge_fields,

@@ -11,9 +11,9 @@ Structural and reference scores
 -------------------------------
 
 Pass each key to ``run_measure``, ``evaluate`` or ``optimize``.
-For example, ``run_measure(graph, "disjoint_paths", source=0, target=3)``
+For example, ``run_measure(graph, "node_disjoint_paths", source=0, target=3)``
 counts routes from 0 to 3 with no shared intermediate nodes. For
-a plan, use ``measure_options={"disjoint_paths": {"source": 0, "target": 3}}``.
+a plan, use ``metrics={"node_disjoint_paths": {"source": 0, "target": 3}}``.
 On the line 0–1–2–3, only one route connects the endpoints. Add
 the direct link 0–3 and the score rises to two. The original route
 and the new one share only their endpoints.
@@ -43,7 +43,8 @@ See :ref:`how the choice of population affects a score <structural-scores>`.
        Radius takes the minimum over all such vertices. Use ``direction="in"``
        to follow paths ending at the vertex.
    * - ``vertex_score``, ``edge_score``
-     - Supply a ``node`` or ``edge`` and ``kind``. See the choices below.
+     - Existing calls take a target and ``kind``. Use the
+       :ref:`individual measure names <node-edge-measures>` for new calculations.
    * - ``alternative_betweenness``
      - Choose a node or edge, positive ``k`` and optional ``q``.
        See :ref:`alternative-score-api`.
@@ -74,57 +75,202 @@ See :ref:`how the choice of population affects a score <structural-scores>`.
        Supply ``hops`` and ``failures`` for the route test, which defaults
        to ``limit=16``.
 
+Paths and subgraphs
+~~~~~~~~~~~~~~~~~~~
+
+Two routes can share a junction even if they use different links.
+Use ``node_disjoint_paths`` to exclude shared intermediate nodes or
+``edge_disjoint_paths`` to exclude only shared edges. Both take ``source``
+and ``target`` and return zero for unreachable or missing endpoints.
+
+To measure the size of a cohesive group, supply an integer ``k``.
+Each result is a node count between zero and the order of the graph.
+
+* ``k_core_size`` counts nodes remaining after repeatedly removing nodes
+  of degree below k. ``k_shell_size`` counts those with core number exactly k.
+  Both accept k ≥ 0.
+* ``k_truss_size`` counts nodes in the subgraph where every edge belongs
+  to at least k − 2 triangles, for k ≥ 2.
+* ``k_vertex_connected_size`` and ``k_edge_connected_size`` count nodes in
+  the largest region that survives any loss of fewer than k nodes or
+  edges, respectively. Both accept k ≥ 1.
+
+The ``disjoint_paths`` and ``subgraph_size`` entries above describe the
+original ``kind`` selectors for existing code.
+
 .. _standalone-helpers:
+.. _helper-functions:
+.. _node-edge-measures:
 
-Helper functions
-~~~~~~~~~~~~~~~~
+Node and edge measures
+~~~~~~~~~~~~~~~~~~~~~~
 
-Call these functions directly to examine a node, edge or group.
-For ``vertex_score``, ``edge_score``, ``disjoint_paths`` and ``subgraph_size``,
-choose a ``kind`` from the function’s entry below. A missing target
-gives ``None`` for vertex and edge scores.
+A node’s **degree** counts its connections. Its **weighted degree** sums
+their strengths. For an edge, the same distinction applies to the other
+connections at its two endpoints.
 
-A ranking can depend on whether links enter or leave a node. PageRank
-distributes each node's score across its outgoing links. A node with
-many incoming links can therefore rank highly even if it has no
-outgoing links.
+On the line A–B–C, suppose A and B interact twice and B and C interact
+three times. B has two neighbors and five interactions. For edge A–B,
+only B–C contributes to its edge degree, with three interactions.
+Pass the measure name and a ``node`` or ``edge`` to ``run_measure``.
 
 .. code-block:: python
+   :class: example-sequence
 
    import networkx as nx
    from graph_tiger.measures import run_measure
 
-   graph = nx.DiGraph([("A", "C"), ("B", "C")])
-   scores = {v: run_measure(graph, "vertex_score", node=v, kind="pagerank") for v in graph}
-   assert scores["C"] > scores["A"] == scores["B"]
+   graph = nx.Graph()
+   graph.add_weighted_edges_from([("A", "B", 2), ("B", "C", 3)], weight="interactions")
+   fields = {"strength": "interactions"}
 
-See :doc:`graph-support` for the directed scores and policies.
+   assert run_measure(graph, "degree", node="B", edge_fields=fields) == 2
+   assert run_measure(graph, "weighted_degree", node="B", edge_fields=fields) == 5
+   assert run_measure(graph, "edge_degree", edge=("A", "B")) == 1
+   assert run_measure(graph, "weighted_edge_degree", edge=("A", "B"), edge_fields=fields) == 3
+
+Omit the target to score every node or edge in one call. A dictionary
+preserves the graph's node labels or edge orientation. For centralities
+such as PageRank, this computes the vector once.
+
+.. code-block:: python
+   :class: example-sequence
+
+   assert run_measure(graph, "weighted_degree", edge_fields=fields) == {"A": 2, "B": 5, "C": 3}
+   assert run_measure(graph, "edge_degree") == {("A", "B"): 1, ("B", "C"): 1}
+
+Experiments need a single number for each result. Supply one target per
+measure in ``evaluate``, ``optimize`` or ``robust_measure``. You can compare
+counts and weights with a single :ref:`edge mapping <graph-weights>`.
+
+.. code-block:: python
+   :class: example-sequence
+
+   from graph_tiger.evaluation import evaluate
+
+   targets = {"degree": {"node": "B"}, "weighted_degree": {"node": "B"}}
+   result = evaluate(graph, metrics=targets, edge_fields=fields)
+   assert result["scores"] == {"degree": 2, "weighted_degree": 5}
+
+Degree measures
+^^^^^^^^^^^^^^^
+
+The names beginning with ``weighted_`` use the ``strength`` field. Each edge
+contributes one if that field is absent. The other degree measures count
+edges even when you supply weights. A missing node or edge returns ``None``.
+
+For an edge (u, v), let *a* and *b* be the degrees of u and v, or their
+weighted degrees for a weighted measure. Only edge degree excludes
+the scored edge. The other four combinations use the full endpoint
+degrees, as in `Holme et al. (2002) <https://doi.org/10.1103/PhysRevE.65.056109>`_.
+
+.. list-table::
+   :class: support-table
+   :header-rows: 1
+   :widths: 26 35 39
+
+   * - Unweighted measure
+     - Weighted measure
+     - Value by default
+   * - ``degree``
+     - ``weighted_degree``
+     - Count or sum at the specified node.
+   * - ``edge_degree``
+     - ``weighted_edge_degree``
+     - Count or sum at both endpoints excluding the specified edge.
+   * - ``edge_degree_sum``
+     - ``weighted_edge_degree_sum``
+     - a + b
+   * - ``edge_degree_product``
+     - ``weighted_edge_degree_product``
+     - a × b
+   * - ``edge_degree_min``
+     - ``weighted_edge_degree_min``
+     - Smaller of a and b.
+   * - ``edge_degree_max``
+     - ``weighted_edge_degree_max``
+     - Larger of a and b.
+
+**Direction.** On a directed graph, ``direction="total"`` counts both
+incoming and outgoing arcs. Use ``"in"`` or ``"out"`` to count one direction
+at both endpoints. The reverse arc is a separate edge. With total degree
+it contributes once at each endpoint.
+
+**Normalization.** Set ``normalized=True`` to divide by the maximum possible
+score for a simple graph of the current size. For mapped strengths,
+supply a positive ``weight_bound`` at least as large as every strength.
+Use the same bound across comparisons. For example, if each pair can
+interact up to five times, B’s five interactions out of a possible ten
+give a normalized weighted degree of 0.5.
+
+.. code-block:: python
+   :class: example-sequence
+
+   assert run_measure(graph, "weighted_degree", node="B", edge_fields=fields,
+                      normalized=True, weight_bound=5) == 0.5
+
+Let *D* be the maximum number of connections at a node. It is n − 1
+except for directed total degree, where it is 2(n − 1). After dividing
+each mapped strength by its bound, the divisors are *D* for a node,
+minimum or maximum, 2D for a sum and D² for a product. For edge degree
+use 2D − 2, or 2D − 1 when counting only incoming or outgoing arcs.
+Normalized scores lie in [0, 1]. A zero divisor gives ``None``, as for
+a singleton node or the sole edge in a two-node undirected graph.
+
+Centrality and core number
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Pass ``node`` for all measures below except ``edge_betweenness``, which
+takes ``edge``. Eigenvector, Katz and PageRank use incoming strengths.
+Harmonic centrality uses paths to the node. For these four measures,
+``direction="out"`` reverses the arcs. Harmonic and betweenness scores
+use ``distance`` for path lengths. Directed betweenness counts
+:ref:`ordered pairs <directed-measure-rules>`.
+
+.. list-table::
+   :class: support-table
+   :header-rows: 1
+   :widths: 28 72
+
+   * - Measure
+     - Interpretation and scale
+   * - ``core_number``
+     - Largest k for which the node belongs to a k-core. An integer
+       from 0 to n − 1 on an undirected graph. Directed cores use
+       total degree, up to 2(n − 1).
+   * - ``eigenvector``, ``katz``
+     - Influence received from neighbors, with a baseline for Katz.
+       Both default to unit Euclidean length. For positive solutions
+       each entry lies in [0, 1]. Use ``sum_one=True`` for shares.
+       Katz with ``normalized=False`` has no universal upper bound.
+   * - ``pagerank``
+     - Long-run visit probability. Values lie in [0, 1] and sum to one.
+   * - ``harmonic``
+     - Sum of reciprocal distances, in [0, n − 1] for unit lengths.
+       Unreachable nodes contribute zero. With ``normalized=True``,
+       divide by n − 1 for n ≥ 2. Pass ``ideal_efficiency`` as a second
+       divisor to compare this mean with an ideal value. Distances
+       below one can raise the unscaled sum above n − 1.
+   * - ``betweenness``, ``edge_betweenness``
+     - Share of shortest paths through the node or edge. Exact default
+       scores lie in [0, 1]. With ``normalized=False`` on an undirected
+       graph, the node maximum excluding endpoints is (n − 1)(n − 2)/2
+       and the edge upper bound is n(n − 1)/2. Sample ``k`` sources
+       to estimate either score. Only node scores accept ``endpoints``.
+
+**Existing plans.** ``vertex_score`` and ``edge_score`` still accept ``kind``.
+The old ``vertex_score`` with ``kind="degree"`` divides by *D* even for
+mapped strengths and gives a singleton one. For raw counts use ``degree``.
+For the old ``kind="strength"`` use ``weighted_degree``. Old edge degree
+scores use strengths whenever mapped. The named measures let you request
+either result explicitly.
 
 Score ranges
 ^^^^^^^^^^^^
 
-On a line of four stations, an interior station has two neighbors.
-It could connect directly to three other stations, so its degree
-centrality is 2/3. Check how each score below relates to the count
-it starts from.
-
-In a **directed graph**, a node can have up to n − 1 incoming and
-n − 1 outgoing links. Degree centrality divides by n − 1 with
-``direction="in"`` or ``"out"`` and by 2(n − 1) with the default
-``"total"``. A mapped strength replaces each count with a sum of
-weights, so weighted degree centrality can exceed one. For a bounded
-score use ``kind="strength"``, ``normalized=True`` and a
-``weight_bound``. This divides the sum by the corresponding degree
-limit times the weight bound. Edge scores use the chosen direction
-at both endpoints.
-
-Harmonic centrality uses paths *to* the vertex. Eigenvector, Katz
-and PageRank receive contributions through incoming arcs. For these
-four scores, ``direction="out"`` computes the score with all arcs
-reversed. Betweenness uses :ref:`ordered pairs <directed-measure-rules>`.
 Eccentricity and radius follow outgoing paths by default. Choose
-``"in"`` to measure distances to the vertex. Radius is the smallest
-finite eccentricity, or ``None`` if no vertex qualifies.
+``direction="in"`` to measure distances to the vertex. Radius is the
+smallest finite eccentricity, or ``None`` if no vertex qualifies.
 
 A group boundary counts
 `arcs crossing in either direction <https://networkx.org/documentation/stable/reference/algorithms/generated/networkx.algorithms.cuts.cut_size.html>`_
@@ -138,8 +284,7 @@ count by the group size and minimizes over nonempty groups of at most
 half the graph. A mapped strength weights each arc in these calculations.
 
 These bounds use a simple, undirected graph with n vertices and unit
-edges. A missing target gives ``None``. For the centralities below,
-``normalized`` is an option of the named algorithm.
+edges.
 
 .. list-table::
    :class: support-table
@@ -148,35 +293,6 @@ edges. A missing target gives ``None``. For the centralities below,
 
    * - Score
      - Returned scale and options
-   * - Vertex degree, core
-     - Degree is already divided by n − 1 and lies in [0, 1] for n ≥ 2.
-       A singleton has degree centrality 1. Strength can raise the value
-       above one. Core is the integer shell number in [0, n − 1].
-   * - Vertex strength
-     - ``kind='strength'`` sums incident strengths. With ``normalized=True``,
-       divide by (n − 1) times the common ``weight_bound`` for [0, 1].
-       Unit strengths use a bound of one. A singleton has no normalized value.
-   * - Eigenvector, Katz, PageRank
-     - Default eigenvector and Katz scores use unit Euclidean length.
-       With the usual positive solution each entry lies in [0, 1].
-       Katz with ``normalized=False`` has no universal upper bound.
-       Use ``sum_one=True`` for node shares with eigenvector or Katz scores.
-       PageRank is a probability distribution with sum one.
-   * - Harmonic
-     - Sum in [0, n − 1] for unit lengths. With ``normalized=True``,
-       divide by n − 1 for n ≥ 2. To compare that mean with an ideal
-       mean for this node, pass ``ideal_efficiency`` as a second divisor.
-       Distances below one can raise the unscaled sum above n − 1.
-   * - Shortest-path betweenness
-     - Exact defaults lie in [0, 1]. With ``normalized=False``, the
-       endpoint-excluding vertex maximum is (n − 1)(n − 2)/2 and the
-       edge upper bound is n(n − 1)/2. Sampling with ``k`` estimates the score.
-   * - Edge degree, sum, product, min, max
-     - For endpoint degrees a and b, the respective scores are
-       a + b − 2, a + b, ab, min(a, b), max(a, b). Their upper bounds are
-       2(n − 2), 2(n − 1), (n − 1)², n − 1 and n − 1. With strength,
-       subtract twice the shared edge weight in the first formula.
-       These scores have no automatic normalization.
    * - Connectivity and triangles
      - Binary connectivity is 0 or 1. Largest component fraction and
        transitivity are already in [0, 1]. Eccentricity and radius are
