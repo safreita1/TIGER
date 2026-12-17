@@ -89,6 +89,22 @@ load transfers at each step. `test_spectral_estimates.py` compares spectral
 bounds and probe formulas with dense references. A correct estimator can
 still rank candidates poorly at low budgets.
 
+Two extended CPU checks run on each pull request using Python 3.12 and
+`tests/constraints.txt`. Run them explicitly from the repository root.
+
+```sh
+python -m pytest tests/accuracy/directed_matrix.py -q
+python -c "from tests.accuracy.test_graph_support import write_audit; write_audit('graph-support.csv')"
+```
+
+The first command runs seven tests covering 140,600 comparisons and
+consistency checks. They include directional rankings, policy ordering,
+bounded searches, nine process models and serial versus two-worker replay.
+The second command expands the regular graph support test to all 128
+subsets of the seven edge roles plus plain and unit-weight controls.
+The `graph-support` job saves the 274,560 outcomes as a CSV artifact.
+The `scientific-results` artifact contains the JUnit reports.
+
 For numerical changes, run
 `python -m pytest tests/accuracy/test_foundations.py tests/accuracy/test_spectral_fallbacks.py tests/reproduction/edgerewire`.
 These checks compare 15 measures on every nonempty graph in the NetworkX

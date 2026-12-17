@@ -134,6 +134,25 @@ jobs:
             device-parity.csv
             coverage.json
 
+  graph-support:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e '.[test]' -c tests/constraints.txt
+      - name: Check every combination of edge fields
+        run: |
+          python -c "from tests.accuracy.test_graph_support import write_audit; write_audit('graph-support.csv')" > graph-support.log
+          tail -n 1 graph-support.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: graph-support
+          path: graph-support.csv
+          if-no-files-found: error
+
   scientific:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -146,6 +165,8 @@ jobs:
         run: python -m pip install -e '.[test]' -c tests/constraints.txt
       - name: Exercise every policy pair, objective and offline fixture
         run: python -m pytest tests/accuracy tests/experiments tests/performance -q --junitxml=scientific-results.xml
+      - name: Check directed measures, policies, searches and timelines
+        run: python -m pytest tests/accuracy/directed_matrix.py -q --junitxml=directed-results.xml
       - name: Regenerate the search comparison
         run: |
           python -m tests.experiments.optimization.plan_figures
@@ -155,7 +176,9 @@ jobs:
         if: always()
         with:
           name: scientific-results
-          path: scientific-results.xml
+          path: |
+            scientific-results.xml
+            directed-results.xml
 
   published-results:
     runs-on: ubuntu-24.04

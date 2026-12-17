@@ -454,15 +454,23 @@ def test_policy_orders():
 def write_audit(filename):
     """Save the tested contract, including all 128 subsets of the seven mapped roles."""
     import csv
+    from collections import Counter
     from itertools import combinations
 
     combos = [roles for k in range(2, len(ROLES)) for roles in combinations(ROLES, k)]
+    counts = Counter()
     with open(filename, 'w', newline='', encoding='utf8') as stream:
         writer = csv.writer(stream)
         writer.writerow(['family', 'operation', 'graph', 'weights', 'outcome'])
         for family, name, shape, weight, status in audit([*WEIGHTS, *combos]):
             label = '+'.join(weight) if isinstance(weight, tuple) else weight
             writer.writerow([family, name, shape, label, status])
+            counts[shape, label] += 1
+
+    # Fail if a graph, field combination or group of operations disappears.
+    assert len(counts) == len(SHAPES) * (2 ** len(ROLES) + 2)
+    assert min(counts.values()) >= 264, counts.most_common()[-1]
+    print(sum(counts.values()), 'graph support cases checked')
 
 
 def test_bad_fields_fail_before_scoring():

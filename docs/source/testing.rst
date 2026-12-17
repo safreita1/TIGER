@@ -96,10 +96,31 @@ explicit cuts and replay directed edits. The lateral movement tests in
 both orders with all three movement rules on directed and undirected
 graphs. They also check expected rejections for NetShield on digraphs.
 
-To export the expanded :doc:`graph-support` matrix from the repository
-root, run the following command. It checks every subset of the seven
-edge roles, plus plain and mapped unit-weight controls. A row records
-one call, including expected rejections, undefined scores and infinities.
+Extended checks on pull requests
+--------------------------------
+
+Two longer checks run once per pull request on Python 3.12. To match
+CI, install the reference versions from the repository root.
+
+.. code-block:: console
+
+   python -m pip install -e ".[test]" -c tests/constraints.txt
+
+The scientific job checks how direction, component selection and edge
+weights interact. Seven tests make 140,600 comparisons, including
+PageRank against a direct linear solve, small searches against all
+feasible plans in the candidate set, and serial against parallel replay.
+
+.. code-block:: console
+
+   python -m pytest tests/accuracy/directed_matrix.py -q
+
+The graph support job expands the regular matrix from 11 to 130 field
+configurations. It tests every subset of the seven roles plus plain
+and unit-weight controls. The ``graph-support`` artifact contains a CSV
+with 274,560 outcomes across eight graphs and 264 operations. Each row
+records a result, an expected rejection, an undefined score or an
+infinite value. To generate the same file locally, run
 
 .. code-block:: console
 
