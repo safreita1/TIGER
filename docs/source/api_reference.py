@@ -22,7 +22,7 @@ MEASURE_KEYS = {fn.__name__: key for key, fn in measures.items()}
 # The same keyword has the same meaning across modules unless its docstring
 # gives a more specific definition. Missing descriptions fail the build.
 COMMON = {
-    'graph': 'Undirected NetworkX graph to analyze.',
+    'graph': 'NetworkX graph to analyze. See Graph support by operation for direction and connectivity.',
     'backend': 'Use cpu, gpu or auto for supported operations. Explicit GPU requests require a compatible device.',
     'min_gpu_nodes': 'Minimum graph order for automatic GPU selection. None uses the threshold for the operation.',
     'operation': 'Operation name used to look up the automatic GPU threshold.',
@@ -73,7 +73,7 @@ TYPES = {
             'retirement_cap case offset fa_iter'),
     'number': ('radius p b c d beta r l tol rtol timeout intensity stretch overload_tolerance max_val '
                'weight_bound weight_unit ideal_efficiency deadline servers steal detection'),
-    'bool': ('raw normalized relative log include_options use_gpu exact eigvals_only simple largest_component shared_capacity '
+    'bool': ('raw normalized relative log include_options directed use_gpu exact eigvals_only simple largest_component shared_capacity '
              'gif_snaps gif_animation plot_transition'),
     'str': ('laplacian action aggregate allocation asset at attack backend budget_unit dataset defense direction disconnected '
             'edge_location graph_type kind measure method mode model node_capacity operation solver spend tie_break '
@@ -202,16 +202,16 @@ SCALES = {
         'underestimates achievable efficiency. Unreachable pairs contribute zero.'),
     'avg_vertex_betweenness': (
         '[0, (n − 1)(n − 2)/2] for n ≥ 3. Zero otherwise. Shortest paths may use distance weights.',
-        'divide the mean by (n − 1)(n − 2)/2 for n ≥ 3. The result lies in [0, 1]. Sampling estimates the mean.'),
+        'divide the mean by (n − 1)(n − 2)/2 for n ≥ 3. On digraphs the upper bound and divisor double. The range is [0, 1]. Sampling estimates the mean.'),
     'avg_edge_betweenness': (
         '[0, n(n − 1)/2]. Zero with no edges. Shortest paths may use distance weights.',
-        'divide the mean by n(n − 1)/2 for n ≥ 2. The result lies in [0, 1]. Sampling estimates the mean.'),
+        'divide the mean by n(n − 1)/2 for n ≥ 2. On digraphs the upper bound and divisor double. The range is [0, 1]. Sampling estimates the mean.'),
     'average_clustering_coefficient': (
         '[0, 1]. Empty graphs and graphs with no positive strength give 0.',
         'Scale weighted triangles by weight_bound instead of the largest observed strength. '
         'Requires a strength mapping and a positive ceiling. The range remains [0, 1].'),
     'largest_connected_component': (
-        '[1, n] for a nonempty graph, otherwise 0. Counts vertices regardless of weights.',
+        '[1, n] for a nonempty graph, otherwise 0. Counts vertices in the largest weak component of a digraph.',
         'Divide by the observed order n for [1/n, 1] when n > 0. Empty graphs give 0.'),
     'spectral_radius': (
         '[0, n − 1] for n ≥ 1. Empty gives 0. Strength weights remove the fixed upper bound.',
@@ -364,7 +364,9 @@ def render_entry(key, env, index, options):
     if name in SCALES:
         bounds, scale = SCALES[name]
         if module == 'measures' and name != 'odd_subgraph_centrality':
-            if name in ('avg_distance', 'avg_inverse_distance', 'diameter', 'spectral_radius'):
+            if name in ('avg_distance', 'avg_inverse_distance', 'diameter', 'spectral_radius', 'node_connectivity',
+                        'edge_connectivity', 'avg_vertex_betweenness', 'avg_edge_betweenness',
+                        'average_clustering_coefficient', 'largest_connected_component'):
                 scale += ' Normalization on a directed graph requires at least two vertices.'
             if 'param normalized' in fields:
                 scale = 'With <code>normalized=True</code>, ' + scale[0].lower() + scale[1:]

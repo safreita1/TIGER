@@ -15,7 +15,15 @@ from graph_tiger.influence import Influence
 from graph_tiger.optimization import optimize
 
 
-DIRECTED = {'spectral_radius', 'average_distance', 'diameter', 'average_inverse_distance'}
+DIRECTED = {'spectral_radius', 'average_distance', 'diameter', 'average_inverse_distance',
+            'average_vertex_betweenness', 'average_edge_betweenness', 'node_connectivity',
+            'edge_connectivity', 'largest_connected_component', 'average_clustering_coefficient'}
+UNDIRECTED_METRICS = (set(measures.measures) - DIRECTED) | {
+    'triangle_support', 'weighted_transitivity', 'normalized_laplacian_connectivity', 'transitivity',
+    'conductance', 'edge_expansion', 'toughness', 'vertex_integrity', 'scattering_number',
+    'vertex_tenacity', 'pair_resistance', 'log_spanning_trees', 'resistance_decrease', 'bridges',
+    'articulation_points', 'relative_spectral_gap', 'relative_conductance'
+}
 ROLES = dict(distance='length', strength='traffic', conductance='wire', probability='chance',
              efficiency='rate', cost='price', capacity='seats')
 SHAPES = ('connected', 'split', 'strong', 'weak', 'separate', 'fragmented', 'dag', 'disjoint')
@@ -47,14 +55,30 @@ def network(shape, weight):
     return g, fields, dict.fromkeys(fields.values(), 1)
 
 
+def policy_error(graph, name):
+    if graph.is_directed():
+        if name in ('ns_node', 'ns_line_edge'):
+            return 'undirected'
+        if name in ('netmelt_edge', 'add_edge_netgel', 'eig_node', 'eig_line_edge', 'add_edge_eig'):
+            if not nx.is_strongly_connected(graph):
+                return 'connected'
+    elif name in ('netmelt_edge', 'add_edge_netgel') and not nx.is_connected(graph):
+        return 'connected'
+
+
+def reachable(graph):
+    count = sum(len(row) - 1 for _, row in nx.all_pairs_shortest_path_length(graph))
+    return count if graph.is_directed() else count // 2
+
+
 def test_direction_checked_at_entry():
     g, _, _ = network('strong', 'plain')
     for name in set(measures.measures) - DIRECTED:
         with np.testing.assert_raises_regex(ValueError, 'undirected'):
             measures.measures[name](g)
-    for registry, run, exception in [(attacks.methods, attacks.run_attack_method, 'netmelt_edge'),
-                                     (defenses.methods, defenses.run_defense_method, 'add_edge_netgel')]:
-        for name in set(registry) - {exception}:
+    for names, registry, run in [(['ns_node', 'ns_line_edge'], attacks.methods, attacks.run_attack_method),
+                                 (['ns_node'], defenses.methods, defenses.run_defense_method)]:
+        for name in names:
             for k in (0, 1):
                 with np.testing.assert_raises_regex(ValueError, 'undirected'):
                     run(g, name, k=k)
@@ -62,7 +86,7 @@ def test_direction_checked_at_entry():
                 registry[name](g, k=1)
     for cls in (attacks.Attack, defenses.Defense, Cascading):
         with np.testing.assert_raises_regex(ValueError, 'undirected'):
-            cls(g, runs=1, steps=0, robust_measure='spectral_radius')
+            cls(g, runs=1, steps=0, robust_measure='spectral_gap')
 
 
 def test_no_implicit_unit_weights():
@@ -92,11 +116,12 @@ def checks(g, fields, attrs):
     directed = g.is_directed()
     undirected = 'undirected' if directed else None
     connected = nx.is_strongly_connected(g) if directed else nx.is_connected(g)
+    split = not nx.is_weakly_connected(g) if directed else not connected
     perron = None if connected else 'connected'
     trips = [(0, 6, 3), (1, 2, 1)]
     opts = dict(edge_fields=fields)
     fresh = dict(edge_fields=fields, edge_attributes=attrs or None)
-    yield 'generator', 'rewired_graph', undirected, lambda: graphs.rewired_graph(
+    yield 'generator', 'rewired_graph', None, lambda: graphs.rewired_graph(
         g, seed=4, edge_fields=fields, edge_attributes=attrs)
     for name in measures.measures:
         reject = undirected if name not in DIRECTED else None
@@ -115,10 +140,10 @@ def checks(g, fields, attrs):
             reject = reject or 'weight_bound'
         yield 'normalized', name, reject, lambda: measures.run_measure(g, name, **scale, **opts)
     for name in attacks.methods:
-        reject = perron if name == 'netmelt_edge' else undirected
+        reject = policy_error(g, name)
         yield 'attack', name, reject, lambda: attacks.run_attack_method(g, name, 1, seed=4, **opts)
     for name in defenses.methods:
-        reject = perron if name == 'add_edge_netgel' else undirected
+        reject = policy_error(g, name)
         yield 'defense', name, reject, lambda: defenses.run_defense_method(g, name, 1, seed=4, **fresh)
     run = dict(runs=1, steps=2, seed=4, **opts)
     for name in ('SIS', 'SIR'):
@@ -128,15 +153,15 @@ def checks(g, fields, attrs):
                     voter=dict(initial_state={i: i % 2 for i in g}))
     assert set(settings) == Influence.models
     for name, params in settings.items():
-        yield 'simulation', name, undirected if name == 'voter' else None, lambda: Influence(
+        yield 'simulation', name, None, lambda: Influence(
             g, name, **params, **run).run_simulation()
     for name in ('motter_lai', 'crucitti', 'legacy_redistribution'):
-        yield 'simulation', name, undirected, lambda: Cascading(g, name, k_a=1, **run).run_simulation()
+        yield 'simulation', name, None, lambda: Cascading(g, name, k_a=1, **run).run_simulation()
     for allocation in ('degree', 'greedy', 'proportional', 'max_flow'):
-        yield 'simulation', 'local_load_sharing.' + allocation, undirected, lambda: Cascading(
+        yield 'simulation', 'local_load_sharing.' + allocation, None, lambda: Cascading(
             g, 'local_load_sharing', allocation=allocation, k_a=1, **run).run_simulation()
-    yield 'simulation', 'Attack', undirected, lambda: attacks.Attack(g, **run).run_simulation()
-    yield 'simulation', 'Defense', undirected, lambda: defenses.Defense(
+    yield 'simulation', 'Attack', None, lambda: attacks.Attack(g, **run).run_simulation()
+    yield 'simulation', 'Defense', None, lambda: defenses.Defense(
         g, defense='add_edge_random', k_d=1, edge_attributes=attrs or None, **run).run_simulation()
     yield 'service', 'delivery', None, lambda: service.delivery(g, trips, **opts)
     yield 'service', 'alternative_paths', None, lambda: service.alternative_paths(g, 0, 6, **opts)
@@ -145,19 +170,20 @@ def checks(g, fields, attrs):
     for kind in ('edge', 'vertex'):
         yield 'structure', 'disjoint_paths.' + kind, None, lambda: structure.disjoint_paths(g, 0, 6, kind)
     for kind in ('degree', 'strength', 'eigenvector', 'katz', 'pagerank', 'harmonic', 'betweenness', 'core'):
-        yield 'vertex_score', kind, undirected, lambda: structure.vertex_score(g, 1, kind, **opts)
+        reject = perron if directed and kind == 'eigenvector' else None
+        yield 'vertex_score', kind, reject, lambda: structure.vertex_score(g, 1, kind, **opts)
     for kind in ('degree', 'product', 'sum', 'min', 'max', 'betweenness'):
-        yield 'edge_score', kind, undirected, lambda: structure.edge_score(g, (0, 1), kind, **opts)
+        yield 'edge_score', kind, None, lambda: structure.edge_score(g, (0, 1), kind, **opts)
     for kind in ('core', 'shell', 'truss', 'vertex', 'edge'):
-        yield 'subgraph_size', kind, undirected, lambda: structure.subgraph_size(g, kind, 2)
+        yield 'subgraph_size', kind, None if kind in ('core', 'shell') else undirected, lambda: structure.subgraph_size(g, kind, 2)
     yield 'structure', 'modularity', None, lambda: structure.modularity(g, [{0, 1, 2}, {3, 4, 5, 6}], **opts)
     yield 'structure', 'conductance', undirected, lambda: structure.conductance(g, [0, 1], **opts)
-    yield 'structure', 'alternative_betweenness', undirected, lambda: structure.alternative_betweenness(
+    yield 'structure', 'alternative_betweenness', None, lambda: structure.alternative_betweenness(
         g, k=2, node=1, **opts)
-    yield 'structure', 'fault_tolerant_routes', undirected, lambda: structure.fault_tolerant_routes(g, 7, 1)
+    yield 'structure', 'fault_tolerant_routes', None, lambda: structure.fault_tolerant_routes(g, 7, 1)
     yield 'helper', 'get_sparse_graph', None, lambda: utils.get_sparse_graph(g, **opts)
     yield 'helper', 'get_shortest_path_statistics', None, lambda: utils.get_shortest_path_statistics(g, **opts)
-    yield 'helper', 'get_largest_component_size', undirected, lambda: utils.get_largest_component_size(g)
+    yield 'helper', 'get_largest_component_size', None, lambda: utils.get_largest_component_size(g)
     yield 'helper', 'get_adjacency_spectrum', undirected, lambda: utils.get_adjacency_spectrum(g, k=2, **opts)
     yield 'helper', 'get_laplacian_spectrum', undirected, lambda: utils.get_laplacian_spectrum(g, k=2, **opts)
     yield 'helper', 'get_laplacian', undirected, lambda: utils.get_laplacian(g, **opts)
@@ -171,11 +197,11 @@ def checks(g, fields, attrs):
     yield 'helper', 'resistance_bounds', reject, lambda: indices.resistance_bounds(g, 2, **opts)
     yield 'helper', 'resistance_estimates', reject, lambda: indices.resistance_estimates(
         g, [(0, 3)], probes=4, seed=4, **fresh)
-    yield 'failures', 'nearby_groups', undirected, lambda: nearby_groups(g, 2)
+    yield 'failures', 'nearby_groups', None, lambda: nearby_groups(g, 2)
     for kind in ('node', 'edge', 'both'):
-        yield 'failures', 'count.' + kind, undirected, lambda: sample_failures(g, asset=kind, count=1, seed=4, **opts)
+        yield 'failures', 'count.' + kind, None, lambda: sample_failures(g, asset=kind, count=1, seed=4, **opts)
         p = None if kind == 'edge' and 'probability' in fields else .5
-        yield 'failures', 'probability.' + kind, undirected, lambda: sample_failures(
+        yield 'failures', 'probability.' + kind, None, lambda: sample_failures(
             g, asset=kind, probability=p, seed=4, **opts)
     for name, options in (
             ('groups', dict(groups=[[0, 1], [5, 6]], count=1)),
@@ -183,7 +209,7 @@ def checks(g, fields, attrs):
             ('radius', dict(positions={i: (i, 0) for i in g}, centers=[(0, 0)], radius=1.5)),
             ('polygon', dict(positions={i: (i, 0) for i in g}, polygon=[(-1, -1), (2, -1), (2, 1), (-1, 1)])),
             ('hazard', dict(positions={i: (i, 0) for i in g}, centers=[(0, 0)], hazard=lambda d: int(d < 2)))):
-        yield 'failures', name, undirected, lambda: sample_failures(g, seed=4, **options, **opts)
+        yield 'failures', name, None, lambda: sample_failures(g, seed=4, **options, **opts)
     starts = dict(settings, SIS=dict(infected=[0]), SIR=dict(infected=[0]), motter_lai={}, crucitti={},
                   local_load_sharing={})
     outputs = dict(motter_lai=['reachable_pairs'], crucitti=['network_efficiency'],
@@ -192,13 +218,13 @@ def checks(g, fields, attrs):
         metrics = outputs.get(name, ['active_count'] if name in settings else [
             'infected_count', 'peak_infected', 'prevalence', 'recovered_count'])
         case = {'timeline': [{'start': name, **params}, {'advance': 1}]}
-        yield 'timeline', name, undirected, lambda: evaluate(g, metrics=metrics, scenarios=case, seed=4, **opts)
+        yield 'timeline', name, None, lambda: evaluate(g, metrics=metrics, scenarios=case, seed=4, **opts)
     cases = [{'remove_edges': [(0, 1)], 'weight': .25}, {'remove_nodes': [6], 'weight': .75}]
     for aggregate in ['mean', 'min', 'max']:
-        yield 'aggregate', aggregate, undirected, lambda: evaluate(
+        yield 'aggregate', aggregate, None, lambda: evaluate(
             g, metrics='reachable_pairs', scenarios=cases, aggregate=aggregate, **opts)
     for key in ('by_measure', 'largest_component', 'raise'):
-        reject = undirected or (perron if key == 'raise' else None)
+        reject = 'connected' if key == 'raise' and split else None
         yield 'evaluation', key, reject, lambda: evaluate(g, metrics='component_count', disconnected=key, **opts)
     for method, solver in [('ranked', None), ('greedy', None), ('joint', 'enumerate'), ('joint', 'beam')]:
         for action in ('remove_node', 'remove_edge', 'add_edge', 'protect_node', 'protect_edge', 'portfolio',
@@ -209,7 +235,7 @@ def checks(g, fields, attrs):
                 options['candidates'] = [{'protected_nodes': [0]}, {'protected_nodes': [3]}]
             if rewire:
                 options.update(mode=action, budget_unit='swaps' if action == 'degree_preserving' else 'replacements')
-            yield solver or method, action, undirected, lambda: optimize(
+            yield solver or method, action, None, lambda: optimize(
                 g, 'rewire_edge' if rewire else action, 1, 'reachable_pairs', 'maximize', **options)
     for action in ('add_edge', 'remove_edge'):
         yield 'miobi', action, undirected, lambda: optimize(
@@ -222,10 +248,10 @@ def checks(g, fields, attrs):
         metric = 'spectral_radius' if key == 'first_order' else 'number_spanning_trees'
         yield 'numerics', key, undirected or (perron if key == 'probes' else None), lambda: optimize(
             g, 'add_edge', 1, metric, 'maximize', seed=4, numerics=flags, **fresh)
-    yield 'budget', 'cost', undirected or (None if 'cost' in fields else 'cost'), lambda: optimize(
+    yield 'budget', 'cost', None if 'cost' in fields else 'cost', lambda: optimize(
         g, 'add_edge', 1, 'reachable_pairs', 'maximize', budget_unit='cost', **fresh)
     for key in ('allow', 'preserve', 'require'):
-        yield 'feasibility', key, undirected or ('connect' if key == 'require' and perron else None), lambda: evaluate(
+        yield 'feasibility', key, 'connect' if key == 'require' and split else None, lambda: evaluate(
             g, plan={'actions': [{'added': [(0, 3)], 'attributes': [attrs]}]},
             metrics='component_count', connectivity=key, **opts)
     args = dict(vertex_score=dict(node=1, kind='degree'), edge_score=dict(edge=(0, 1), kind='degree'),
@@ -244,10 +270,13 @@ def checks(g, fields, attrs):
              'operating_edge_fraction available_capacity_fraction reference_pair_fraction reachable_pair_fraction '
              'reference_efficiency_ratio').split()
     for name in [*measures.measures, *structure.structural_scores, *extra]:
-        reject = undirected
+        reject = undirected if name in UNDIRECTED_METRICS else None
         if name == 'available_capacity_fraction' and 'capacity' not in fields:
             reject = reject or 'capacity'
-        yield 'metric', name, reject, lambda: evaluate(g, metrics=name, measure_options=args, seed=4, **opts)
+        options = {name: args[name]} if name in args else {}
+        if name in ('lost_demand', 'reachable_demand', 'delivery_fraction'):
+            options[name] = args['delivered']
+        yield 'metric', name, reject, lambda: evaluate(g, metrics=name, measure_options=options, seed=4, **opts)
 
 
 def check_value(g, fields, family, name, result):
@@ -264,8 +293,8 @@ def check_value(g, fields, family, name, result):
             if name == 'pair_resistance':
                 assert value == np.inf
             if name in ('component_count', 'reachable_pairs'):
-                groups = list(nx.connected_components(g))
-                expected = len(groups) if name == 'component_count' else sum(len(c)*(len(c)-1)//2 for c in groups)
+                groups = list(nx.connected_components(g.to_undirected()))
+                expected = len(groups) if name == 'component_count' else reachable(g)
                 assert value == expected
         if name not in measures.measures:
             return status
@@ -308,8 +337,8 @@ def check_value(g, fields, family, name, result):
         assert 0 <= result['spent'] <= 1 and np.isfinite(result['after'])
         assert result['after'] >= result['before'] - 1e-10
     elif family == 'evaluation' or family == 'feasibility':
-        count = nx.number_connected_components(g)
-        if family == 'feasibility' and not nx.has_path(g, 0, 3):
+        count = nx.number_connected_components(g.to_undirected())
+        if family == 'feasibility' and not nx.has_path(g.to_undirected(), 0, 3):
             count -= 1
         assert result['scores']['component_count'] == (1 if name == 'largest_component' else count)
     elif family == 'timeline':
@@ -325,6 +354,9 @@ def check_value(g, fields, family, name, result):
         assert len(result) == 1 and set(result[0]) <= {'remove_nodes', 'remove_edges'}
     elif family == 'generator':
         assert dict(g.degree()) == dict(result.degree())
+        if g.is_directed():
+            assert dict(g.in_degree()) == dict(result.in_degree())
+            assert dict(g.out_degree()) == dict(result.out_degree())
     elif family == 'service':
         if name == 'pair_service':
             assert all(np.isclose(v, 1) for v in result.values())
@@ -349,6 +381,9 @@ def audit(weights=WEIGHTS):
     for shape, weight in product(SHAPES, weights):
         g, fields, attrs = network(shape, weight)
         original = g.copy()
+        for registry in (attacks.get_attack_methods, defenses.get_defense_methods):
+            expected = [key for key in registry() if not policy_error(g, key)]
+            assert list(registry(graph=g, edge_fields=fields)) == expected
         for family, name, reject, call in checks(g, fields, attrs):
             key = family, name, shape, weight
             if reject:
@@ -371,7 +406,6 @@ def test_capability_matrix():
 
 def test_policy_orders():
     # The first edit can change whether a spectral selector is admissible.
-    needs_connected = {'netmelt_edge', 'add_edge_netgel'}
     metrics = ['component_count', 'largest_connected_component', 'reachable_pairs']
     for shape, weight in product(SHAPES, ('plain', 'combined')):
         graph, fields, attrs = network(shape, weight)
@@ -387,13 +421,10 @@ def test_policy_orders():
             if reverse:
                 steps.reverse()
                 first, second = second, first
-            error = None
-            if graph.is_directed():
-                error = 'undirected'
-            elif first in needs_connected and not nx.is_connected(graph):
-                error = 'connected'
-            elif second in needs_connected and replay(steps[:1])['scores']['component_count'] > 1:
-                error = 'connected'
+            error = policy_error(graph, first)
+            if not error:
+                after = replay(steps[:1])['cases'][0]['trace'][-1]['graph']
+                error = policy_error(after, second)
             key = shape, weight, steps
             if error:
                 with np.testing.assert_raises_regex(ValueError, error, msg=str(key)):
@@ -401,9 +432,9 @@ def test_policy_orders():
             else:
                 report = replay(steps)
                 final = report['cases'][0]['trace'][-1]['graph']
-                sizes = [len(group) for group in nx.connected_components(final)]
+                sizes = [len(group) for group in nx.connected_components(final.to_undirected())]
                 assert report['scores'] == dict(component_count=len(sizes), largest_connected_component=max(sizes),
-                                                reachable_pairs=sum(k * (k - 1) // 2 for k in sizes)), key
+                                                reachable_pairs=reachable(final)), key
                 assert not nx.number_of_selfloops(final), key
                 assert all(set(fields.values()) <= data.keys() for u, v, data in final.edges(data=True)), key
             assert nx.utils.graphs_equal(graph, original), key
@@ -455,7 +486,7 @@ def test_zero_weights_and_singletons():
     for cls in (nx.Graph, nx.DiGraph):
         g = nx.empty_graph(1, create_using=cls)
         for name in DIRECTED:
-            assert measures.run_measure(g, name) == 0
+            assert measures.run_measure(g, name) == int(name == "largest_connected_component")
         g.add_edge(0, 1, load=0, seats=0)
         roles = {'strength': 'load', 'capacity': 'seats'}
         assert measures.run_measure(g, 'spectral_radius', edge_fields=roles) == 0
@@ -479,7 +510,7 @@ def test_scores_during_simulation():
                                   (defenses.Defense, dict(defense='add_edge_random', attack=None, k_d=1,
                                                           edge_attributes=attrs or None))):
                 config = dict(runs=1, steps=1, robust_measure=name, edge_fields=fields, seed=8, **settings)
-                if g.is_directed():
+                if g.is_directed() and name not in DIRECTED:
                     with np.testing.assert_raises_regex(ValueError, 'undirected'):
                         cls(g, **config)
                 else:

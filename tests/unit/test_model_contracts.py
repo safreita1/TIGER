@@ -64,8 +64,8 @@ def test_backend_validation_and_budget(tmp_path, monkeypatch):
             model(*args, min_gpu_nodes=-1)
     with pytest.raises(ValueError, match='available edges'):
         run_defense_method(graph, 'rewire_edge_random', k=9)
-    with pytest.raises(ValueError, match='undirected'):
-        run_defense_method(graph.to_directed(), 'add_edge_random', excluded={(0, 2)})
+    changes = run_defense_method(graph.to_directed(), 'add_edge_random', k=19, excluded={(0, 2)})
+    assert (0, 2) not in changes['added'] and (2, 0) in changes['added']
 
 
 def test_process_parameters_and_limits(tmp_path, monkeypatch):

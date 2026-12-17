@@ -31,7 +31,10 @@ below before comparing results with 0.8.0.
 
 ### Graph input checks
 
-- Undirected-only scores, selection policies and simulations now reject directed inputs with `ValueError` before scoring or changing state. Standalone NetGel and NetMelt still accept strongly connected digraphs and check positive-strength connectivity even for a zero budget.
+- Use `directed=True` with `get_measures`, `get_attack_methods` and `get_defense_methods` to discover directed support. PageRank follows arcs, component sizes use weak connectivity and route measures count ordered pairs.
+- Directed graphs support fixed plans, mixed scenarios, all three rewiring modes, failures, attack and defense simulations, voter updates and cascades. Directed swaps preserve both in-degree and out-degree.
+- NetShield and symmetric spectral methods require undirected graphs. NetGel, NetMelt and directed eigenvector rankings check strong connectivity at selection time. The line graph uses unit weights.
+- `ER`, `GNM`, `SBM` and `DCSBM` accept `directed=True`. `SWAP` follows the input graph’s direction.
 - Direct calls validate mapped edge values. Sparse NetShield requires symmetric, finite, nonnegative input.
 - The [graph support guide](docs/source/graph-support.rst) distinguishes route direction, the seven weight roles and outcomes after a split. The source test suite can export the full CPU matrix.
 

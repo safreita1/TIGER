@@ -170,7 +170,7 @@ def test_defense_helpers_report_exhausted_candidate_pools():
     error = nx.PowerIterationFailedConvergence(1)
     directed = nx.DiGraph([(0, 1), (1, 2)])
     with patch.object(nx, 'eigenvector_centrality', side_effect=error) as solver:
-        with pytest.raises(ValueError, match='undirected'):
+        with pytest.raises(ValueError, match='strongly connected'):
             defenses.get_central_edges(directed, 1)
         solver.assert_not_called()
         with pytest.raises(nx.PowerIterationFailedConvergence):

@@ -186,13 +186,14 @@ def test_influence_validates_model_inputs(kwargs):
         Influence(nx.path_graph(3), runs=1, steps=1, **kwargs)
 
 
-def test_influence_rejects_multigraph_and_directed_voter():
+def test_influence_rejects_multigraph_and_follows_incoming_votes():
     with pytest.raises(ValueError):
         Influence(nx.MultiGraph([(0, 1)]), runs=1, steps=1)
-    with pytest.raises(ValueError):
-        Influence(nx.DiGraph([(0, 1)]), model='voter',
-                  initial_state={0: 0, 1: 1}, tracked_state=1,
-                  runs=1, steps=1)
+    graph = nx.DiGraph([(0, 1)])
+    for network, expected in [(graph, 0), (graph.reverse(), 2)]:
+        voter = Influence(network, model='voter', initial_state={0: 0, 1: 1},
+                          tracked_state=1, runs=1, steps=40, seed=17)
+        assert voter.run_simulation()[-1] == expected
 
 
 def test_influence_plotting_uses_public_simulation_interface(tmp_path, monkeypatch):

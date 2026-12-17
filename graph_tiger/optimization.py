@@ -59,13 +59,17 @@ def _pool(graph, action, mode, candidates):
             size = 2 if mode == 'degree_preserving' else 1
             if len(old) != size or len(new) != size:
                 raise ValueError('incorrect number of replacement edges')
-            if mode == 'fixed_endpoint' and len(set(old[0]) & set(new[0])) != 1:
-                raise ValueError('a fixed endpoint is required')
+            if mode == 'fixed_endpoint':
+                shared = set(old[0]) & set(new[0])
+                if len(shared) != 1 or (graph.is_directed() and not any(a == b for a, b in zip(old[0], new[0]))):
+                    raise ValueError('a fixed endpoint is required in its original role')
             if mode == 'degree_preserving':
                 before = {v for edge in old for v in edge}
                 after = {v for edge in new for v in edge}
                 if before != after or len(before) != 4:
                     raise ValueError('a swap requires four distinct endpoints')
+                if graph.is_directed() and any({edge[i] for edge in old} != {edge[i] for edge in new} for i in (0, 1)):
+                    raise ValueError('a directed swap must preserve in-degree and out-degree')
             move = {'removed': list(old), 'added': list(new)}
             if 'attributes' in candidate:
                 move['attributes'] = candidate['attributes']
@@ -74,11 +78,22 @@ def _pool(graph, action, mode, candidates):
         for (u, v), (x, y) in combinations(edges, 2):
             if len({u, v, x, y}) < 4:
                 continue
+            if graph.is_directed():
+                if len({u, v, x, y}) == 4 and not graph.has_edge(u, y) and not graph.has_edge(x, v):
+                    yield {'removed': [(u, v), (x, y)], 'added': [(u, y), (x, v)]}
+                continue
             for a, b in [(x, y), (y, x)]:
                 if not graph.has_edge(u, a) and not graph.has_edge(v, b):
                     yield {'removed': [(u, v), (x, y)], 'added': [(u, a), (v, b)]}
     elif mode == 'fixed_endpoint':
         for u, v in edges:
+            if graph.is_directed():
+                for w in graph:
+                    if w != u and not graph.has_edge(u, w):
+                        yield {'removed': [(u, v)], 'added': [(u, w)]}
+                    if w != v and not graph.has_edge(w, v):
+                        yield {'removed': [(u, v)], 'added': [(w, v)]}
+                continue
             for anchor, other in [(u, v), (v, u)]:
                 for w in graph:
                     if w != anchor and not graph.has_edge(anchor, w):
@@ -237,7 +252,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
              reducers=None, edge_fields=None, edge_attributes=None, floors=None, n_jobs=1):
     """Select a replayable plan on a bounded simple graph.
 
-    :param graph: graph to preserve throughout the search. Directed graphs require lateral movement timelines.
+    :param graph: simple Graph or DiGraph to preserve throughout the search.
     :param action: remove_node, remove_edge, add_edge, rewire_edge, protect_node, protect_edge or portfolio
     :param budget: nonnegative integer cost limit
     :param objective: registered scalar, process output or graph callback
@@ -274,8 +289,9 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     graph, fields, scenarios = _validate_graph(graph, edge_fields, scenarios)
     resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     edge_key = tuple if graph.is_directed() else frozenset
-    if graph.is_directed() and action == 'rewire_edge' and mode != 'replacement':
-        raise ValueError('directed rewiring requires replacement mode')
+    if graph.is_directed() and (method in ('miobi', 'edgerewire') or
+                                (numerics and (numerics.get('screen') or numerics.get('update') == 'low_rank'))):
+        raise ValueError('spectral shortcuts require an undirected graph')
     if action not in ['remove_node', 'remove_edge', 'add_edge', 'rewire_edge',
                       'protect_node', 'protect_edge', 'portfolio']:
         raise ValueError('unknown action')
@@ -419,7 +435,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
             settings = (measure_options or {}).get(metric, {})
             if isinstance(settings, dict) and settings.get('weight_bound') is not None:
                 role = _validate_references(metric, settings)
-                _normalized(graph, dict(settings, normalized=True, edge_fields=fields), role)
+                _normalized(graph, dict(settings, normalized=True, edge_fields=fields), role, directed=True)
                 key = fields[role]
                 bounds[key] = min(bounds.get(key, math.inf), float(settings['weight_bound']))
 

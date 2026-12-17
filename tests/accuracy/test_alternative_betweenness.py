@@ -105,8 +105,12 @@ def test_sampling_domains():
             alternative_betweenness(nx.path_graph(3), 1, 2, q=q)
     with pytest.raises(ValueError):
         alternative_betweenness(nx.path_graph(3), 1, 2, edge=(1, 2))
-    with pytest.raises(ValueError):
-        alternative_betweenness(nx.DiGraph(), k=2)
+    assert alternative_betweenness(nx.DiGraph(), k=2) == {}
+    graph = nx.DiGraph([(0, 1), (1, 2), (1, 0)])
+    assert alternative_betweenness(graph, edge=(0, 1), k=2) == 2/6
+    assert alternative_betweenness(graph, edge=(1, 0), k=2) == 1/6
+    assert alternative_betweenness(graph, node=1, k=2) == .5
+    assert alternative_betweenness(graph, k=1, q=4, seed=43) == alternative_betweenness(graph, k=1, q=4, seed=43)
     with pytest.raises(ValueError):
         evaluate(nx.path_graph(3), metrics='alternative_betweenness',
                  measure_options={'alternative_betweenness': dict(k=2)})

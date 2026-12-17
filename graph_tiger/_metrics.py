@@ -7,6 +7,7 @@ from numbers import Integral, Real
 import networkx as nx
 import numpy as np
 
+from graph_tiger._direction import fully_connected, components
 from graph_tiger._edge_fields import require_undirected
 from graph_tiger.indices import cut_indices, _resistance_decrease
 from graph_tiger.measures import (measures, _DIRECTED_MEASURES, _GPU_CAPABLE_MEASURES, _in_bound_units,
@@ -31,6 +32,14 @@ ROUTES = {'retained_efficiency', 'detour_fraction'}
 COMPARISONS = ROUTES | {'resistance_decrease', 'reachable_pair_retention', 'reference_pair_fraction',
                         'reference_efficiency_ratio', 'operating_fraction', 'operating_edge_fraction',
                         'available_capacity_fraction'}
+
+DIRECTED = _DIRECTED_MEASURES | DEMAND | (COMPARISONS - {'resistance_decrease'}) | {
+    'specified_pair_reachability', 'modularity', 'disjoint_paths', 'vertex_score', 'edge_score',
+    'binary_connectivity', 'reachable_pairs', 'component_count', 'radius', 'eccentricity', 'boundary_size',
+    'fault_tolerant_routes', 'alternative_betweenness', 'subgraph_size'
+}
+DIRECTED.update(key for key, (name, _) in ALIASES.items() if name in DIRECTED)
+
 
 # Options specific to each score. An asterisk marks a required argument.
 _OPTIONS = {
@@ -118,8 +127,7 @@ def _arguments(name, options):
 
 def validate(graph, name, options, fields, backend):
     """Validate without computing the score, including on empty graphs."""
-    if name not in _DIRECTED_MEASURES and name not in DEMAND and name not in (
-            'specified_pair_reachability', 'modularity', 'disjoint_paths'):
+    if name not in DIRECTED or (name == 'subgraph_size' and options.get('kind') in ('truss', 'edge', 'vertex')):
         require_undirected(graph, name)
     if name not in measures and (graph.is_multigraph() or nx.number_of_selfloops(graph)):
         raise ValueError(f'{name} requires a simple graph without loops')
@@ -208,7 +216,7 @@ def validate(graph, name, options, fields, backend):
             raise ValueError('normalized inverse distance requires ideal_efficiency')
         if name == 'average_clustering_coefficient' and options.get('weight_bound') is None:
             raise ValueError('normalized clustering requires weight_bound')
-        _normalized(graph, dict(options, normalized=True, edge_fields=fields), role, directed=name in _DIRECTED_MEASURES)
+        _normalized(graph, dict(options, normalized=True, edge_fields=fields), role, directed=name in DIRECTED)
 
 
 def prepare(graph, name, options, fields, backend, reference=None, timeout=None):
@@ -229,12 +237,24 @@ def prepare(graph, name, options, fields, backend, reference=None, timeout=None)
 
 
 def _pairs(graph):
+    if graph.is_directed():
+        return sum(len(nx.descendants(graph, u)) for u in graph)
     return sum(len(c) * (len(c) - 1) // 2 for c in nx.connected_components(graph))
 
 
 def _comparison(graph, reference, name, fields):
     if name == 'resistance_decrease':
         return _resistance_decrease(reference, graph, fields)
+    elif graph.is_directed() and name in ('reachable_pair_retention', 'reference_pair_fraction'):
+        # Paths may cross new sites. Only endpoints in the original population count.
+        retained = name == 'reachable_pair_retention'
+        count = total = 0
+        for u in reference:
+            targets = nx.descendants(reference, u) if retained else reference
+            total += len(targets) if retained else len(reference) - 1
+            if u in graph:
+                count += len(nx.descendants(graph, u).intersection(targets))
+        return count / total if total else (None if retained else 0.)
     elif name == 'reachable_pair_retention':
         total = _pairs(reference)
         base = {v: i for i, component in enumerate(nx.connected_components(reference)) for v in component}
@@ -318,16 +338,17 @@ def calculate(graph, name, options, fields, backend, seed, raw, reference, cache
         total = measures['effective_resistance'](scaled, raw=True, edge_fields=roles, backend=backend)
         return (len(graph) - 1) / total if len(graph) > 1 and math.isfinite(total) else None
     if name == 'radius':
-        if not graph or not nx.is_connected(graph):
+        if not graph or not fully_connected(graph):
             return None
         paths = nx.all_pairs_dijkstra_path_length(graph, weight=fields.get('distance'))
         return min(max(row.values()) for _, row in paths)
     n = len(graph)
     if name == 'reachable_pairs':
         count = _pairs(graph)
-        return count / (n * (n - 1) // 2) if options.get('normalized') and n > 1 else count
+        pairs = n * (n - 1) if graph.is_directed() else n * (n - 1) // 2
+        return count / pairs if options.get('normalized') and n > 1 else count
     if name == 'component_count':
-        count = nx.number_connected_components(graph)
+        count = sum(1 for _ in components(graph))
         if options.get('normalized'):
             return (count - 1) / (n - 1) if n > 1 else None
         return count

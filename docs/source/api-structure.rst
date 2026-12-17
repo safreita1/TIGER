@@ -80,6 +80,22 @@ For ``vertex_score``, ``edge_score``, ``disjoint_paths`` and ``subgraph_size``,
 choose a ``kind`` from the function’s entry below. A missing target
 gives ``None`` for vertex and edge scores.
 
+A ranking can depend on whether links enter or leave a node. PageRank
+distributes each node's score across its outgoing links. A node with
+many incoming links can therefore rank highly even if it has no
+outgoing links.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.measures import run_measure
+
+   graph = nx.DiGraph([("A", "C"), ("B", "C")])
+   scores = {v: run_measure(graph, "vertex_score", node=v, kind="pagerank") for v in graph}
+   assert scores["C"] > scores["A"] == scores["B"]
+
+See :doc:`graph-support` for the directed scores and policies.
+
 Score ranges
 ^^^^^^^^^^^^
 
@@ -87,6 +103,13 @@ On a line of four stations, an interior station has two neighbors.
 It could connect directly to three other stations, so its degree
 centrality is 2/3. Check how each score below relates to the count
 it starts from.
+
+For a **directed graph**, degree centrality uses total degree divided by
+2(n − 1). Normalized strength uses the same divisor times the strength
+bound. Each incoming and outgoing arc counts once. Harmonic centrality
+uses paths *to* the vertex. Eigenvector, Katz and PageRank receive
+contributions through incoming arcs. For betweenness, use the
+:ref:`ordered-pair divisors <directed-measure-rules>`.
 
 These bounds use a simple, undirected graph with n vertices and unit
 edges. A missing target gives ``None``. For the centralities below,

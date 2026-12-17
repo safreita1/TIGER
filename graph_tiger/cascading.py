@@ -46,6 +46,8 @@ def _trip_load(graph, trips, weight):
 def _largest_surviving_component(graph, remaining):
     """Count components directly on the original adjacency, consuming a fresh survivor set."""
 
+    if graph.is_directed():
+        graph = graph.to_undirected(as_view=True)
     largest = 0
     while len(remaining) > largest:
         before = len(remaining)
@@ -109,6 +111,7 @@ class Cascading(Simulation):
     :param kwargs: see parent class Simulation for additional options
     """
 
+    _allows_directed = True
     _batch_history = 'none'
 
     def __init__(self, graph, model='motter_lai', runs=10, steps=100, l=0.8, r=0.2,
@@ -547,7 +550,7 @@ class Cascading(Simulation):
 
         All edge updates use the loads at the beginning of the step. If both
         endpoints are overloaded, the lower capacity-to-load ratio determines
-        the undirected edge efficiency.
+        the efficiency of each incident link.
 
         :return: whether any edge efficiency changed
         """

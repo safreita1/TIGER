@@ -13,11 +13,13 @@ def test_graph_support_guide():
                      Influence.models):
         for name in registry:
             assert '``' + name + '``' in guide, name
-    for name in measures.measures:
-        row = next(part for part in guide.split('   * - ') if part.startswith('``') and
-                   '``' + name + '``' in part.splitlines()[0])
-        direction = 'Both' if name in measures._DIRECTED_MEASURES else 'Undirected'
-        assert row.splitlines()[1].strip() == '- ' + direction, name
+    tables = guide.split('   * - ')
+    for registry in (measures.get_measures, attacks.get_attack_methods, defenses.get_defense_methods):
+        directed = set(registry(directed=True))
+        for name in registry():
+            row = next(part for part in tables if '``' + name + '``' in part.splitlines()[0])
+            direction = 'Both' if name in directed else 'Undirected'
+            assert row.splitlines()[1].strip() == '- ' + direction, name
 
 
 def main():

@@ -25,8 +25,10 @@ Approximate and exact betweenness
 ---------------------------------
 
 `Average vertex betweenness <measures.html#average-vertex-betweenness>`_
-counts how many trips pass through a typical site. Assume one trip per
-unordered pair, split equally across routes that tie for shortest.
+counts how many trips pass through a typical site. On an undirected graph, assume one trip
+per unordered pair, split equally across routes that tie for shortest.
+On a directed graph, sample sources and follow outgoing arcs. Count
+the return trip separately when it exists.
 
 To check the average by hand, use a wheel with a hub and a ring of seven
 outer sites.

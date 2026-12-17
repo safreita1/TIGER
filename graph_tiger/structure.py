@@ -2,7 +2,7 @@
 
 from bisect import bisect_right
 from collections import defaultdict
-from itertools import combinations, islice
+from itertools import combinations, islice, permutations
 from math import fsum, isfinite
 from numbers import Integral, Real
 from random import Random
@@ -10,6 +10,7 @@ from random import Random
 import networkx as nx
 import numpy as np
 
+from graph_tiger._direction import check_policy, fully_connected
 from graph_tiger._edge_fields import require_undirected, normalized_strength, validated_graph
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.measures import _betweenness_samples, _edge_betweenness, _normalized, _bound, _positive_reference
@@ -77,6 +78,11 @@ def _sample_pairs(graph, q, seed):
 
     nodes = list(graph)
     n = len(nodes)
+    if graph.is_directed():
+        for rank in Random(seed).sample(range(n * (n - 1)), q):
+            i, j = divmod(rank, n - 1)
+            yield nodes[i], nodes[j + (j >= i)]
+        return
     # Row i starts after (n-1) + (n-2) + ... + (n-i) pairs.
     starts = [i * (2 * n - i - 1) // 2 for i in range(n)]
     for rank in Random(seed).sample(range(n * (n - 1) // 2), q):
@@ -87,11 +93,11 @@ def _sample_pairs(graph, q, seed):
 def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, seed=None, edge=None, n_jobs=1, edge_fields=None):
     """Score a vertex, an edge or all vertices using up to k shortest simple paths.
 
-    Each unordered pair divides one unit equally among its selected paths.
+    Each pair (ordered on digraphs) divides one unit equally among its selected paths.
     Internal vertices and all traversed edges receive credit. Unreachable
     pairs contribute zero. Graph order can break ties at the route cutoff.
 
-    :param graph: simple undirected graph, using hops or the mapped distance
+    :param graph: simple graph, using hops or the mapped distance
     :param node: optional vertex to score
     :param k: positive integer route limit per pair. You must supply k because None raises ValueError
     :param normalized: divide by eligible pair count for the vertex or edge
@@ -109,8 +115,8 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
     _count(k)
     if q is not None:
         _count(q)
-    if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph):
-        raise ValueError('alternative betweenness requires a simple undirected graph')
+    if graph.is_multigraph() or nx.number_of_selfloops(graph):
+        raise ValueError('alternative betweenness requires a simple graph')
     if node is not None and edge is not None:
         raise ValueError('choose one node or edge')
     if node is not None and node not in graph:
@@ -121,9 +127,11 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
             return None
 
     n = len(graph)
-    total = n * (n - 1) // 2
+    divisor = 1 if graph.is_directed() else 2
+    total = n * (n - 1) // divisor
     sampled = q is not None and q < total
-    pairs = _sample_pairs(graph, q, seed) if sampled else combinations(graph, 2)
+    all_pairs = permutations if graph.is_directed() else combinations
+    pairs = _sample_pairs(graph, q, seed) if sampled else all_pairs(graph, 2)
     scores = dict.fromkeys(graph, 0.) if node is None and edge is None else None
 
     # Send positions back to the parent so keys retain their original identities.
@@ -139,7 +147,7 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
         except nx.NetworkXNoPath:
             return None
         if edge is not None:
-            return sum(any((x == a and y == b) or (x == b and y == a)
+            return sum(any((x == a and y == b) or (not graph.is_directed() and x == b and y == a)
                            for x, y in zip(path, path[1:])) for path in paths) / len(paths)
         if node is not None:
             return sum(node in path for path in paths) / len(paths)
@@ -164,7 +172,7 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
 
     # Sampling uses all pairs, even those incident to the scored vertex.
     scale = total / q if sampled else 1.
-    eligible = total if edge is not None else (n - 1) * (n - 2) // 2
+    eligible = total if edge is not None else (n - 1) * (n - 2) // divisor
     divisor = eligible if normalized and eligible else 1
     if scores is not None:
         return {v: value * scale / divisor for v, value in scores.items()}
@@ -193,24 +201,28 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
                'harmonic': nx.harmonic_centrality, 'betweenness': nx.betweenness_centrality,
                'core': nx.core_number}
     sum_one = options.pop('sum_one', False)
+    degree_limit = (len(graph) - 1) * (2 if graph.is_directed() else 1)
     if kind == 'strength':
-        scaled = _normalized(graph, dict(options, edge_fields=fields), 'strength')
+        scaled = _normalized(graph, dict(options, edge_fields=fields), 'strength', directed=True)
         if node not in graph or (scaled and len(graph) < 2):
             return None
         if scaled:
             bound = _bound(options)
             if 'strength' not in fields:
-                return graph.degree(node) / (len(graph) - 1)
-            return fsum(data[fields['strength']] / bound for data in graph[node].values()) / (len(graph) - 1)
+                return graph.degree(node) / degree_limit
+            adjacent = [graph[node], graph.pred[node]] if graph.is_directed() else [graph[node]]
+            return fsum(data[fields['strength']] / bound for links in adjacent for data in links.values()) / degree_limit
         return graph.degree(node, weight=fields.get('strength'))
     if node not in graph:
         return None
     if kind == 'betweenness' and options.get('k') is not None:
         options['k'] = _betweenness_samples(graph, options['k'], vertex=True)
-    if kind == 'degree' and 'strength' in fields and len(graph) > 1:
-        return graph.degree(node, weight=fields['strength']) / (len(graph) - 1)
+    if kind == 'degree' and len(graph) > 1:
+        return graph.degree(node, weight=fields.get('strength')) / degree_limit
+    if kind == 'eigenvector':
+        check_policy(graph, 'eig_node', fields)
     if kind == 'harmonic' and 'normalized' in options:
-        scaled = _normalized(graph, options)
+        scaled = _normalized(graph, options, directed=True)
         ideal = options.pop('ideal_efficiency', None)
         options.pop('normalized')
         if scaled:
@@ -269,6 +281,9 @@ def edge_score(graph, edge, kind, edge_fields=None, **options):
         return scores[u, v] if (u, v) in scores else scores[v, u]
     key = fields.get('strength')
     if kind == 'degree' and key and not options:
+        if graph.is_directed():
+            return sum(data[key] for a in (u, v) for edges in (graph.in_edges, graph.out_edges)
+                       for x, y, data in edges(a, data=True) if (x, y) != (u, v))
         # Count the other incident links directly, even if this edge dominates both degrees.
         return sum(data[key] for a, b in [(u, v), (v, u)] for n, data in graph[a].items() if n != b)
     a, b = graph.degree(u, weight=key), graph.degree(v, weight=key)
@@ -336,7 +351,6 @@ def fault_tolerant_routes(graph, hops, failures, limit=16):
     :return: integer 1 if all tested graphs meet the bound, otherwise 0
     """
 
-    require_undirected(graph, 'fault_tolerant_routes')
     _count(hops)
     _count(failures, 0)
     if len(graph) > limit:
@@ -346,7 +360,7 @@ def fault_tolerant_routes(graph, hops, failures, limit=16):
     for k in range(failures + 1):
         for removed in combinations(graph, k):
             current = graph.subgraph(set(graph).difference(removed))
-            if not nx.is_connected(current) or nx.diameter(current) > hops:
+            if not fully_connected(current) or nx.diameter(current) > hops:
                 return 0
     return 1
 
@@ -378,7 +392,8 @@ def subgraph_size(graph, kind, k):
     :return: integer vertex count in [0, n], zero when no region qualifies
     """
 
-    require_undirected(graph, 'subgraph_size')
+    if kind not in ('core', 'shell'):
+        require_undirected(graph, 'subgraph_size')
     _count(k, 0)
     if kind in ('core', 'shell'):
         return len((nx.k_core if kind == 'core' else nx.k_shell)(graph, k=k)) if graph else 0
@@ -395,6 +410,11 @@ def subgraph_size(graph, kind, k):
     else:
         raise ValueError('unknown subgraph kind')
     return max((len(c) for c in regions if len(c) > k), default=0)
+
+
+def _boundary_size(graph, group, edge_fields=None):
+    side = set(group).intersection(graph)
+    return nx.cut_size(graph, side, set(graph) - side, weight=(edge_fields or {}).get('strength'))
 
 
 def _triangle_support(graph, edge, normalized=False):
@@ -435,19 +455,18 @@ structural_scores = {
     'triangle_support': _triangle_support,
     'weighted_transitivity': _weighted_transitivity,
     'normalized_laplacian_connectivity': _laplacian_connectivity,
-    'binary_connectivity': lambda g: int(bool(g) and nx.is_connected(g)),
+    'binary_connectivity': lambda g: int(bool(g) and (nx.is_weakly_connected(g) if g.is_directed() else nx.is_connected(g))),
     'largest_component_fraction': lambda g: max(map(len, nx.connected_components(g))) / len(g) if g else 0.,
     'specified_pair_reachability': specified_pair_reachability,
     'disjoint_paths': disjoint_paths,
     'eccentricity': lambda g, node, edge_fields=None: max(nx.single_source_dijkstra_path_length(
-        g, node, weight=(edge_fields or {}).get('distance')).values()) if node in g and nx.is_connected(g) else None,
+        g, node, weight=(edge_fields or {}).get('distance')).values()) if node in g and fully_connected(g) else None,
     'vertex_score': vertex_score,
     'edge_score': edge_score,
     'alternative_betweenness': alternative_betweenness,
     'transitivity': nx.transitivity,
     'modularity': modularity,
-    'boundary_size': lambda g, group, edge_fields=None: nx.cut_size(g, set(group).intersection(g),
-                                                            weight=(edge_fields or {}).get('strength')),
+    'boundary_size': _boundary_size,
     'conductance': conductance,
     'subgraph_size': subgraph_size,
     'fault_tolerant_routes': fault_tolerant_routes,

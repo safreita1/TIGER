@@ -124,6 +124,12 @@ A block prevents movement. A monitor records the first visit it
 observes. The :ref:`timeline API <timeline-results>` explains what
 happens when a site goes offline or returns.
 
+A one-way graph can have many unreachable pairs. PageRank, degree
+and betweenness still give rankings on these graphs. NetShield
+requires undirected links. NetMelt, NetGel and directed eigenvector
+rankings need strong connectivity at selection time, which ``ENT``
+does not guarantee. Check :doc:`graph-support` before choosing a policy.
+
 .. _lateral-generate:
 
 Starting from a generated network

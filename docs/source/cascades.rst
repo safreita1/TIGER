@@ -362,7 +362,9 @@ both before the attack and whenever the model reroutes traffic.
 
 Let :math:`\sigma_{su}` count the shortest paths between nodes :math:`s`
 and :math:`u`, and let :math:`\sigma_{su}(i)` count those passing through
-:math:`i`. Sum over reachable, unordered pairs to get the initial load.
+:math:`i`. For undirected graphs, sum over reachable, unordered pairs to
+get the initial load. On a digraph, use all reachable ordered pairs
+instead. A path in one direction contributes no load for the return trip.
 The reserve margin :math:`r` sets the fixed capacity.
 
 .. math::

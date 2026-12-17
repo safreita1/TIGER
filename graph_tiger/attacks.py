@@ -5,6 +5,7 @@ from itertools import combinations
 import numpy as np
 from scipy.sparse.linalg import eigsh
 
+from graph_tiger._direction import check_policy, components, policy_keys
 from graph_tiger._edge_fields import require_undirected, degree_factors, normalized_strength, validated_graph
 from graph_tiger.simulations import Simulation
 from graph_tiger.measures import _betweenness_samples, _edge_betweenness
@@ -18,9 +19,9 @@ from graph_tiger.edge_manipulation import get_edge_netmelt, _apply_defense_step
 
 
 def _component_status(original, current):
-    components = sorted(nx.connected_components(current), key=len, reverse=True)
-    colors = np.linspace(0.15, 1., len(components), endpoint=False)
-    status = {node: color for group, color in zip(components, colors) for node in group}
+    groups = sorted(components(current), key=len, reverse=True)
+    colors = np.linspace(0.15, 1., len(groups), endpoint=False)
+    status = {node: color for group, color in zip(groups, colors) for node in group}
     return [status.get(node, 1.) for node in original]
 
 
@@ -29,7 +30,7 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
     """
     Rank targets for removal without changing the input graph.
 
-    :param graph: undirected NetworkX graph. NetMelt also accepts a strongly connected simple digraph.
+    :param graph: simple Graph or DiGraph. NetShield requires undirected edges.
     :param method: key from get_attack_methods()
     :param k: nonnegative number of targets, at most the available count
     :param approx: number of sampled sources for betweenness. Use the default for all sources.
@@ -50,9 +51,8 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
         raise ValueError('k must be a nonnegative integer')
     if approx is not None and method not in ('ib_node', 'rb_node', 'ib_edge', 'rb_edge'):
         raise ValueError('approx requires a betweenness attack')
-    if method != 'netmelt_edge':
-        require_undirected(graph, method)
     graph, fields = validated_graph(graph, edge_fields)
+    check_policy(graph, method, fields)
     if k == 0 and method == 'netmelt_edge':
         return methods[method](graph, k, edge_fields=fields)
     if k == 0:
@@ -104,19 +104,22 @@ def _top_edges(graph, centrality, k):
 
     scored = []
     for index, edge in enumerate(graph.edges):
-        key = edge if edge in centrality else (edge[1], edge[0])
+        key = edge if graph.is_directed() or edge in centrality else (edge[1], edge[0])
         scored.append((edge, centrality[key], index))
     scored.sort(key=lambda item: (-round(float(item[1]), 7), item[2]))
     return [edge for edge, _, _ in scored[:k]]
 
-def get_attack_methods():
+def get_attack_methods(directed=False, graph=None, edge_fields=None):
     """
     List the method keys accepted by run_attack_method.
 
-    :return: dictionary key view of registered method names
+    :param directed: list methods defined on digraphs, including those requiring strong connectivity
+    :param graph: optional graph to check direction and connectivity at its current state
+    :param edge_fields: use the mapped strength to check positive-weight connectivity
+    :return: registered keys, or a filtered list. Budget and edit feasibility are checked at selection.
     """
 
-    return methods.keys()
+    return policy_keys(methods, directed, graph, edge_fields)
 
 
 def get_attack_category(method):
@@ -140,7 +143,7 @@ def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None)
     """
     Select up to k nodes for removal using NetShield :cite:`tong2010vulnerability`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: undirected NetworkX graph
     :param k: number of nodes to attack
     :return: a list of node labels to attack
     """
@@ -223,13 +226,12 @@ def get_node_pr(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None)
     """
     Select up to k nodes for removal using PageRank :cite:`page1999pagerank`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to attack
 
     :return: a list of nodes to attack
     """
 
-    require_undirected(graph, 'get_node_pr')
     graph, edge_fields = validated_graph(graph, edge_fields)
     centrality = _pagerank(graph, backend, min_gpu_nodes, edge_fields)
     nodes = _top_nodes(graph, centrality, k)
@@ -277,13 +279,13 @@ def get_node_eig(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None
     """
     Select up to k nodes for removal using eigenvector centrality.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to attack
     :return: a list of nodes to attack
     """
 
-    require_undirected(graph, 'get_node_eig')
     graph, edge_fields = validated_graph(graph, edge_fields)
+    check_policy(graph, 'eig_node', edge_fields)
     centrality = _eigenvector_centrality(graph, backend, min_gpu_nodes, edge_fields)
     nodes = _top_nodes(graph, centrality, k)
 
@@ -294,13 +296,12 @@ def get_node_id(graph,  k=3, edge_fields=None):
     """
     Select up to k nodes for removal using initial degree :cite:`beygelzimer2005improving`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to attack
 
     :return: a list of nodes to attack
     """
 
-    require_undirected(graph, 'get_node_id')
     graph, edge_fields = validated_graph(graph, edge_fields)
     centrality = dict(graph.degree(weight=(edge_fields or {}).get('strength')))
     nodes = heapq.nlargest(k, centrality, key=centrality.get)
@@ -312,12 +313,11 @@ def get_node_rd(graph, k=3, edge_fields=None):
     """
     Select up to k nodes for removal using recalculated degree :cite:`beygelzimer2005improving`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to attack
 
     :return: a list of nodes to attack
     """
-    require_undirected(graph, 'get_node_rd')
     graph, edge_fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
 
@@ -336,7 +336,7 @@ def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     """
     Select up to k nodes for removal using initial betweenness :cite:`beygelzimer2005improving`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to attack
     :param approx: number of sampled sources for betweenness. Use the default for all sources.
         Vertex samples require at least two sources.
@@ -344,7 +344,6 @@ def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     :return: a list of nodes to attack
     """
 
-    require_undirected(graph, 'get_node_ib')
     graph, edge_fields = validated_graph(graph, edge_fields)
     samples = _betweenness_samples(graph, approx, vertex=True)
     dispatch = networkx_backend_kwargs(
@@ -364,14 +363,13 @@ def get_node_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     """
     Select up to k nodes for removal using recalculated betweenness :cite:`beygelzimer2005improving`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to attack
     :param approx: number of sampled sources for betweenness. Use the default for all sources.
         Vertex samples require at least two sources.
 
     :return: a list of nodes to attack
     """
-    require_undirected(graph, 'get_node_rb')
     graph, edge_fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
 
@@ -392,12 +390,11 @@ def get_node_rnd(graph, k=3, rng=None):
     """
     Randomly select k distinct nodes to attack.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to attack
 
     :return: a list of nodes to attack
     """
-    require_undirected(graph, 'get_node_rnd')
     rng = np.random if rng is None else rng
     nodes = list(graph)
     return [nodes[i] for i in rng.choice(len(nodes), k, replace=False)]
@@ -426,7 +423,7 @@ def get_edge_line_ns(graph, k=3, backend='cpu', min_gpu_nodes=None):
     """
     Treat each edge as a node in the line graph, then select edges using NetShield :cite:`tong2010vulnerability,tong2012gelling`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: undirected NetworkX graph
     :param k: number of edges to attack
 
     :return: a list of edge tuples to attack
@@ -443,12 +440,11 @@ def get_edge_line_pr(graph, k=3, backend='cpu', min_gpu_nodes=None):
     """
     Treat each edge as a node in the line graph, then select edges using PageRank :cite:`tong2012gelling`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
 
     :return: a list of edge tuples to attack
     """
-    require_undirected(graph, 'get_edge_line_pr')
     line_graph = _line_graph(graph)
 
     return get_node_pr(
@@ -460,12 +456,11 @@ def get_edge_line_eig(graph, k=3, backend='cpu', min_gpu_nodes=None):
     """
     Treat each edge as a node in the line graph, then select edges using eigenvector centrality :cite:`tong2012gelling`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
 
     :return: a list of edge tuples to attack
     """
-    require_undirected(graph, 'get_edge_line_eig')
     line_graph = _line_graph(graph)
 
     return get_node_eig(
@@ -477,12 +472,11 @@ def get_edge_line_deg(graph, k=3):
     """
     Treat each edge as a node in the line graph, then select edges using degree :cite:`tong2012gelling`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
 
     :return: a list of edge tuples to attack
     """
-    require_undirected(graph, 'get_edge_line_deg')
     line_graph = _line_graph(graph)
 
     return get_node_id(line_graph, k=k)
@@ -492,13 +486,12 @@ def get_edge_id(graph, k=3, edge_fields=None):
     """
     Rank edges for removal by initial endpoint degree products :cite:`holme2002attack`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
 
     :return: a list of edge tuples to attack
     """
 
-    require_undirected(graph, 'get_edge_id')
     graph, edge_fields = validated_graph(graph, edge_fields)
     key = (edge_fields or {}).get('strength')
     degree = degree_factors(graph, key)
@@ -512,12 +505,11 @@ def get_edge_rd(graph, k=3, edge_fields=None):
     """
     Rank edges for removal by recalculated endpoint degree products :cite:`holme2002attack`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
 
     :return: a list of edge tuples to attack
     """
-    require_undirected(graph, 'get_edge_rd')
     graph, edge_fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
 
@@ -536,7 +528,7 @@ def get_edge_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     """
     Rank edges for removal by initial edge betweenness :cite:`holme2002attack`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
     :param approx: number of sampled sources for betweenness. Use the default for all sources.
         For edge betweenness, a single sampled source is allowed.
@@ -544,7 +536,6 @@ def get_edge_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     :return: a list of edge tuples to attack
     """
 
-    require_undirected(graph, 'get_edge_ib')
     graph, edge_fields = validated_graph(graph, edge_fields)
     samples = _betweenness_samples(graph, approx)
     dispatch = networkx_backend_kwargs(
@@ -564,7 +555,7 @@ def get_edge_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     """
     Rank edges for removal by recalculated edge betweenness :cite:`holme2002attack`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
     :param approx: number of sampled sources for betweenness. Use the default for all sources.
         For edge betweenness, a single sampled source is allowed.
@@ -572,7 +563,6 @@ def get_edge_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     :return: a list of edge tuples to attack
     """
 
-    require_undirected(graph, 'get_edge_rb')
     graph, edge_fields = validated_graph(graph, edge_fields)
     top_edges = []
     graph_ = graph.copy()
@@ -593,12 +583,11 @@ def get_edge_rnd(graph, k=3, rng=None):
     """
     Randomly select k edges to attack
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
 
     :return: a list of edge tuples to attack
     """
-    require_undirected(graph, 'get_edge_rnd')
     edges = list(graph.edges)
     rng = np.random if rng is None else rng
     idx = rng.choice(len(edges), k, replace=False)
@@ -658,7 +647,7 @@ class Attack(Simulation):
     Apply the advance defense, then rank attacks on the defended graph.
     Each step counts one attempt. A protected node survives a blocked attempt.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param runs: positive number of independent realizations to average
     :param steps: nonnegative transition count. Time zero adds one observation.
     :param attack: policy key for selecting removal targets
@@ -668,6 +657,7 @@ class Attack(Simulation):
     :param kwargs: see parent class Simulation for additional options
     """
 
+    _allows_directed = True
     _batch_history = 'last'
 
     def __init__(self, graph, runs=10, steps=50, attack='id_node', defense=None, k_d=0, **kwargs):

@@ -114,7 +114,7 @@ objectives support each technique.
      - Requires ``disconnected='by_measure'``. Check ``updates`` and
        ``fallbacks`` in the metadata. A direct check verifies the winner.
 
-To try another intervention, use a simple undirected graph without
+To try another intervention, use a simple Graph or DiGraph without
 self-loops. Set the action to ``remove_node``,
 ``remove_edge``, ``add_edge``, ``rewire_edge``, ``protect_node``,
 ``protect_edge`` or ``portfolio``. A portfolio accepts explicit, costed

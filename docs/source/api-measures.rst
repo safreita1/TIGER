@@ -75,12 +75,17 @@ Ignoring direction would give one hop for every trip.
 See :doc:`graph-support` for the direction, weight and connectivity
 requirements of individual scores, simulations and plan searches.
 
-On the CPU, directed inputs to ``run_measure`` support ``spectral_radius``,
-``diameter``, ``average_distance`` and ``average_inverse_distance``.
-The structural keys ``specified_pair_reachability``, ``disjoint_paths``
-and ``modularity`` also support directed graphs, as do the scalar
-fields of ``delivery``. Directed plans require
-:ref:`lateral movement timelines <lateral-timeline>`.
+Use ``get_measures(include_options=True, directed=True)`` for the
+directed score keys. A directed graph on *n* vertices has *n(n − 1)*
+possible ordered pairs. With ``normalized=True``, divide edge
+betweenness by that count and vertex betweenness by *(n − 1)(n − 2)*.
+A vertex cannot be an endpoint of a trip it mediates.
+
+Component size, count and binary connectivity use weak components.
+Node and edge connectivity count the fewest removals that break
+**strong** connectivity. Both are zero when a return route is already
+missing. The directed clustering coefficient uses
+`Fagiolo’s directed triangle convention <https://networkx.org/documentation/stable/reference/algorithms/generated/networkx.algorithms.cluster.clustering.html>`_.
 
 The spectral radius is the maximum eigenvalue modulus. Its computation uses the
 strong components of the positive-strength graph. The normalized radius

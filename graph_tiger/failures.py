@@ -6,7 +6,7 @@ from random import Random
 
 import networkx as nx
 
-from graph_tiger._edge_fields import require_undirected, validated_graph
+from graph_tiger._edge_fields import validated_graph
 
 
 def nearby_groups(graph, size, order=None):
@@ -17,7 +17,6 @@ def nearby_groups(graph, size, order=None):
     :return: list of disjoint vertex groups. A component can end with a smaller group.
     """
 
-    require_undirected(graph, 'nearby groups')
     order = list(graph if order is None else order)
     if (not isinstance(size, Integral) or size < 1 or len(order) != len(graph)
             or set(order) != set(graph)):
@@ -76,7 +75,7 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
                     edge_location='midpoint', routes=None, polygon=None, hazard=None, fragility=None):
     """Draw fixed-size or independent failures in the reference population.
 
-    :param graph: undirected reference graph
+    :param graph: simple reference graph. Opposite arcs fail separately.
     :param asset: node, edge or both. Mixed units are ('node', label) and ('edge', (u, v)),
         in node order followed by edge order when no groups are supplied.
     :param count: exact number of assets or groups to sample without replacement
@@ -99,11 +98,12 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
     :return: list of scenario dictionaries, one per trial, with remove_nodes or remove_edges lists
     """
 
-    if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph) or asset not in ['node', 'edge', 'both']:
-        raise ValueError('choose node or edge failures on a simple undirected graph')
+    if graph.is_multigraph() or nx.number_of_selfloops(graph) or asset not in ['node', 'edge', 'both']:
+        raise ValueError('choose node or edge failures on a simple graph')
     if not isinstance(trials, Integral) or trials < 1:
         raise ValueError('trials must be a positive integer')
     graph, fields = validated_graph(graph, edge_fields)
+    edge_key = tuple if graph.is_directed() else frozenset
     spatial = any(value is not None for value in (positions, centers, radius, routes, polygon, hazard, fragility))
     if edge_location not in ['midpoint', 'route'] or (edge_location == 'route' and not spatial):
         raise ValueError('choose midpoint or route for a spatial outage')
@@ -190,10 +190,10 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
         paths = {}
         for (u, v), path in (routes or {}).items():
             line = list(map(point, path))
-            if (not graph.has_edge(u, v) or len(line) < 2 or frozenset((u, v)) in paths
+            if (not graph.has_edge(u, v) or len(line) < 2 or edge_key((u, v)) in paths
                     or {line[0], line[-1]} != {coords[u], coords[v]}):
                 raise ValueError('provide one complete route between the endpoints of each listed edge')
-            paths[frozenset((u, v))] = line
+            paths[edge_key((u, v))] = line
 
         def geometry(item):
             kind, value = tagged(item)
@@ -201,7 +201,7 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
                 return [coords[value]]
             u, v = value
             if routes is not None or edge_location == 'route':
-                return paths.get(frozenset(value), [coords[u], coords[v]])
+                return paths.get(edge_key(value), [coords[u], coords[v]])
             return [tuple(x / 2 + y / 2 for x, y in zip(coords[u], coords[v]))]
 
         sites = [geometry(item) for item in assets]
@@ -261,7 +261,7 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
         for i in selected:
             for item in units[i]:
                 kind, value = tagged(item)
-                identity = value if kind == 'node' else frozenset(value)
+                identity = value if kind == 'node' else edge_key(value)
                 failed[kind].setdefault(identity, value)
         cases.append({'remove_' + kind + 's': list(items.values()) for kind, items in failed.items()
                       if asset in [kind, 'both']})

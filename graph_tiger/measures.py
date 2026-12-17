@@ -5,6 +5,7 @@ import numpy as np
 import networkx as nx
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 
+from graph_tiger._direction import fully_connected
 from graph_tiger._edge_fields import validated_graph
 from graph_tiger.indices import _electrical
 from graph_tiger.utils import (
@@ -30,7 +31,11 @@ _GPU_CAPABLE_MEASURES = {
 }
 
 
-_DIRECTED_MEASURES = {'spectral_radius', 'average_distance', 'diameter', 'average_inverse_distance'}
+_DIRECTED_MEASURES = {
+    'spectral_radius', 'average_distance', 'diameter', 'average_inverse_distance',
+    'average_vertex_betweenness', 'average_edge_betweenness', 'average_clustering_coefficient',
+    'node_connectivity', 'edge_connectivity', 'largest_connected_component'
+}
 
 
 def _measure_input(graph, name, options, **explicit):
@@ -46,6 +51,8 @@ def _measure_input(graph, name, options, **explicit):
     backend = _legacy_backend(supplied.pop('backend', 'cpu'), supplied.pop('use_gpu', None))
     validate(graph, name, supplied, fields, backend)
     options['edge_fields'] = fields
+    if graph.is_directed() and backend == 'auto':
+        backend = 'cpu'
     if backend == 'auto' and (('distance' in fields and name in ('average_vertex_betweenness', 'average_edge_betweenness'))
                               or ('strength' in fields and name == 'average_clustering_coefficient')):
         backend = 'cpu'
@@ -65,7 +72,7 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     """
     Evaluate one registered robustness measure.
 
-    :param graph: NetworkX graph. Most measures require an undirected graph.
+    :param graph: NetworkX graph. Use get_measures(directed=True) for directed support.
     :param measure: scalar key from get_measures(include_options=True). Directed CPU options include
         spectral_radius, the three distance measures, specified_pair_reachability, disjoint_paths,
         modularity and demand delivery scores.
@@ -103,8 +110,8 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
         if measure not in COMPARISONS:
             raise ValueError(f'{measure} does not use a reference graph')
         reference, _ = validated_graph(reference, fields)
-        if reference.is_directed() or reference.is_multigraph() or nx.number_of_selfloops(reference):
-            raise ValueError('reference requires a simple undirected graph')
+        if reference.is_directed() != graph.is_directed() or reference.is_multigraph() or nx.number_of_selfloops(reference):
+            raise ValueError('reference requires a simple graph of the same direction')
     if not isinstance(k, (float, np.floating)) or k != np.inf:
         options['k'] = k
     if not isinstance(distance_block_size, (int, np.integer)) or distance_block_size != 1024:
@@ -124,7 +131,7 @@ def _run_score(graph, measure, options, fields, backend, seed, raw, reference, c
         # Observations record undefined scores without interrupting later steps.
         if not graph and measure in ('node_connectivity', 'edge_connectivity'):
             return 0 if options.get('normalized') else None
-        if measure in ('diameter', 'average_distance') and (not graph or not nx.is_connected(graph)):
+        if measure in ('diameter', 'average_distance') and (not graph or not fully_connected(graph)):
             return None
     args = graph, measure, options, fields, backend, seed, raw, reference, cache
     executor = None if timeout is None else ThreadPoolExecutor(max_workers=1)
@@ -267,20 +274,22 @@ def _betweenness_samples(graph, k, vertex=False):
     return int(k)
 
 
-def get_measures(include_options=False):
+def get_measures(include_options=False, directed=False):
     """
     List the registered keys accepted by run_measure.
 
+    :param directed: restrict the list to keys with directed support on the CPU
     :param include_options: include scores requiring arguments, reference graphs and compatibility names
     :return: list of strings
     """
 
     if not isinstance(include_options, bool):
         raise TypeError('include_options must be a boolean')
-    if include_options:
-        from graph_tiger._metrics import names
-        return sorted(names())
-    return list(measures)
+    if not isinstance(directed, bool):
+        raise TypeError('directed must be a boolean')
+    from graph_tiger._metrics import DIRECTED, names
+    keys = sorted(names()) if include_options else list(measures)
+    return [name for name in keys if not directed or name in DIRECTED]
 
 
 '''
@@ -304,28 +313,48 @@ def node_connectivity(graph, **kwargs):
     """
     Find the fewest vertices whose removal disconnects the graph or leaves one vertex :cite:`esfahanian2013connectivity`.
 
-    :param graph: undirected NetworkX graph
+    :param graph: undirected graph or simple directed graph on the CPU
     :param normalized: divide by n - 1
     :return: by default, integer number of vertices
     """
 
     graph = _measure_input(graph, 'node_connectivity', kwargs)
-    if _normalized(graph, kwargs):
-        return _value(nx.node_connectivity(graph) / (len(graph) - 1), kwargs) if len(graph) > 1 else 0
-    return nx.algorithms.node_connectivity(graph)
+    normalized = _normalized(graph, kwargs, directed=True)
+    if graph.is_directed():
+        if len(graph) < 2 or not nx.is_strongly_connected(graph):
+            return 0
+        # A separating set leaves an ordered pair with no direct arc. The
+        # undirected minimum-degree shortcut can miss such a pair in a digraph.
+        value = min(min(graph.in_degree(v), graph.out_degree(v)) for v in graph)
+        if value > 1:
+            connectivity = nx.algorithms.connectivity
+            auxiliary = connectivity.build_auxiliary_node_connectivity(graph)
+            for u, v in nx.non_edges(graph):
+                cut = connectivity.local_node_connectivity(graph, u, v, auxiliary=auxiliary, cutoff=value)
+                value = min(value, cut)
+                if value == 1:
+                    break
+    else:
+        if normalized and len(graph) < 2:
+            return 0
+        value = nx.node_connectivity(graph)
+    return _value(value / (len(graph) - 1), kwargs) if normalized else value
 
 
 def edge_connectivity(graph, **kwargs):
     """
     Find the fewest links whose removal disconnects the graph :cite:`esfahanian2013connectivity`.
 
-    :param graph: undirected NetworkX graph
+    :param graph: undirected graph or simple directed graph on the CPU
     :param normalized: divide by n - 1
     :return: by default, integer number of links
     """
 
     graph = _measure_input(graph, 'edge_connectivity', kwargs)
-    if _normalized(graph, kwargs):
+    normalized = _normalized(graph, kwargs, directed=True)
+    if graph.is_directed() and (len(graph) < 2 or not nx.is_strongly_connected(graph)):
+        return 0
+    if normalized:
         return _value(nx.edge_connectivity(graph) / (len(graph) - 1), kwargs) if len(graph) > 1 else 0
     return nx.algorithms.edge_connectivity(graph)
 
@@ -431,15 +460,15 @@ def avg_vertex_betweenness(graph, k=np.inf, **kwargs):
     """
     Average shortest-path credit over vertices, excluding path endpoints :cite:`ellens2013graph`.
 
-    :param graph: undirected NetworkX graph
+    :param graph: undirected graph or simple directed graph on the CPU
     :param k: number of sampled source vertices. Infinity or at least n uses all vertices. Sample at
         least two sources.
-    :param normalized: divide by (n - 1)(n - 2) / 2
+    :param normalized: divide by (n - 1)(n - 2) for digraphs or half that for undirected graphs
     :return: by default, mean unnormalized vertex betweenness in pair units
     """
 
     graph = _measure_input(graph, 'average_vertex_betweenness', kwargs, k=k)
-    normalized = _normalized(graph, kwargs)
+    normalized = _normalized(graph, kwargs, directed=True)
     samples = _betweenness_samples(graph, k, vertex=True)
     if len(graph) == 0:
         return 0
@@ -457,7 +486,7 @@ def avg_vertex_betweenness(graph, k=np.inf, **kwargs):
     )
     avg_betw = sum(list(node_centralities.values())) / len(node_centralities)
     if normalized and len(graph) > 2:
-        avg_betw /= (len(graph) - 1) * (len(graph) - 2) / 2
+        avg_betw /= (len(graph) - 1) * (len(graph) - 2) / (1 if graph.is_directed() else 2)
 
     return _value(avg_betw, kwargs)
 
@@ -482,14 +511,14 @@ def avg_edge_betweenness(graph, k=np.inf, **kwargs):
     """
     Average shortest-path credit over edges, splitting ties among shortest routes :cite:`ellens2013graph`.
 
-    :param graph: undirected NetworkX graph
+    :param graph: undirected graph or simple directed graph on the CPU
     :param k: number of sampled source vertices. Infinity or at least n uses all vertices.
-    :param normalized: divide by n(n - 1) / 2
+    :param normalized: divide by n(n - 1) for digraphs or half that for undirected graphs
     :return: by default, mean unnormalized edge betweenness in pair units
     """
 
     graph = _measure_input(graph, 'average_edge_betweenness', kwargs, k=k)
-    normalized = _normalized(graph, kwargs)
+    normalized = _normalized(graph, kwargs, directed=True)
     samples = _betweenness_samples(graph, k)
     dispatch = networkx_backend_kwargs(
         graph, kwargs.get('backend', 'cpu'), kwargs.get('min_gpu_nodes'),
@@ -506,7 +535,7 @@ def avg_edge_betweenness(graph, k=np.inf, **kwargs):
     count = graph.number_of_edges() if graph.is_multigraph() else len(edge_centralities)
     mean = sum(edge_centralities.values()) / count
     if normalized:
-        mean /= len(graph) * (len(graph) - 1) / 2
+        mean /= len(graph) * (len(graph) - 1) / (1 if graph.is_directed() else 2)
     return _value(mean, kwargs)
 
 
@@ -514,13 +543,13 @@ def average_clustering_coefficient(graph, **kwargs):
     """
     Average local clustering across vertices, including isolates :cite:`ellens2013graph`.
 
-    :param graph: undirected NetworkX graph
+    :param graph: undirected graph or simple directed graph on the CPU
     :param normalized: use a fixed strength ceiling across graphs
     :param weight_bound: positive upper bound on mapped strengths, required for normalization
     :return: dimensionless mean of local coefficients
     """
     graph = _measure_input(graph, 'average_clustering_coefficient', kwargs)
-    normalized = _normalized(graph, kwargs, 'strength')
+    normalized = _normalized(graph, kwargs, 'strength', directed=True)
     if normalized and kwargs.get('weight_bound') is None:
         raise ValueError('normalized clustering requires a fixed weight_bound')
     if len(graph) == 0:
@@ -543,13 +572,13 @@ def largest_connected_component(graph, **kwargs):
     """
     Count vertices in the largest connected component.
 
-    :param graph: undirected NetworkX graph
+    :param graph: undirected graph or simple directed graph on the CPU
     :param normalized: divide by the observed node count
     :param min_gpu_nodes: ignored for this measure. Automatic selection always uses the CPU.
     :return: by default, integer number of vertices
     """
     graph = _measure_input(graph, 'largest_connected_component', kwargs)
-    normalized = _normalized(graph, kwargs)
+    normalized = _normalized(graph, kwargs, directed=True)
     size = get_largest_component_size(
         graph, backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes', 1000)

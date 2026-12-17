@@ -51,11 +51,11 @@ Two settings determine what happens when a change splits the graph.
 Replay the plan on the same reference graph in the same node order.
 A plan from ``optimize`` supplies its edge mapping, measurement options, seed, trial
 count, aggregation rule, connectivity rule, observation scope and
-backend. Pass ``metrics`` and ``scenarios`` again. On an undirected graph
-the default score is the largest component. Directed plans require
-a lateral movement timeline in every scenario and default to ``reached``.
-Connectivity checks on a digraph use weak components. Movement follows
-the direction of each arc.
+backend. Pass ``metrics`` and ``scenarios`` again. The default score is the largest component,
+using weak connectivity on a directed graph. When all scenarios on
+a digraph run lateral movement, the default is ``reached``. For mixed
+scenarios choose a common metric such as ``reachable_pairs``. See
+:doc:`graph-support` for supported policies and connectivity requirements.
 
 A scenario can give ``remove_nodes`` and ``remove_edges`` after the decision,
 or a ``timeline`` of ordered single-operation dictionaries. Use ``decision``
@@ -164,7 +164,8 @@ Replaying a plan fixes its actions. When a timeline contains a named policy,
 the policy makes a new selection on the state it encounters.
 
 For NetMelt and NetGel, positive-strength links must connect all nodes
-at selection time. A preceding cascade can split an initially connected graph. Check the trace through
+at selection time. Digraphs require strong connectivity, including for
+directed eigenvector rankings. A preceding cascade can split an initially connected graph. Check the trace through
 that round before choosing the next policy.
 NetGel skips links that failed independently. A link to a site that has
 since gone offline no longer occupies a candidate position.
@@ -173,6 +174,13 @@ since gone offline no longer occupies a candidate position.
 
 Optimization
 ------------
+
+All three rewiring modes accept directed graphs. A replacement
+exchanges one arc for another. A fixed-endpoint edit preserves the
+source or the target in the same position. A degree-preserving swap
+exchanges the targets of two arcs with four distinct endpoints. This
+preserves both degree sequences. The separate EdgeRewire and MIOBI
+solvers, spectral screens and low-rank updates require undirected graphs.
 
 When the intervention is unknown, supply the allowed type of action, a budget and a score to improve. See :ref:`the three-edge comparison <plan-02>` for the difference between a ranking and a joint search.
 

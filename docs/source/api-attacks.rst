@@ -5,6 +5,13 @@ Attacks API
 
 ``graph_tiger.attacks``
 
+Call ``get_attack_methods(directed=True)`` to list the methods that accept
+arcs. Pass ``graph=G`` instead to check direction and connectivity on G.
+PageRank credits incoming links. Betweenness counts ordered trips.
+For an arc, the directed line graph connects it to each possible next arc.
+Both NetShield variants require an undirected graph. See
+:doc:`graph-support` for the connectivity requirements of spectral rankings.
+
 ``run_attack_method`` ranks targets without modifying the graph.
 The ``Attack`` class records a score after any advance defense and
 then after each removal attempt. A protected target can leave the

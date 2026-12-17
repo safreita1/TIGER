@@ -37,6 +37,12 @@ Reuse the same ``seed`` to repeat a draw or change it to sample
 another network. Every draw has 100 nodes and 200 links, but each
 node’s **degree** (its number of neighbors) can differ across draws.
 
+For one-way links, pass ``directed=True`` to ``ER``, ``GNM``, ``SBM``
+or ``DCSBM``. With ``GNM`` the same 100 nodes now allow 9,900 ordered
+pairs. In a block model, row *i*, column *j* gives the probability of
+an arc from block *i* to block *j*. The reverse probability can differ.
+The ``SWAP`` generator follows the input graph’s direction.
+
 .. _what-should-stay-the-same:
 
 .. _choosing-a-generator:

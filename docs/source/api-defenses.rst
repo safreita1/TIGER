@@ -5,6 +5,13 @@ Defenses API
 
 ``graph_tiger.defenses``
 
+Call ``get_defense_methods(directed=True)`` to list directed policies.
+Pass ``graph=G`` instead to check direction and connectivity on G.
+Node protection uses the same rankings as :doc:`api-attacks`. A missing
+arc can be added even when the reverse arc exists. Each entry in
+``excluded`` rules out only that direction. See :doc:`graph-support`
+for policies that require strong connectivity.
+
 ``run_defense_method`` selects nodes to protect or edges to change.
 In ``Defense``, set ``k_a`` for the initial attack and ``k_d`` for
 the defense. Both budgets default to zero. The first observation

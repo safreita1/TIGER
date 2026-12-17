@@ -3,7 +3,8 @@ import networkx as nx
 from collections import defaultdict
 from itertools import combinations, permutations
 
-from graph_tiger._edge_fields import require_undirected, attribute_source, degree_factors, validated_graph
+from graph_tiger._direction import check_policy, components, policy_keys
+from graph_tiger._edge_fields import attribute_source, degree_factors, validated_graph
 from graph_tiger.graphs import graph_loader
 from graph_tiger.simulations import Simulation
 from graph_tiger.edge_manipulation import get_edge_netgel, _apply_defense_step
@@ -26,7 +27,7 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     Missing links follow graph node order for seeded draws and centrality ties.
     Apply a sequence of rewires in order on a working copy.
 
-    :param graph: undirected NetworkX graph. NetGel also accepts a strongly connected simple digraph.
+    :param graph: simple Graph or DiGraph. NetShield requires undirected edges.
     :param method: key from get_defense_methods()
     :param k: nonnegative budget, bounded by available targets or missing links
     :param seed: sets the seed in order to obtain reproducible defense runs
@@ -46,9 +47,8 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     if not isinstance(k, (int, np.integer)) or k < 0:
         raise ValueError('k must be a nonnegative integer')
 
-    if method != 'add_edge_netgel':
-        require_undirected(graph, method)
     graph, fields = validated_graph(graph, edge_fields)
+    check_policy(graph, method, fields)
     category = get_defense_category(method)
     if k == 0:
         if method == 'add_edge_netgel':
@@ -100,14 +100,17 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     return changes
 
 
-def get_defense_methods():
+def get_defense_methods(directed=False, graph=None, edge_fields=None):
     """
     List the method keys accepted by run_defense_method.
 
-    :return: dictionary key view of registered method names
+    :param directed: list methods defined on digraphs, including those requiring strong connectivity
+    :param graph: optional graph to check direction and connectivity at its current state
+    :param edge_fields: use the mapped strength to check positive-weight connectivity
+    :return: registered keys, or a filtered list. Budget and edit feasibility are checked at selection.
     """
 
-    return methods.keys()
+    return policy_keys(methods, directed, graph, edge_fields)
 
 
 def get_defense_category(method):
@@ -130,7 +133,7 @@ def get_node_ns(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_f
     """
     Select up to k nodes for protection using NetShield :cite:`tong2010vulnerability`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: undirected NetworkX graph
     :param k: number of nodes to defend
 
     :param seed: accepted for compatibility with other policies. This ranking is deterministic.
@@ -146,7 +149,7 @@ def get_node_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_f
     """
     Select up to k nodes for protection using PageRank :cite:`page1999pagerank`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to defend
 
     :param seed: accepted for compatibility with other policies. This ranking is deterministic.
@@ -162,7 +165,7 @@ def get_node_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_
     """
     Select up to k nodes for protection using eigenvector centrality.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to defend
     :param seed: accepted for compatibility with other policies. This ranking is deterministic.
     :return: a list of nodes to defend
@@ -178,7 +181,7 @@ def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     """
     Select up to k nodes for protection using initial betweenness :cite:`holme2002attack`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to defend
     :param approx: number of sampled sources for betweenness. Use the default for all sources.
         Vertex samples require at least two sources.
@@ -197,7 +200,7 @@ def get_node_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     """
     Select up to k nodes for protection using recalculated betweenness :cite:`holme2002attack`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to defend
     :param approx: number of sampled sources for betweenness. Use the default for all sources.
         Vertex samples require at least two sources.
@@ -215,7 +218,7 @@ def get_node_id(graph, k=3, edge_fields=None):
     """
     Select up to k nodes for protection using initial degree :cite:`holme2002attack`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to defend
 
     :return: a list of nodes to defend
@@ -228,7 +231,7 @@ def get_node_rd(graph, k=3, edge_fields=None):
     """
     Select up to k nodes for protection using recalculated degree :cite:`holme2002attack`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to defend
 
     :return: a list of nodes to defend
@@ -241,7 +244,7 @@ def get_node_rnd(graph, k=3, rng=None):
     """
     Randomly select k distinct nodes to defend.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of nodes to defend
 
     :return: a list of nodes to defend
@@ -252,9 +255,10 @@ def get_node_rnd(graph, k=3, rng=None):
 
 def _nonedges(graph, excluded):
     # Seeded draws and centrality ties must not depend on process-local label hashes.
+    edge_key = tuple if graph.is_directed() else frozenset
     pairs = permutations if graph.is_directed() else combinations
     return [(u, v) for u, v in pairs(graph, 2) if not graph.has_edge(u, v)
-            and (not excluded or frozenset((u, v)) not in excluded)]
+            and (not excluded or edge_key((u, v)) not in excluded)]
 
 
 def get_central_edges(graph, k, method='eig', backend='cpu',
@@ -262,17 +266,17 @@ def get_central_edges(graph, k, method='eig', backend='cpu',
     """
     Rank missing links by the product of their endpoint scores.
 
-    :param graph: undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to add
     :param method: eig for eigenvector centrality, pr for PageRank or deg for degree
     :return: list of edges to add
     """
 
-    require_undirected(graph, 'get_central_edges')
     graph, edge_fields = validated_graph(graph, edge_fields)
     if method == 'pr':
         centrality = _pagerank(graph, backend, min_gpu_nodes, edge_fields)
     elif method == 'eig':
+        check_policy(graph, 'add_edge_eig', edge_fields)
         centrality = _eigenvector_centrality(graph, backend, min_gpu_nodes, edge_fields)
     elif method == 'deg':
         key = (edge_fields or {}).get('strength')
@@ -294,7 +298,7 @@ def add_edge_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, exclud
     """
     Rank missing links by the product of endpoint PageRank scores :cite:`tong2012gelling`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to add
     :param seed: accepted for compatibility with other policies. This ranking is deterministic.
     :return: a dictionary of the edges to be 'added'
@@ -313,7 +317,7 @@ def add_edge_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, exclu
     """
     Rank missing links by the product of endpoint eigenvector scores :cite:`tong2012gelling`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to add
     :param seed: accepted for compatibility with other policies. This ranking is deterministic.
     :return: a dictionary of the edges to be 'added'
@@ -350,7 +354,7 @@ def add_edge_degree(graph, k=3, excluded=None, edge_fields=None):
     """
     Rank missing links by the product of endpoint degrees :cite:`tong2012gelling`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to add
     :return: a dictionary of the edges to be 'added'
     """
@@ -365,13 +369,12 @@ def add_edge_rnd(graph, k=3, rng=None, excluded=None):
     """
     Sample k distinct missing links for addition.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to add
     :param rng: optional NumPy random generator
     :return: a dictionary of the edges to be 'added'
     """
 
-    require_undirected(graph, 'add_edge_rnd')
     rng = np.random if rng is None else rng
     info = defaultdict(list)
     available = _nonedges(graph, excluded)
@@ -398,12 +401,11 @@ def add_edge_pref(graph, k=3, excluded=None, edge_fields=None, edge_attributes=N
     """
     Join the lowest-degree available pairs :cite:`beygelzimer2005improving`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to add
     :return: a dictionary of the edges to be 'added'
     """
 
-    require_undirected(graph, 'add_edge_pref')
     graph, fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
     strength = fields.get('strength')
@@ -430,13 +432,12 @@ def get_random_nonedges(graph, k, rng, excluded=None):
     """
     Return k random nonedges, excluding specified unordered node pairs.
 
-    :param graph: undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of missing links to draw
     :param rng: NumPy random stream providing choice without replacement
     :return: list of k distinct endpoint pairs. Raises ValueError if fewer pairs are available.
     """
 
-    require_undirected(graph, 'get_random_nonedges')
     available = _nonedges(graph, excluded)
 
     if k > len(available):
@@ -450,13 +451,12 @@ def rewire_edge_rnd(graph, k=3, rng=None, excluded=None):
     """
     Replace k random links with k distinct missing links :cite:`beygelzimer2005improving`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to rewire
     :param rng: optional NumPy random generator
     :return: a dictionary of the edges to be 'removed' and edges to be 'added'
     """
 
-    require_undirected(graph, 'rewire_edge_rnd')
     rng = np.random if rng is None else rng
     graph_ = graph.copy()
     info = defaultdict(list)
@@ -469,7 +469,8 @@ def rewire_edge_rnd(graph, k=3, rng=None, excluded=None):
     info['removed'] = [edges[i] for i in np.atleast_1d(idx)]
     graph_.remove_edges_from(info['removed'])
 
-    excluded = set(excluded or ()) | {frozenset(edge) for edge in info['removed']}
+    edge_key = tuple if graph.is_directed() else frozenset
+    excluded = set(excluded or ()) | {edge_key(edge) for edge in info['removed']}
     info['added'] = get_random_nonedges(graph_, k, rng, excluded=excluded)
 
     return info
@@ -479,20 +480,20 @@ def rewire_edge_rnd_neighbor(graph, k=3, rng=None, excluded=None):
     """
     Randomly removes a neighbor edge and adds a different random edge :cite:`beygelzimer2005improving`.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to rewire
     :param rng: optional NumPy random generator
     :return: a dictionary of the edges to be 'removed' and edges to be 'added'
     """
 
-    require_undirected(graph, 'rewire_edge_rnd_neighbor')
     rng = np.random if rng is None else rng
     graph_ = graph.copy()
     info = defaultdict(list)
+    edge_key = tuple if graph.is_directed() else frozenset
     removed_seen = set(excluded or ())
 
     for _ in range(k):
-        nodes = [u for u in graph_ if graph_.degree(u)]
+        nodes = [u for u in graph_ if graph_[u]]
         if not nodes:
             raise ValueError('not enough distinct neighbor edges are available')
 
@@ -500,7 +501,7 @@ def rewire_edge_rnd_neighbor(graph, k=3, rng=None, excluded=None):
         neighbors = list(graph_[u])
         removed = (u, neighbors[int(rng.choice(len(neighbors)))])
         graph_.remove_edge(*removed)
-        removed_seen.add(frozenset(removed))
+        removed_seen.add(edge_key(removed))
 
         added = get_random_nonedges(graph_, 1, rng, excluded=removed_seen)[0]
         graph_.add_edge(*added)
@@ -510,17 +511,25 @@ def rewire_edge_rnd_neighbor(graph, k=3, rng=None, excluded=None):
 
     return info
 
+def _replacements(graph, removed, anchor, excluded):
+    """Keep a fixed endpoint in its original source or target role."""
+    key = tuple if graph.is_directed() else frozenset
+    unavailable = set(excluded or ()) | {key(removed)}
+    incoming = graph.is_directed() and anchor == removed[1]
+    pairs = ((v, anchor) if incoming else (anchor, v) for v in graph if v != anchor)
+    return [edge for edge in pairs if not graph.has_edge(*edge) and key(edge) not in unavailable]
+
+
 def rewire_edge_pref(graph, k=3, rng=None, excluded=None, edge_fields=None, edge_attributes=None):
     """
     Detaches a neighbor of a highest-degree node and reconnects that neighbor elsewhere.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to rewire
     :param rng: optional NumPy random generator
     :return: a dictionary of the edges to be 'removed' and edges to be 'added'
     """
 
-    require_undirected(graph, 'rewire_edge_pref')
     rng = np.random if rng is None else rng
     graph, fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
@@ -529,7 +538,7 @@ def rewire_edge_pref(graph, k=3, rng=None, excluded=None, edge_fields=None, edge
     info = defaultdict(list)
 
     for _ in range(k):
-        nodes = [n for n in graph_.nodes if graph_.degree(n) > 0]
+        nodes = [n for n in graph_.nodes if graph_[n]]
         if len(nodes) == 0:
             raise ValueError('not enough edges are available for rewiring')
 
@@ -539,10 +548,7 @@ def rewire_edge_pref(graph, k=3, rng=None, excluded=None, edge_fields=None, edge
         removed = (u, nbr)
 
         graph_.remove_edge(*removed)
-        unavailable = set(excluded or ()) | {frozenset(removed)}
-        candidates = [(nbr, v) for v in graph_.nodes
-                      if nbr != v and not graph_.has_edge(nbr, v)
-                      and frozenset((nbr, v)) not in unavailable]
+        candidates = _replacements(graph_, removed, nbr, excluded)
 
         if len(candidates) == 0:
             raise ValueError('not enough nonedges are available for rewiring')
@@ -560,13 +566,12 @@ def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None, edge_fields=None, 
     """
     Disconnects the higher-degree endpoint and reconnects the other endpoint randomly.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param k: number of edges to rewire
     :param rng: optional NumPy random generator
     :return: a dictionary of the edges to be 'removed' and edges to be 'added'
     """
 
-    require_undirected(graph, 'rewire_edge_pref_rnd')
     rng = np.random if rng is None else rng
     graph, fields = validated_graph(graph, edge_fields)
     graph_ = graph.copy()
@@ -589,10 +594,7 @@ def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None, edge_fields=None, 
         removed = (u, v)
         graph_.remove_edge(*removed)
 
-        unavailable = set(excluded or ()) | {frozenset(removed)}
-        candidates = [(anchor, n) for n in graph_.nodes
-                      if anchor != n and not graph_.has_edge(anchor, n)
-                      and frozenset((anchor, n)) not in unavailable]
+        candidates = _replacements(graph_, removed, anchor, excluded)
 
         if len(candidates) == 0:
             raise ValueError('not enough nonedges are available for rewiring')
@@ -657,7 +659,7 @@ class Defense(Simulation):
     Choose edge responses on the surviving graph after the initial disruption.
     Node protection applies before node removal. Failed links remain unavailable.
 
-    :param graph: an undirected NetworkX graph
+    :param graph: simple Graph or DiGraph
     :param runs: positive number of independent realizations to average
     :param steps: nonnegative transition count. Time zero adds one observation.
     :param attack: initial disruption policy key
@@ -667,6 +669,7 @@ class Defense(Simulation):
     :param kwargs: see parent class Simulation for additional options
     """
 
+    _allows_directed = True
     _batch_history = 'last'
 
     def __init__(self, graph, runs=10, steps=50, attack='id_node', defense=None, k_d=0, **kwargs):
@@ -769,7 +772,7 @@ class Defense(Simulation):
             self.sim_info[step] = {'measure': measure}
             return
 
-        lcc = max(map(len, nx.connected_components(self.graph_)), default=0)
+        lcc = max(map(len, components(self.graph_)), default=0)
         self.sim_info[step] = {
             'status': _component_status(self.graph, self.graph_),
             'failed': len(self.graph) - lcc,

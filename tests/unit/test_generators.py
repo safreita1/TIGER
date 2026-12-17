@@ -40,6 +40,19 @@ def test_registered_generators():
             assert evaluate(g, metrics='reachable_pairs')['scores']['reachable_pairs'] == pairs
 
 
+def test_directed_generators():
+    for key, options in [('ER', dict(n=4, p=1)), ('GNM', dict(n=4, m=12))]:
+        graph = graph_loader(key, directed=True, seed=17, **options)
+        assert graph.is_directed() and graph.size() == 12 and not nx.number_of_selfloops(graph)
+    for key, options in [('SBM', {}), ('DCSBM', {'theta': [1] * 4})]:
+        graph = graph_loader(key, sizes=[2, 2], p=[[0, 1], [0, 0]], directed=True, seed=17, **options)
+        assert graph.is_directed() and set(graph.edges) == {(0, 2), (0, 3), (1, 2), (1, 3)}
+    with pytest.raises(TypeError, match='directed'):
+        graph_loader('ER', n=4, directed='no')
+    with pytest.raises(ValueError):
+        graph_loader('GNM', n=4, m=13, directed=True)
+
+
 def test_enterprise():
     state = random.getstate()
     graph = graph_loader('ENT', n=3000, seed=17)
@@ -138,6 +151,7 @@ def test_parallel_bridge_projection():
 
 def main():
     test_registered_generators()
+    test_directed_generators()
     test_enterprise()
     test_generator_boundaries()
     test_component_selection()

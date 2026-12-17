@@ -3,7 +3,7 @@ import json
 import tempfile
 import urllib.request
 import math
-from itertools import combinations
+from itertools import combinations, permutations
 from numbers import Integral, Real
 import networkx as nx
 
@@ -123,21 +123,24 @@ def _probability(p):
         raise ValueError('probability exceeds one')
 
 
-def erdos_reyni(n, p=None, seed=None):
+def erdos_reyni(n, p=None, seed=None, directed=False):
     """
     Generate an Erdős–Rényi graph in which each possible edge appears independently with probability p.
 
     :param n: number of nodes
     :param p: edge probability in [0, 1]. None uses min(1, 1/n + 0.1) for n > 0.
+    :param directed: treat each ordered pair as a separate possible arc
     :param seed: fixes the graph generation process
     :return: a NetworkX graph
     """
 
+    if not isinstance(directed, bool):
+        raise TypeError('directed must be a boolean')
     _count(n, 'n')
     if p is None:
         p = min(1., 1.0 / n + 0.1) if n else 0.
     _probability(p)
-    return nx.generators.erdos_renyi_graph(n=n, p=p, seed=seed)
+    return nx.generators.erdos_renyi_graph(n=n, p=p, seed=seed, directed=directed)
 
 
 def watts_strogatz(n, m=4, p=0.05, seed=None):
@@ -194,7 +197,7 @@ def clustered_scale_free(n, m=3, p=0.3, seed=None):
 def rewired_graph(graph, swaps=1, seed=None, max_tries=100, edge_fields=None, edge_attributes=None):
     """Draw a degree-preserving random comparison graph on the original sites.
 
-    :param graph: simple undirected graph, left unchanged
+    :param graph: simple graph, left unchanged. Directed swaps preserve both in- and out-degree.
     :param swaps: number of random double-edge swaps
     :param seed: random seed
     :param max_tries: attempt limit passed to NetworkX
@@ -205,37 +208,57 @@ def rewired_graph(graph, swaps=1, seed=None, max_tries=100, edge_fields=None, ed
 
     _count(swaps, 'swaps')
     _count(max_tries, 'max_tries', swaps)
-    if graph.is_directed() or graph.is_multigraph() or nx.number_of_selfloops(graph):
-        raise ValueError('swaps require a simple undirected graph')
+    if graph.is_multigraph() or nx.number_of_selfloops(graph):
+        raise ValueError('swaps require a simple graph')
     graph, fields = validated_graph(graph, edge_fields)
     result = graph.copy()
     if not swaps:
         return result
     if graph.size() < 2 or (edge_attributes is None and any(data for _, _, data in graph.edges(data=True))):
         raise ValueError('provide at least two links and edge_attributes for attributed graphs')
-    try:
-        nx.double_edge_swap(result, nswap=swaps, max_tries=max_tries, seed=seed)
-    except nx.NetworkXException as exc:
-        raise ValueError('could not complete the requested swaps') from exc
-    resolve = attribute_source(edge_attributes, fields)
+    if graph.is_directed():
+        rng = nx.utils.create_py_random_state(seed)
+        edges = list(result.edges)
+        for _ in range(max_tries):
+            i, j = rng.sample(range(len(edges)), 2)
+            (u, v), (x, y) = edges[i], edges[j]
+            if len({u, v, x, y}) < 4 or result.has_edge(u, y) or result.has_edge(x, v):
+                continue
+            result.remove_edges_from([edges[i], edges[j]])
+            edges[i], edges[j] = (u, y), (x, v)
+            result.add_edges_from([edges[i], edges[j]])
+            swaps -= 1
+            if not swaps:
+                break
+        else:
+            raise ValueError('could not complete the requested swaps')
+    else:
+        try:
+            nx.double_edge_swap(result, nswap=swaps, max_tries=max_tries, seed=seed)
+        except nx.NetworkXException as exc:
+            raise ValueError('could not complete the requested swaps') from exc
+    resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     if resolve:
         for u, v in result.edges:
             result[u][v].update(graph[u][v] if graph.has_edge(u, v) else resolve(u, v))
     return result
 
 
-def fixed_edges(n, m, seed=None):
+def fixed_edges(n, m, seed=None, directed=False):
     """Draw a uniform simple graph with n vertices and exactly m edges.
 
     :param n: nonnegative number of vertices
-    :param m: exact edge count from 0 through n(n − 1)/2
+    :param m: exact edge count from 0 through n(n − 1)/2, or n(n − 1) for arcs
+    :param directed: treat each ordered pair as a separate possible arc
     :param seed: local seed for the graph draw
-    :return: undirected NetworkX Graph
+    :return: Graph or DiGraph
     """
 
+    if not isinstance(directed, bool):
+        raise TypeError('directed must be a boolean')
     _count(n, 'n')
-    _count(m, 'm', maximum=n * (n - 1) // 2)
-    return nx.gnm_random_graph(n, m, seed=seed)
+    _count(m, 'm', maximum=n * (n - 1) // (1 if directed else 2))
+    return nx.gnm_random_graph(n, m, seed=seed, directed=directed)
 
 
 def random_regular(n, d, seed=None):
@@ -287,7 +310,9 @@ def geometric(n, radius, dim=2, seed=None):
     return nx.random_geometric_graph(n, radius, dim=dim, seed=seed) if n else nx.Graph()
 
 
-def _validate_blocks(sizes, p):
+def _validate_blocks(sizes, p, directed):
+    if not isinstance(directed, bool):
+        raise TypeError('directed must be a boolean')
     for size in sizes:
         _count(size, 'block size', 1)
     if not len(sizes) or len(p) != len(sizes) or any(len(row) != len(sizes) for row in p):
@@ -295,41 +320,43 @@ def _validate_blocks(sizes, p):
     for i, row in enumerate(p):
         for j, value in enumerate(row):
             _probability(value)
-            if value != p[j][i]:
+            if not directed and value != p[j][i]:
                 raise ValueError('block probabilities must be symmetric')
 
 
-def block_model(sizes, p, seed=None):
-    """Generate blocks of the given sizes with symmetric between-block probabilities p.
+def block_model(sizes, p, seed=None, directed=False):
+    """Generate blocks of the given sizes with between-block probabilities p.
 
     :param sizes: positive vertex counts in block order
-    :param p: symmetric square matrix of probabilities in [0, 1], one row per block
+    :param p: square matrix of probabilities from row block to column block. Symmetric for undirected graphs.
+    :param directed: treat each ordered pair as a separate possible arc
     :param seed: local seed for the graph draw
-    :return: undirected NetworkX Graph
+    :return: Graph or DiGraph
     """
 
-    _validate_blocks(sizes, p)
-    return nx.stochastic_block_model(sizes, p, seed=seed)
+    _validate_blocks(sizes, p, directed)
+    return nx.stochastic_block_model(sizes, p, seed=seed, directed=directed)
 
 
-def degree_corrected_block(sizes, p, theta, seed=None):
+def degree_corrected_block(sizes, p, theta, seed=None, directed=False):
     """Bernoulli degree correction of the block model of Karrer and Newman (2011).
 
     Propensities average one per block. Edge probabilities are theta[i] *
     theta[j] * p[block_i][block_j] without clipping or parallel edges.
 
     :param sizes: positive vertex counts in block order
-    :param p: symmetric square matrix of probabilities in [0, 1], one row per block
+    :param p: square matrix of probabilities from row block to column block. Symmetric for undirected graphs.
     :param theta: nonnegative propensities in vertex order, averaging one per block. Each adjusted
         probability must be at most one.
+    :param directed: treat each ordered pair as a separate possible arc
     :param seed: local seed for the graph draw
-    :return: undirected NetworkX Graph
+    :return: Graph or DiGraph
     """
 
-    _validate_blocks(sizes, p)
+    _validate_blocks(sizes, p, directed)
     if len(theta) != sum(sizes):
         raise ValueError('supply one propensity per vertex')
-    graph = nx.Graph()
+    graph = nx.DiGraph() if directed else nx.Graph()
     start = 0
     for block, size in enumerate(sizes):
         values = theta[start:start + size]
@@ -341,7 +368,8 @@ def degree_corrected_block(sizes, p, theta, seed=None):
         start += size
 
     rng = nx.utils.create_py_random_state(seed)
-    for i, j in combinations(graph, 2):
+    pairs = permutations if directed else combinations
+    for i, j in pairs(graph, 2):
         b = p[graph.nodes[i]['block']][graph.nodes[j]['block']]
         chance = float(theta[i]) * float(theta[j]) * b
         _probability(chance)

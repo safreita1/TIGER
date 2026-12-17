@@ -17,7 +17,7 @@ class Influence(Simulation):
     The voter model follows :cite:`clifford1973model`; the competitive process is
     based on :cite:`bharathi2007competitive` with an explicit same-round tie rule.
 
-    :param graph: simple Graph or DiGraph. A voter run requires undirected edges.
+    :param graph: simple Graph or DiGraph. A voter copies an incoming neighbor.
     :param model: independent_cascade, linear_threshold, voter, or competitive_cascade
     :param runs: positive number of independent realizations to average
     :param steps: number of synchronous rounds or asynchronous voter updates
@@ -108,8 +108,6 @@ class Influence(Simulation):
                 raise ValueError('seeds must belong to the graph')
 
         if model == 'voter':
-            if self.graph_og.is_directed():
-                raise ValueError('the voter model currently requires an undirected graph')
             state = self.prm['initial_state']
             if state is None or set(state) != nodes:
                 raise ValueError('initial_state must assign every graph node')
@@ -303,12 +301,13 @@ class Influence(Simulation):
         if not self.node_order:
             return set()
         node = self.random.choice(self.node_order)
-        neighbors = tuple(self.graph.neighbors(node))
+        incoming = self.graph.pred if self.graph.is_directed() else self.graph.adj
+        neighbors = tuple(incoming[node])
         if not neighbors:
             return set()
         strength = self.edge_fields.get('strength')
         if strength:
-            weights = [self.graph[node][v][strength] for v in neighbors]
+            weights = [incoming[node][v][strength] for v in neighbors]
             scale = max(weights)
             if not scale:
                 return set()

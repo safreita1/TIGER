@@ -89,6 +89,13 @@ The same file runs every attack and defense pair in both orders on
 plain graphs and graphs with all seven roles mapped. It checks the
 second selector against the graph left by the first move.
 
+The integration tests in ``tests/integration/test_directed.py`` check
+PageRank against its stationary equations, compare connectivity with
+explicit cuts and replay directed edits. The lateral movement tests in
+``tests/integration/test_lateral_timelines.py`` run every policy pair in
+both orders with all three movement rules on directed and undirected
+graphs. They also check expected rejections for NetShield on digraphs.
+
 To export the expanded :doc:`graph-support` matrix from the repository
 root, run the following command. It checks every subset of the seven
 edge roles, plus plain and mapped unit-weight controls. A row records

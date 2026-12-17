@@ -61,8 +61,8 @@ four-seat train in each direction, all eight can travel. If we have only
 four seats to allocate across both directions, each group gets two.
 
 Use one directed edge for each direction. Give both edges the same
-limit and set ``shared_capacity=True`` to share it. Use ``delivery``
-directly for :doc:`directed graphs <graph-support>`.
+limit and set ``shared_capacity=True`` to share it. Use the same option in ``delivery`` or in the service metric’s
+``measure_options`` when evaluating a plan.
 
 .. code-block:: python
 
@@ -81,7 +81,7 @@ directly for :doc:`directed graphs <graph-support>`.
 An undirected link always shares its capacity. Here ``delivery`` reads
 the attribute named ``capacity`` by default. For a different name,
 map it with :ref:`edge_fields <edge-weight-roles>` as in the first example.
-Directed plans support :ref:`lateral movement timelines <lateral-timeline>`.
+A directed comparison requires a directed reference graph.
 
 .. _service-history-example:
 

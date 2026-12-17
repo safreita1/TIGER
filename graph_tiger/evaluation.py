@@ -90,11 +90,6 @@ def _validate_graph(graph, edge_fields, scenarios):
     if scenarios is not None and not isinstance(scenarios, dict):
         scenarios = list(scenarios)
     scenarios = _snapshot(scenarios)
-    if graph.is_directed():
-        cases = [scenarios] if isinstance(scenarios, dict) else scenarios
-        starts = ([event['start'] for event in case.get('timeline', []) if 'start' in event] for case in cases or [])
-        if not cases or any(models != ['lateral_movement'] for models in starts):
-            raise ValueError('plans require a simple undirected graph except for lateral movement timelines')
     graph, fields = validated_graph(graph, edge_fields)
     return graph, fields, scenarios
 
@@ -764,9 +759,9 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
              edge_fields=None, edge_attributes=None, n_jobs=1):
     """Replay an ordered plan on independent copies and measure final outcomes.
 
-    :param graph: simple NetworkX graph. Directed graphs require lateral movement timelines.
+    :param graph: simple Graph or DiGraph. Each selected metric and policy must support the graph.
     :param plan: result of optimize, or a dictionary with an actions list
-    :param metrics: scalar names or graph callbacks. Defaults to largest component, or reached on a digraph.
+    :param metrics: scalar names or graph callbacks. Defaults to largest component, or reached for directed lateral movement.
     :param scenarios: fixed outages or ordered timelines, optionally weighted
     :param aggregate: mean (weighted), min or max, required for multiple cases
     :param at: name of the decision slot, inferred for a single slot
@@ -811,8 +806,12 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         measure_options = metadata.get('measure_options', {})
     else:
         measure_options = _snapshot(measure_options)
+    cases = [{}] if scenarios is None else scenarios
+    cases = [cases] if isinstance(cases, dict) else cases
     if metrics is None:
-        metrics = ['reached' if graph.is_directed() else 'largest_connected_component']
+        lateral = graph.is_directed() and all(any(event.get('start') == 'lateral_movement'
+                                                  for event in case.get('timeline', [])) for case in cases)
+        metrics = ['reached' if lateral else 'largest_connected_component']
     if isinstance(metrics, str) or callable(metrics):
         metrics = [metrics]
     metrics = list(metrics)
@@ -858,8 +857,6 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         prepared[name] = key, settings, timeout
     if not metrics:
         raise ValueError('supply at least one metric')
-    cases = [{}] if scenarios is None else scenarios
-    cases = [cases] if isinstance(cases, dict) else cases
     if not cases or (len(cases) > 1 and aggregate is None):
         raise ValueError('supply scenarios and an explicit aggregate for multiple cases')
     if aggregate not in [None, 'mean', 'min', 'max']:

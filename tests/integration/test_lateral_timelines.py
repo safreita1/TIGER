@@ -1,5 +1,7 @@
 """Lateral movement across disruption, protection and recovery events."""
 
+from itertools import product
+
 import networkx as nx
 import pytest
 
@@ -40,6 +42,15 @@ def test_policy_pairs():
     # The only possible visit is the opposite endpoint. Query the operating graph
     # independently so the expected result does not depend on a particular tie break.
     graph = nx.circulant_graph(9, [1, 2])
+    directed = graph.to_directed()
+    directed.remove_edges_from([(8, 0), (1, 2)])
+    for network in [graph, directed]:
+        original = network.copy()
+        check_policy_pairs(network)
+        assert nx.utils.graphs_equal(network, original)
+
+
+def check_policy_pairs(graph):
     edge = (0, 8)
     access = {0: {'stored': [0], 'opens': [8]}}
     for attack in get_attack_methods():
@@ -49,17 +60,55 @@ def test_policy_pairs():
                 initial = start(graph, method=method, credentials=access)
                 for events in [[a, initial, d], [d, initial, a]]:
                     case = {'timeline': events + [{'decision': 'response'}, {'advance': 1}]}
+                    options = dict(candidates=[{'blocked_edges': [edge]}], scenarios=case, seed=17)
+                    if graph.is_directed() and (attack in ('ns_node', 'ns_line_edge') or defense == 'ns_node'):
+                        with pytest.raises(ValueError, match='undirected'):
+                            evaluate(graph, scenarios=case, seed=17)
+                        with pytest.raises(ValueError, match='undirected'):
+                            optimize(graph, 'portfolio', 1, 'reached', 'minimize', **options)
+                        continue
                     result = evaluate(graph, metrics=['reached', 'compromised_count'], scenarios=case,
                                       trace='graph', seed=17)
                     trace = result['cases'][0]['trace']
                     reached = int(trace[-1]['graph'].has_edge(*edge))
                     visited = int(0 in trace[1]['graph']) + reached
                     assert result['scores'] == dict(reached=reached, compromised_count=visited)
-                    plan = optimize(graph, 'portfolio', 1, 'reached', 'minimize', scenarios=case,
-                                    candidates=[{'blocked_edges': [edge]}], seed=17)
+                    plan = optimize(graph, 'portfolio', 1, 'reached', 'minimize', **options)
                     assert plan['before'] == reached and plan['after'] == 0
                     assert plan['spent'] == reached
-    assert nx.utils.graphs_equal(graph, nx.circulant_graph(9, [1, 2]))
+                    if graph.is_directed():
+                        assert evaluate(graph, plan, scenarios=case)['scores']['reached'] == 0
+
+
+def test_directed_policy_search():
+    graph = nx.DiGraph()
+    graph.add_nodes_from(range(9))
+    graph.add_edges_from((i, (i + offset) % 9) for i in graph for offset in (1, 2, 4))
+    graph.add_edge(0, 8)
+    original = graph.copy()
+    searches = [('ranked', None), ('greedy', None), ('joint', 'enumerate'), ('joint', 'beam')]
+    policies = [{'attack': 'netmelt_edge'}, {'defense': 'add_edge_netgel'}]
+    for rule, order, slot in product(sorted(LateralMovement.methods), [policies, policies[::-1]], range(3)):
+        events = order.copy()
+        events.insert(slot, start(graph, method=rule, credentials={0: {'stored': [0], 'opens': [8]}}))
+        scenario = {'timeline': events + [{'decision': 'edit'}, {'advance': 1}]}
+        initial = evaluate(graph, scenarios=scenario, trace='graph', seed=17)
+        current = initial['cases'][0]['trace'][-1]['graph']
+        reached = int(current.has_edge(0, 8))
+        # Restrict the search to links available both initially and at the decision.
+        old = [e for e in graph.edges if current.has_edge(*e)][:2]
+        new = [e for e in nx.non_edges(graph) if not current.has_edge(*e)][:2]
+        actions = dict(remove_node=[2, 4], protect_node=[2, 4], remove_edge=old, protect_edge=old, add_edge=new,
+                       rewire_edge=[dict(removed=[u], added=[v]) for u, v in zip(old, new)],
+                       portfolio=[dict(blocked_nodes=[8]), dict(monitors=[8])])
+        for (method, solver), action in product(searches, actions):
+            mode = 'replacement' if action == 'rewire_edge' else None
+            plan = optimize(graph, action, 1, 'reached', 'minimize', scenarios=scenario, mode=mode,
+                            method=method, solver=solver, spend='exact', candidates=actions[action], seed=17)
+            replay = evaluate(graph, plan, scenarios=scenario)
+            assert plan['before'] == reached and plan['spent'] == 1
+            assert plan['after'] == replay['scores']['reached'] == (0 if action == 'portfolio' else reached)
+    assert nx.utils.graphs_equal(graph, original)
 
 
 def test_reference_endpoints_and_account_sets():
@@ -110,8 +159,8 @@ def test_repairs_and_direction():
     assert plan['actions'][0]['added'] == [(2, 3)]
     with pytest.raises(ValueError, match='different reference'):
         evaluate(graph.reverse(), plan, scenarios=scenario)
-    with pytest.raises(ValueError, match='undirected'):
-        evaluate(graph, scenarios=[scenario, {'timeline': [{'start': 'SIR'}]}], aggregate='mean')
+    mixed = [scenario, {'timeline': [{'start': 'SIR', 'infected': [0]}, {'advance': 1}]}]
+    assert evaluate(graph, scenarios=mixed, aggregate='mean')['scores'] == {'largest_connected_component': 3}
 
 
 def test_directed_search_and_replay():
@@ -183,8 +232,9 @@ def test_search_actions():
             result = evaluate(graph, plan, scenarios=case, metrics='compromised_count')
             assert plan['before'] == 4 and plan['spent'] == 1
             assert result['scores']['compromised_count'] == plan['after']
-    with pytest.raises(ValueError, match='replacement'):
-        optimize(graph, 'rewire_edge', 1, 'reached', 'minimize', scenarios=case, mode='degree_preserving')
+    plan = optimize(graph, 'rewire_edge', 1, 'reached', 'minimize', scenarios=case,
+                    mode='degree_preserving', budget_unit='swaps', spend='exact')
+    assert evaluate(graph, plan, scenarios=case)['scores']['reached'] == plan['after']
 
     events = [start(graph), {'decision': 'guard'}, {'remove_edges': [(1, 2)]}, {'advance': 3}]
     case = {'timeline': events}

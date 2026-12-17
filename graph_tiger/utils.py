@@ -12,7 +12,8 @@ from scipy.special import logsumexp
 from scipy.sparse.linalg import eigsh
 
 
-from graph_tiger._edge_fields import require_undirected, validated_graph
+from graph_tiger._direction import components
+from graph_tiger._edge_fields import validated_graph
 
 
 _BACKENDS = {'auto', 'cpu', 'gpu'}
@@ -274,6 +275,11 @@ def networkx_backend_kwargs(
     :return: keyword dictionary, empty when the installed version needs no explicit CPU backend
     """
 
+    if graph.is_directed():
+        if backend == 'gpu':
+            raise ValueError('directed centrality and routing require the CPU')
+        if backend == 'auto':
+            backend = 'cpu'
     selected = networkx_backend(
         graph, backend, min_gpu_nodes, operation=operation, exact=exact
     )
@@ -434,7 +440,7 @@ def _sparse_matrix(graph, weight):
 
 def get_largest_component_size(
         graph, backend='auto', min_gpu_nodes=1000):
-    """Return the largest undirected component size on CPU or GPU.
+    """Return the largest component size. Directed graphs use weak components on the CPU.
 
     Explicit GPU execution remains available for parity checks and future
     crossover calibration.  ``auto`` deliberately stays on NetworkX because
@@ -444,7 +450,8 @@ def get_largest_component_size(
     :return: integer vertex count in [0, n], zero for an empty graph
     """
 
-    require_undirected(graph, 'largest connected component')
+    if graph.is_directed() and backend == 'gpu':
+        raise ValueError('directed components require the CPU')
     if len(graph) == 0:
         return 0
 
@@ -452,7 +459,7 @@ def get_largest_component_size(
         graph, backend=backend, k=1, min_gpu_nodes=min_gpu_nodes
     )['selected']
     if selected == 'cpu':
-        return len(max(nx.connected_components(graph), key=len))
+        return len(max(components(graph), key=len))
 
     import cupy as cp
     matrix = get_sparse_graph(graph).tocoo()

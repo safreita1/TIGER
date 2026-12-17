@@ -6,16 +6,46 @@ the meaning of their weights and whether the graph must stay connected. A
 failure can change which measures are defined even if the original graph
 met every requirement.
 
-For example, a :ref:`lateral movement timeline <lateral-timeline>`
-can follow one-way links. A measure or policy used in that timeline
-must also support directed graphs.
+A directed link connects its source to its target. This distinction
+matters even when every node belongs to the same group. **Weak
+connectivity** ignores the arrows when identifying groups. **Strong
+connectivity** means every node can reach every other node following
+the arrows. TIGER counts weak components for component size, count
+and plan constraints. It uses ordered pairs for routes and requires
+strong connectivity for finite all-pairs distance and diameter.
 
 Use these tables for **simple NetworkX graphs without loops on the CPU**.
-A directed graph is **strongly connected** if every ordered pair has
-a route. It is **weakly connected** if ignoring direction gives a
-connected graph. Weak connectivity alone cannot guarantee a return trip. Unsupported
-directions raise ``ValueError``. TIGER never adds reverse edges to make
-a calculation work. See :doc:`gpu` for the separate backend restrictions.
+The registries list which methods accept directed input. Check the
+conditions in the tables before applying a method to a particular graph.
+
+.. code-block:: python
+
+   from graph_tiger.attacks import get_attack_methods
+   from graph_tiger.defenses import get_defense_methods
+   from graph_tiger.measures import get_measures
+
+   scores = get_measures(include_options=True, directed=True)
+   attacks = get_attack_methods(directed=True)
+   defenses = get_defense_methods(directed=True)
+   assert "vertex_score" in scores and "pr_node" in attacks and "pr_node" in defenses
+
+To check a specific graph, pass ``graph=`` instead. On a one-way
+path, PageRank is defined but an eigenvector ranking requires a
+return route. Include ``edge_fields`` when a strength of zero can
+remove that route. The budget and available edits still depend on
+the state at each decision.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.defenses import get_defense_methods
+
+   graph = nx.DiGraph([("A", "B"), ("B", "C")])
+   choices = get_defense_methods(graph=graph)
+   assert "pr_node" in choices and "eig_node" not in choices
+
+Unsupported directions raise ``ValueError``. TIGER never adds reverse
+edges to make a calculation work. See :doc:`gpu` for backend restrictions.
 
 * **Both** accepts a ``Graph`` or ``DiGraph``. **Undirected** requires a ``Graph``.
 * **Edge roles** name the keys in ``edge_fields``. A dash means topology
@@ -82,19 +112,19 @@ the normalization bounds.
      - strength
      - Largest radius among positive-strength components, using strong components for arcs
    * - ``node_connectivity``, ``edge_connectivity``
-     - Undirected
+     - Both
      - —
-     - Zero
+     - Zero without strong connectivity on a digraph
    * - ``largest_connected_component``
-     - Undirected
+     - Both
      - —
-     - Largest size, or its share with normalization
+     - Largest weak component on digraphs, or its share with normalization
    * - ``average_vertex_betweenness``, ``average_edge_betweenness``
-     - Undirected
+     - Both
      - distance
      - Only reachable pairs contribute paths
    * - ``average_clustering_coefficient``
-     - Undirected
+     - Both
      - strength
      - Includes isolates with coefficient zero
    * - ``spectral_gap``
@@ -167,25 +197,29 @@ routes in both directions, the number who can travel depends on
      - strength
      - Scores the given partition across all components. Undefined at zero total strength.
    * - ``vertex_score``
-     - Undirected
+     - Both
      - strength for degree, strength, eigenvector, Katz and PageRank. Distance for harmonic and betweenness. Core counts neighbors.
-     - Includes all components. Harmonic gives unreachable vertices zero contribution.
+     - Harmonic gives unreachable vertices zero credit. Directed eigenvector centrality needs strong connectivity through positive strengths.
    * - ``edge_score``
-     - Undirected
+     - Both
      - strength for degree, product, sum, min and max. Distance for betweenness.
      - Existing edges only. Absent edges return ``None``.
    * - ``alternative_betweenness``
-     - Undirected
+     - Both
      - distance
      - Uses available paths within components
    * - ``conductance``
      - Undirected
      - strength
      - Zero for separated groups of positive volume. Undefined without a positive denominator.
-   * - ``subgraph_size``, ``fault_tolerant_routes``
-     - Undirected
+   * - ``subgraph_size``
+     - Both for cores and shells
      - —
-     - Count qualifying regions or vertices. A disconnected starting graph fails the route test.
+     - Directed cores use total degree. Trusses and k-connected regions require an undirected graph.
+   * - ``fault_tolerant_routes``
+     - Both
+     - —
+     - Every ordered pair of survivors must still meet the hop limit.
 
 In ``delivery`` the two directions share capacity on an undirected
 edge. Opposite arcs have separate capacities unless ``shared_capacity=True``
@@ -198,11 +232,18 @@ Selectors and simulations
 --------------------------
 
 A selector returns a choice on the current graph. A simulation also
-updates and scores the network. Only the NetMelt and NetGel
-selectors accept directed inputs. They require a nonempty, connected
-graph, or a strongly connected digraph, **after discarding zero-strength
-edges for the connectivity test**. This requirement still applies at
-a zero budget. NetGel excludes failed arcs in their original direction.
+updates and scores the network. **PageRank** follows outgoing links
+and credits the nodes they lead to. It works across components and
+redistributes the share of a node with no outgoing weight. Degree
+rankings use incoming plus outgoing degree. A directed line graph joins
+two arcs when the first ends where the second starts.
+
+**Connectivity can change during a run.** NetMelt and NetGel require a
+nonempty connected graph or a strongly connected digraph after discarding
+zero-strength links. Directed eigenvector rankings also require strong
+connectivity. A policy that was valid at the start can therefore fail
+after an edit. TIGER checks the graph at selection time, including at
+zero budget. NetGel excludes failed arcs in their original direction.
 
 .. list-table::
    :header-rows: 1
@@ -216,40 +257,48 @@ a zero budget. NetGel excludes failed arcs in their original direction.
      - Both
      - strength
      - Reject
-   * - Both policies use ``ns_node``, ``pr_node``, ``eig_node``, ``id_node``, ``rd_node``
+   * - ``ns_node`` (both), ``ns_line_edge`` (attack)
      - Undirected
+     - strength for nodes
+     - NetShield uses a symmetric adjacency matrix
+   * - ``eig_node`` (both), ``add_edge_eig`` (defense)
+     - Both
+     - strength
+     - Directed inputs require strong connectivity through positive strengths
+   * - Both policies use ``pr_node``, ``id_node``, ``rd_node``
+     - Both
      - strength
      - Rank across components
    * - Both policies use ``ib_node``, ``rb_node``
-     - Undirected
+     - Both
      - distance
      - Rank by paths that exist
    * - ``rnd_node`` (both), ``rnd_edge`` (attack)
-     - Undirected
+     - Both
      - —
      - Draw from all eligible targets
    * - ``id_edge``, ``rd_edge``
-     - Undirected
+     - Both
      - strength
      - Use current endpoint scores
    * - ``ib_edge``, ``rb_edge``
-     - Undirected
+     - Both
      - distance
      - Use paths that exist
-   * - ``ns_line_edge``, ``pr_line_edge``, ``eig_line_edge``, ``deg_line_edge``
-     - Undirected
+   * - ``pr_line_edge``, ``eig_line_edge``, ``deg_line_edge``
+     - Both
      - —
-     - Rank the unweighted line graph across components
-   * - ``add_edge_pr``, ``add_edge_eig``, ``add_edge_deg``, ``add_edge_preferential``
-     - Undirected
+     - Rank the unweighted line graph. Directed eigenvectors require a strongly connected line graph.
+   * - ``add_edge_pr``, ``add_edge_deg``, ``add_edge_preferential``
+     - Both
      - strength
      - May join components
    * - ``rewire_edge_preferential``, ``rewire_edge_preferential_random``
-     - Undirected
+     - Both
      - strength
      - Require eligible replacements
    * - ``add_edge_random``, ``rewire_edge_random``, ``rewire_edge_random_neighbor``
-     - Undirected
+     - Both
      - —
      - Require eligible links for the requested edits
 
@@ -286,29 +335,29 @@ below before reusing a graph with one-way contacts.
      - strength
      - Contributions arrive along incoming arcs
    * - ``voter``
-     - Undirected
+     - Both
      - strength
-     - A node without an eligible neighbor keeps its state
+     - Copy an incoming neighbor. A node with no eligible predecessor keeps its state.
    * - ``LateralMovement``
      - Both
      - None
      - :ref:`Prefer directed links <lateral-direction>`. Undirected links allow both directions and automatic placement treats every site as a workstation.
    * - ``Attack``, ``Defense``
-     - Undirected
+     - Both
      - Selected policy and measure
      - Apply the policy on the graph at decision time. Check its own requirements again.
    * - ``Cascading`` with ``motter_lai`` or ``legacy_redistribution``
-     - Undirected
+     - Both
      - distance for path loads
-     - Route loads use reachable pairs
+     - Route loads use ordered paths on digraphs. Redistribution follows outgoing links.
    * - ``crucitti``
-     - Undirected
+     - Both
      - efficiency
      - Unreachable pairs contribute zero. Routing uses reciprocal efficiency.
    * - ``local_load_sharing``
-     - Undirected
+     - Both
      - strength for default load and degree allocation, capacity for transfers
-     - Transfers stay within surviving neighborhoods. Unallocated load is lost.
+     - Transfer along outgoing arcs to functioning neighbors. Unallocated load is lost.
 
 Local sharing also supports greedy, proportional and maximum-flow
 allocation. A link can limit how much work reaches a site even if
@@ -324,14 +373,18 @@ node-selection policy cannot be applied to its arcs.
 Failures, plans and searches
 -----------------------------
 
-The functions ``sample_failures``, ``nearby_groups`` and ``rewired_graph``
-require undirected graphs. In ``evaluate`` and ``optimize``, directed
-graphs are supported when every scenario runs lateral movement.
-Use directed arcs for additions, removals, protection, blocking and
-repairs. Directed rewiring uses ``replacement`` mode. Component checks
-use weak connectivity. A graph made by a generator or
-imported by a dataset loader can have its own conventions. See
-:doc:`catalog` for dataset projections.
+Use ``evaluate`` and ``optimize`` on directed or undirected graphs
+with fixed outages, standalone plans or timelines. A timeline starts
+at most one process. Scenarios in the same comparison can use
+different processes when they report a common score.
+
+On a digraph, ``sample_failures`` treats opposite arcs separately.
+The same rule applies to removal, blocking, protection and repair.
+The ``nearby_groups`` function follows outgoing hops. A fixed-endpoint
+rewire keeps the source or the target in place. Degree-preserving
+swaps exchange two targets, preserving each node's incoming and
+outgoing degrees separately. The ``SWAP`` generator uses the same
+rule. See :doc:`catalog` for dataset projections.
 
 * **Failures.** Ordinary fixed-count edge sampling uses ``strength``
   when supplied. Independent edge failures use ``probability``.
@@ -347,7 +400,7 @@ imported by a dataset loader can have its own conventions. See
   observed graph. Equal sizes favor the first component in node
   order. Reference-based denominators can still include omitted vertices.
 * **Timelines.** Lateral movement reports ``reached``, ``caught`` and
-  ``compromised_count``. Other timelines require undirected graphs.
+  ``compromised_count``.
   SIS and SIR report ``infected_count``,
   ``peak_infected``, ``prevalence`` and ``recovered_count``. Influence models
   report ``active_count`` for the tracked state. Local load sharing reports
@@ -377,10 +430,16 @@ Structural and service scores
 A count of reachable pairs gives equal weight to each pair. A service
 measure can account for differences in demand and capacity. Use
 ``reachable_pairs`` to count pairs with a route and ``delivered`` to count
-passengers who can travel with the seats available. Plans require
-an undirected graph. For a comparison with the original network,
+passengers who can travel with the seats available. Reference graphs must match the current graph’s
+direction. For a comparison with the original network,
 pass ``reference`` to ``run_measure``. Detection delay requires an
 event history and is available through plan evaluation.
+
+On a directed graph, the pair scores below count ordered pairs.
+The boundary of a group counts arcs crossing in either direction.
+Bridges, articulation points, triangle support, transitivity, cut
+indices and symmetric spectral scores in this table require undirected
+graphs.
 
 .. list-table::
    :header-rows: 1
@@ -442,8 +501,8 @@ the second.
 
 * ``get_sparse_graph`` preserves arc directions and uses strength.
   ``get_shortest_path_statistics`` supports both directions on CPU
-  and uses distance. ``get_largest_component_size`` counts vertices on
-  undirected graphs.
+  and uses distance. ``get_largest_component_size`` counts vertices in the
+  largest weak component on digraphs.
 * ``get_adjacency_spectrum``, ``natural_bounds`` and MIOBI use
   undirected strengths, including on split graphs. MIOBI searches
   edge additions or removals for natural connectivity. ``get_laplacian``
@@ -458,8 +517,8 @@ the second.
   require a connected undirected graph and use conductance. Low-rank
   updates can fall back to direct evaluation when a graph splits.
   First-order screening uses the objective's strength or conductance
-  and needs a suitable spectrum. EdgeRewire requires a connected
-  undirected graph and preserves degrees. Its objective uses conductance.
+  and needs a suitable spectrum. Spectral screening and low-rank updates require
+  undirected graphs. EdgeRewire requires a connected undirected graph and preserves degrees. Its objective uses conductance.
 
 See the :ref:`edge weight table <edge-weight-roles>` for allowed values and :doc:`testing`
 for the executable input checks.
