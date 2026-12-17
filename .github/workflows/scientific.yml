@@ -49,7 +49,7 @@ jobs:
       - run: python -m tests.performance.search_cost search-cost.csv
       - run: python -m tests.performance.quality quality.csv
       - run: python -m tests.reproduction.netshield.run > netshield.json
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: cohort-checks
           path: |
@@ -128,7 +128,7 @@ jobs:
         run: |
           python -m sphinx -W -b html docs/source docs/_build/html
           python docs/check_examples.py docs/_build/html --full --gpu
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: device-parity
@@ -149,7 +149,7 @@ jobs:
         run: |
           python -c "from tests.accuracy.test_graph_support import write_audit; write_audit('graph-support.csv')" > graph-support.log
           tail -n 1 graph-support.log
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: graph-support
           path: graph-support.csv
@@ -174,7 +174,7 @@ jobs:
           python -m tests.experiments.optimization.plan_figures
           python -m tests.reproduction.edgerewire.campaign_report
           git diff --exit-code -- docs/source/_extra/plan-results
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: scientific-results
@@ -228,7 +228,7 @@ jobs:
         run: python -m tests.documentation.browser docs/_build/html $EXTENDED
       - name: Run copied guide examples in separate Python processes
         run: python docs/check_examples.py docs/_build/html $EXTENDED
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: documentation-preview
           path: docs/_build/html
