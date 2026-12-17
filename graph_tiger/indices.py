@@ -231,7 +231,8 @@ def _electrical(graph, name, weight, source=None, target=None, normalized=False,
         from graph_tiger.utils import _sparse_matrix
 
         keep = np.array([v != root for v in graph])
-        matrix = laplacian(_sparse_matrix(graph, weight)).tocsr()[keep][:, keep].tocsc()
+        # Older SciPy Laplacians expect a sparse matrix even when NetworkX returns an array.
+        matrix = laplacian(csr_matrix(_sparse_matrix(graph, weight))).tocsr()[keep][:, keep].tocsc()
     else:
         matrix = get_laplacian(graph, fields)[:-1, :-1].tocsc()
     factor = splu(matrix, permc_spec='MMD_AT_PLUS_A')
