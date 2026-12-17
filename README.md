@@ -16,7 +16,7 @@ measure network vulnerability and robustness, compare attacks and defenses,
 optimize network design, and simulate epidemics, information diffusion,
 cascading failures and lateral movement.
 
-TIGER accepts directed and undirected graphs. Pass `directed=True` to `get_measures`, `get_attack_methods` or `get_defense_methods` to list directed options, including PageRank policies.
+TIGER accepts directed and undirected graphs. Pass `directed=True` to `get_measures`, `get_attack_methods` or `get_defense_methods` to list directed options. Degree rankings use total degree by default. Choose `direction="in"` or `"out"` to rank one direction. Component scores use weak connectivity by default and accept `connectivity_kind="strong"` for mutual reachability.
 
 💡 Check [which operations support directed, weighted or disconnected graphs](https://graph-tiger.readthedocs.io/en/latest/graph-support.html) and [how to specify edge weights](https://graph-tiger.readthedocs.io/en/latest/network-inputs.html#graph-weights).
 

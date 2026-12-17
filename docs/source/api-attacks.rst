@@ -7,7 +7,9 @@ Attacks API
 
 Call ``get_attack_methods(directed=True)`` to list the methods that accept
 arcs. Pass ``graph=G`` instead to check direction and connectivity on G.
-PageRank credits incoming links. Betweenness counts ordered trips.
+Degree policies rank by total degree. PageRank and eigenvector policies
+credit incoming links. Set ``direction="in"`` or ``"out"`` to rank by
+one direction, including on the line graph. Betweenness counts ordered trips.
 For an arc, the directed line graph connects it to each possible next arc.
 Both NetShield variants require an undirected graph. See
 :doc:`graph-support` for the connectivity requirements of spectral rankings.

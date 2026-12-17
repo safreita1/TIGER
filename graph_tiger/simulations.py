@@ -12,6 +12,7 @@ from matplotlib.lines import Line2D
 from matplotlib import animation
 from matplotlib.colors import LinearSegmentedColormap
 
+from graph_tiger._direction import COMPONENT_SCORES, DEGREE_POLICIES, RANK_POLICIES, check_direction
 from graph_tiger._edge_fields import require_undirected, validated_graph
 from graph_tiger._parallel import simulation_batches, simulation_workers
 from graph_tiger.measures import _run_score, _positive_reference, _validate_references
@@ -102,6 +103,29 @@ def _bundle(graph, positions):
         return None
     edges = [(index[u], index[v]) for u, v in graph.edges()]
     return hammer_bundle(points, pd.DataFrame(edges, columns=['source', 'target']))
+
+
+def _draw_arrows(ax, points, color, opacity):
+    # Bundles are NaN-separated polylines. Offset arrowheads so reverse arcs remain visible.
+    arrows = []
+    start = 0
+    for end in np.r_[np.flatnonzero(np.isnan(points[:, 0])), len(points)]:
+        line = points[start:end]
+        start = end + 1
+        if len(line) < 2:
+            continue
+        segments = np.diff(line, axis=0)
+        lengths = np.linalg.norm(segments, axis=1)
+        distance = np.cumsum(lengths)
+        if distance[-1] > 0:
+            offset = .7 * distance[-1]
+            i = np.searchsorted(distance, offset)
+            tangent = segments[i] / lengths[i]
+            x, y = line[i + 1] - (distance[i] - offset) * tangent
+            arrows.append((x, y, *tangent))
+    if arrows:
+        ax.quiver(*zip(*arrows), angles='xy', units='inches', scale=8, width=.02, pivot='mid',
+                  color=color, alpha=opacity, zorder=1.5)
 
 
 def plot_timeline(report, path, case=0, trial=0, steps=None):
@@ -214,14 +238,26 @@ class Simulation:
     def _set_options(self, options):
         """Check model-specific keywords once the subclass has supplied its defaults."""
         shared = {'edge_fields', 'edge_attributes', '_prepare_plots', 'measure_options', 'normalized',
-                  'raw', 'weight_bound', 'ideal_efficiency'}
+                  'raw', 'weight_bound', 'ideal_efficiency', 'direction', 'connectivity_kind'}
         for key in options:
             if key not in self.prm and key not in shared:
                 raise TypeError(f"Unknown parameter '{key}' for {type(self).__name__}")
         self.prm.update(options)
+        if 'direction' in options:
+            methods = {self.prm.get(k) for k in ('attack', 'defense', 'method')}
+            local = self.prm.get('model') == 'local_load_sharing'
+            if not local and not methods.intersection(DEGREE_POLICIES | RANK_POLICIES):
+                raise ValueError('direction requires a directional policy or local load sharing')
+            check_direction(self.graph_og, options['direction'], local or bool(methods & DEGREE_POLICIES))
+        if 'connectivity_kind' in options and self.prm.get('robust_measure') not in COMPONENT_SCORES:
+            raise ValueError('connectivity_kind requires a component measure')
         if self.prm.get('attack_approx') is not None and self.prm.get('attack') not in (
                 'ib_node', 'rb_node', 'ib_edge', 'rb_edge'):
             raise ValueError('attack_approx requires a betweenness attack')
+
+    def _policy_direction(self, key):
+        if self.prm[key] in DEGREE_POLICIES or self.prm[key] in RANK_POLICIES:
+            return self.prm.get('direction')
 
     def _configure_measure(self, counts=False):
         """Validate fixed references on the intact graph, before any policy edits."""
@@ -233,6 +269,11 @@ class Simulation:
                 or not isinstance(settings.get(name, {}), dict)):
             raise ValueError('supply measure_options keyed by the selected robust_measure')
         options = settings.get(name, {}).copy()
+        if 'connectivity_kind' in self.prm:
+            if 'connectivity_kind' in options:
+                raise ValueError('supply connectivity_kind only once')
+            options['connectivity_kind'] = self.prm['connectivity_kind']
+        self.connectivity_kind = options.get('connectivity_kind', 'weak')
         for key in ('normalized', 'weight_bound', 'ideal_efficiency', 'raw'):
             if key in self.prm:
                 if key in options:
@@ -550,6 +591,8 @@ class Simulation:
             nx.draw_networkx_edges(frame, pos=self.node_pos, width=ew, edge_color=ec, alpha=opacity)
         else:
             plt.plot(bundled.x, bundled.y, zorder=1, linewidth=ew, color=ec, alpha=opacity)
+            if frame.is_directed():
+                _draw_arrows(ax, bundled[['x', 'y']].to_numpy(), ec, opacity)
 
         maximum = 1
         if self.child_class() == 'Cascading':

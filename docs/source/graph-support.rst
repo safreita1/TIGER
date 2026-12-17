@@ -10,9 +10,10 @@ A directed link connects its source to its target. This distinction
 matters even when every node belongs to the same group. **Weak
 connectivity** ignores the arrows when identifying groups. **Strong
 connectivity** means every node can reach every other node following
-the arrows. TIGER counts weak components for component size, count
-and plan constraints. It uses ordered pairs for routes and requires
-strong connectivity for finite all-pairs distance and diameter.
+the arrows. TIGER uses weak components by default. Set
+``connectivity_kind="strong"`` for component scores, plan constraints
+and largest-component selection. Routes always follow the arrows.
+Finite all-pairs distance and diameter require strong connectivity.
 
 Use these tables for **simple NetworkX graphs without loops on the CPU**.
 The registries list which methods accept directed input. Check the
@@ -118,7 +119,7 @@ the normalization bounds.
    * - ``largest_connected_component``
      - Both
      - —
-     - Largest weak component on digraphs, or its share with normalization
+     - Largest component (weak by default), or its share with normalization
    * - ``average_vertex_betweenness``, ``average_edge_betweenness``
      - Both
      - distance
@@ -139,7 +140,11 @@ the normalization bounds.
      - Undirected
      - strength
      - Undefined. Also undefined on bipartite positive-strength support
-   * - ``algebraic_connectivity``, ``number_spanning_trees``
+   * - ``number_spanning_trees``
+     - Both
+     - conductance
+     - Directed trees require a root. The count is zero if the root cannot reach every node in the chosen direction.
+   * - ``algebraic_connectivity``
      - Undirected
      - conductance
      - Zero
@@ -151,9 +156,64 @@ the normalization bounds.
 With fewer than two vertices no pair average is available from the data.
 TIGER returns zero for singleton distance and diameter and ``None``
 for those two scores on an empty graph. The largest component size of
-the empty graph is zero. Directed normalization requires at least two
-vertices. See :doc:`api-measures` for the distinction between raw,
+the empty graph is zero. A singleton has a largest component fraction
+of one. See :doc:`api-measures` for the distinction between raw,
 normalized and reference scores.
+
+.. _direction-options:
+
+Incoming and outgoing links
+----------------------------
+
+A node can receive many links and send very few. In-degree counts the
+links it receives, out-degree counts those it sends and total degree
+adds the two. Strength sums the corresponding edge weights. On a
+directed graph with three nodes, a node that receives both possible
+incoming links has in-degree centrality 1.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.measures import run_measure
+
+   G = nx.DiGraph([("A", "B"), ("C", "B"), ("B", "C")])
+   for direction in ("in", "out", "total"):
+       score = run_measure(G, "vertex_score", node="B", kind="degree",
+                           direction=direction)
+       print(direction, score)  # in 1.0, out 0.5, total 0.75
+
+Each direction has two possible links, so the total divides three
+links by four. The same graph has one weak component and two strong
+components. A can reach B and C, but neither can reach A.
+
+* **Scores.** Degree and strength default to ``"total"``. Harmonic,
+  PageRank, Katz and eigenvector scores default to ``"in"``.
+  See :doc:`api-structure` for divisors and directed cuts.
+* **Rankings.** Pass ``direction`` to a degree, PageRank or eigenvector
+  policy. On a timeline each attack or defense can choose its own
+  direction. The selected links keep their original orientation.
+* **Simulation.** Set ``direction`` for the active ranking in ``Attack``,
+  ``Defense``, ``Diffusion`` or ``Cascading``. Local load sharing also
+  uses it for degree or strength. Transmission and load transfers
+  always follow outgoing links.
+
+For a plan, put the score's direction in ``measure_options``.
+The optimizer's own ``direction`` specifies whether to maximize or
+minimize the score. Here the only way to increase B's outgoing
+centrality is to add the arc from B to A.
+
+.. code-block:: python
+
+   import networkx as nx
+   from graph_tiger.optimization import optimize
+   from graph_tiger.evaluation import evaluate
+
+   G = nx.DiGraph([("A", "B"), ("C", "B"), ("B", "C")])
+   options = {"vertex_score": {"kind": "degree", "node": "B", "direction": "out"}}
+   plan = optimize(G, "add_edge", 1, "vertex_score", "maximize",
+                   measure_options=options)
+   report = evaluate(G, plan, metrics="vertex_score")
+   assert plan["before"] == 0.5 and report["scores"]["vertex_score"] == 1
 
 Routes and individual scores
 -----------------------------
@@ -209,7 +269,7 @@ routes in both directions, the number who can travel depends on
      - distance
      - Uses available paths within components
    * - ``conductance``
-     - Undirected
+     - Both
      - strength
      - Zero for separated groups of positive volume. Undefined without a positive denominator.
    * - ``subgraph_size``
@@ -235,13 +295,14 @@ A selector returns a choice on the current graph. A simulation also
 updates and scores the network. **PageRank** follows outgoing links
 and credits the nodes they lead to. It works across components and
 redistributes the share of a node with no outgoing weight. Degree
-rankings use incoming plus outgoing degree. A directed line graph joins
+rankings use incoming plus outgoing degree by default. A directed line graph joins
 two arcs when the first ends where the second starts.
 
 **Connectivity can change during a run.** NetMelt and NetGel require a
 nonempty connected graph or a strongly connected digraph after discarding
-zero-strength links. Directed eigenvector rankings also require strong
-connectivity. A policy that was valid at the start can therefore fail
+zero-strength links. Directed node eigenvector rankings require the
+same connectivity. Edge eigenvector rankings check the line graph,
+where isolated nodes of the original graph have no effect. A policy that was valid at the start can therefore fail
 after an edit. TIGER checks the graph at selection time, including at
 zero budget. NetGel excludes failed arcs in their original direction.
 
@@ -436,9 +497,10 @@ pass ``reference`` to ``run_measure``. Detection delay requires an
 event history and is available through plan evaluation.
 
 On a directed graph, the pair scores below count ordered pairs.
-The boundary of a group counts arcs crossing in either direction.
-Bridges, articulation points, triangle support, transitivity, cut
-indices and symmetric spectral scores in this table require undirected
+Group boundaries and edge expansion count both directions by default.
+Use ``direction="in"`` or ``"out"`` for one side of a directed cut.
+Bridges, articulation points, triangle support, transitivity, the
+remaining cut indices and symmetric spectral scores require undirected
 graphs.
 
 .. list-table::
@@ -471,7 +533,7 @@ graphs.
      - Requires a finite miss penalty for undetected events
    * - ``radius``, ``eccentricity``
      - distance
-     - Undefined on a split graph
+     - Eccentricity requires routes from the chosen node to all others. Radius needs at least one such node. Use ``direction="in"`` for paths to the node.
    * - ``bridges``, ``articulation_points``, ``triangle_support``, ``transitivity``
      - —
      - Count or score the remaining graph
@@ -487,9 +549,9 @@ graphs.
    * - ``normalized_laplacian_connectivity``
      - conductance
      - Zero
-   * - ``pair_resistance``, ``log_spanning_trees``, ``relative_conductance``, ``resistance_decrease``
+   * - ``pair_resistance``, ``relative_conductance``, ``resistance_decrease``
      - conductance
-     - Infinite resistance between components, negative infinite log tree count, undefined relative conductance and resistance decrease
+     - Infinite resistance between components, undefined relative conductance and resistance decrease
 
 Numerical helpers
 ~~~~~~~~~~~~~~~~~
@@ -502,7 +564,7 @@ the second.
 * ``get_sparse_graph`` preserves arc directions and uses strength.
   ``get_shortest_path_statistics`` supports both directions on CPU
   and uses distance. ``get_largest_component_size`` counts vertices in the
-  largest weak component on digraphs.
+  largest component, weak by default on digraphs.
 * ``get_adjacency_spectrum``, ``natural_bounds`` and MIOBI use
   undirected strengths, including on split graphs. MIOBI searches
   edge additions or removals for natural connectivity. ``get_laplacian``

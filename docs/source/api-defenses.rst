@@ -7,7 +7,9 @@ Defenses API
 
 Call ``get_defense_methods(directed=True)`` to list directed policies.
 Pass ``graph=G`` instead to check direction and connectivity on G.
-Node protection uses the same rankings as :doc:`api-attacks`. A missing
+Node protection uses the same rankings as :doc:`api-attacks`.
+For degree, PageRank and eigenvector policies, ``direction`` changes
+the ranking while retaining the orientation of candidate arcs. A missing
 arc can be added even when the reverse arc exists. Each entry in
 ``excluded`` rules out only that direction. See :doc:`graph-support`
 for policies that require strong connectivity.

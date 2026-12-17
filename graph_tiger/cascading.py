@@ -4,6 +4,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from numbers import Real
 
+from graph_tiger._direction import degree_view
 from graph_tiger._edge_fields import validated_graph
 from graph_tiger.service import _trips
 from graph_tiger.simulations import Simulation
@@ -157,8 +158,9 @@ class Cascading(Simulation):
         self._prepare_plots()
 
         if self.prm['model'] == 'local_load_sharing':
-            self.capacity_og = (dict(self.graph_og.degree(weight=self.edge_fields.get('strength'))) if self.prm['initial_load'] is None
-                                else self.prm['initial_load'].copy())
+            degree = degree_view(self.graph_og, self.prm.get('direction'))
+            self.capacity_og = (dict(degree(weight=self.edge_fields.get('strength')))
+                                if self.prm['initial_load'] is None else self.prm['initial_load'].copy())
         else:
             self.capacity_og = self._initial_load()
         self.capacity_initial = {n: (1.0 + self.prm['r']) * value
@@ -430,6 +432,7 @@ class Cascading(Simulation):
             self.failed = set(self.prm['initial_failures'])
         elif self.prm['attack'] is not None and self.prm['k_a'] > 0:
             attacked = run_attack_method(self.graph, self.prm['attack'], self.prm['k_a'],
+                                         direction=self._policy_direction('attack'),
                                          approx=self.prm['attack_approx'], seed=self.get_random_seed(),
                                          backend=self.prm['backend'],
                                          edge_fields=self.edge_fields,
@@ -451,6 +454,7 @@ class Cascading(Simulation):
             if get_defense_category(self.prm['defense']) == 'node':
                 self.protected = set(run_defense_method(self.graph, self.prm['defense'],
                                                         self.prm['k_d'], seed=self.get_random_seed(),
+                                                        direction=self._policy_direction('defense'),
                                                         backend=self.prm['backend'],
                                                         edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                                                         min_gpu_nodes=self.prm['min_gpu_nodes']))
@@ -463,7 +467,7 @@ class Cascading(Simulation):
                 # changes among operating nodes and available links.
                 surviving = self.graph.subgraph(set(self.graph) - self.failed).copy()
                 edge_info = run_defense_method(
-                    surviving, self.prm['defense'], self.prm['k_d'],
+                    surviving, self.prm['defense'], self.prm['k_d'], direction=self._policy_direction('defense'),
                     seed=self.get_random_seed(), backend=self.prm['backend'],
                     edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                     min_gpu_nodes=self.prm['min_gpu_nodes'], excluded=self.failed_edges
@@ -617,7 +621,8 @@ class Cascading(Simulation):
             else:
                 if policy == 'degree':
                     strength = self.edge_fields.get('strength')
-                    degrees = {j: self.graph_og.degree(j, weight=strength) for j in nbrs}
+                    degree = degree_view(self.graph_og, self.prm.get('direction'))
+                    degrees = {j: degree(j, weight=strength) for j in nbrs}
                     scale = max(degrees.values()) or 1.
                     weights = {j: (degrees[j] / scale) ** self.prm['beta']
                                if scale else 1.0 for j in nbrs}

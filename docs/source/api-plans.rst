@@ -52,8 +52,16 @@ Replay the plan on the same reference graph in the same node order.
 A plan from ``optimize`` supplies its edge mapping, measurement options, seed, trial
 count, aggregation rule, connectivity rule, observation scope and
 backend. Pass ``metrics`` and ``scenarios`` again. The default score is the largest component,
-using weak connectivity on a directed graph. When all scenarios on
-a digraph run lateral movement, the default is ``reached``. For mixed
+using weak connectivity on a directed graph. Set ``connectivity_kind="strong"``
+to use mutually reachable groups for component scores, ``connectivity``
+constraints and ``disconnected`` observations. A plan retains that choice
+on replay. Individual scores can override it in ``measure_options``.
+
+For a directional score, put ``direction`` under its name in
+``measure_options``. The optimizer uses its own ``direction`` to choose
+between maximization and minimization. See :ref:`direction-options`.
+
+When all scenarios on a digraph run lateral movement, the default is ``reached``. For mixed
 scenarios choose a common metric such as ``reachable_pairs``. See
 :doc:`graph-support` for supported policies and connectivity requirements.
 

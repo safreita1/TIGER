@@ -7,6 +7,7 @@ from itertools import combinations, permutations
 from numbers import Integral, Real
 import networkx as nx
 
+from graph_tiger._direction import largest_component as _largest_component
 from graph_tiger._edge_fields import attribute_source, validated_graph
 
 
@@ -15,18 +16,34 @@ cache_graph_dir = os.path.join(os.path.expanduser('~'), '.graph_tiger', 'dataset
 # An unrelated package can also create site-packages/datasets.
 graph_dir = bundled_graph_dir if os.path.isfile(bundled_graph_dir + 'ky2.txt') else cache_graph_dir
 
-def graph_loader(graph_type, simple=False, largest_component=False, **kwargs):
+def graph_loader(graph_type, simple=False, largest_component=False, connectivity_kind='weak',
+                 remove_self_loops=False, **kwargs):
     """
     Load a dataset, generated graph or toy graph with all components by default.
 
     :param graph_type: a key from get_graph_options(), such as 'ER', 'p4' or 'oregon_1'
     :param simple: collapse parallel links, recording their count in multiplicity
     :param largest_component: keep the largest component (weak for directed graphs), breaking ties by node order
-    :param kwargs: named inputs for the selected generator, such as n, p and seed for ER
-    :return: NetworkX Graph, DiGraph for ENT, or MultiGraph for parallel bridges unless simple=True
+    :param connectivity_kind: weak or strong when selecting the largest directed component
+    :param remove_self_loops: remove links from a node to itself while retaining all nodes
+    :param kwargs: directed=True retains arcs on directed datasets. Other named inputs for the selected generator, such as n, p and seed for ER
+    :return: NetworkX Graph, DiGraph for directed sources, or MultiGraph for parallel bridges unless simple=True
     """
     if not isinstance(largest_component, bool):
         raise ValueError('largest_component must be a boolean')
+
+    if not isinstance(remove_self_loops, bool):
+        raise TypeError('remove_self_loops must be a boolean')
+    if not largest_component and connectivity_kind != 'weak':
+        raise ValueError('connectivity_kind requires largest_component=True')
+    if graph_type in datasets or graph_type in custom:
+        directed = kwargs.pop('directed', False)
+        if not isinstance(directed, bool):
+            raise TypeError('directed must be a boolean')
+        if directed and graph_type not in ('p2p_gnuetella08', 'cit_hep_th', 'wiki_vote', 'email_eu_all'):
+            raise ValueError(f'{graph_type} has no directed data')
+        if kwargs:
+            raise TypeError(f'unknown loader options: {sorted(kwargs)}')
 
     if graph_type in models.keys():
         graph = models[graph_type](**kwargs)
@@ -34,7 +51,7 @@ def graph_loader(graph_type, simple=False, largest_component=False, **kwargs):
     elif graph_type in datasets:
         if graph_type in graph_urls:
             download_dataset(graph_type)
-        graph = datasets[graph_type]()
+        graph = datasets[graph_type](directed=True) if directed else datasets[graph_type]()
 
     elif graph_type in custom.keys():
         graph = custom[graph_type]()
@@ -42,9 +59,10 @@ def graph_loader(graph_type, simple=False, largest_component=False, **kwargs):
     else:
         raise ValueError("Graph not supported. Select from one of the following graphs: {}".format(get_graph_options()))
 
-    if largest_component and graph:
-        components = nx.weakly_connected_components if graph.is_directed() else nx.connected_components
-        graph = graph.subgraph(max(components(graph), key=len)).copy()
+    if remove_self_loops:
+        graph.remove_edges_from(list(nx.selfloop_edges(graph)))
+    if largest_component:
+        graph = graph.subgraph(_largest_component(graph, connectivity_kind)).copy()
 
     if simple and graph.is_multigraph():
         projected = nx.Graph(graph)
@@ -456,16 +474,24 @@ def as_733():
     return nx.convert_node_labels_to_integers(graph)
 
 
-def p2p_gnuetella08():
+def _read_arcs(filename, directed):
+    if not isinstance(directed, bool):
+        raise TypeError('directed must be a boolean')
+    graph = nx.read_edgelist(graph_dir + filename, create_using=nx.DiGraph())
+    return graph if directed else graph.to_undirected()
+
+
+def p2p_gnuetella08(directed=False):
     """
     Load the Gnutella file-sharing network.
 
     Source: https://snap.stanford.edu/data/p2p-Gnutella08.html
 
-    :return: undirected NetworkX graph
+    :param directed: retain original arc directions
+    :return: NetworkX DiGraph if directed, otherwise Graph
     """
 
-    return nx.read_edgelist(graph_dir + "p2p-Gnutella08.txt", create_using=nx.DiGraph()).to_undirected()
+    return _read_arcs("p2p-Gnutella08.txt", directed)
 
 
 def ca_grqc():
@@ -480,40 +506,43 @@ def ca_grqc():
     return nx.read_edgelist(graph_dir + "ca-GrQc.txt")
 
 
-def cit_hep_th():
+def cit_hep_th(directed=False):
     """
     Load the high-energy physics theory citation network.
 
     Source: https://snap.stanford.edu/data/cit-HepTh.html
 
-    :return: undirected NetworkX graph
+    :param directed: retain original arc directions
+    :return: NetworkX DiGraph if directed, otherwise Graph
     """
 
-    return nx.read_edgelist(graph_dir + "cit-HepTh.txt", create_using=nx.DiGraph()).to_undirected()
+    return _read_arcs("cit-HepTh.txt", directed)
 
 
-def wiki_vote():
+def wiki_vote(directed=False):
     """
     Load the Wikipedia voting network.
 
     Source: https://snap.stanford.edu/data/wiki-Vote.html
 
-    :return: undirected NetworkX graph
+    :param directed: retain original arc directions
+    :return: NetworkX DiGraph if directed, otherwise Graph
     """
 
-    return nx.read_edgelist(graph_dir + "wiki-Vote.txt", create_using=nx.DiGraph()).to_undirected()
+    return _read_arcs("wiki-Vote.txt", directed)
 
 
-def email_eu_all():
+def email_eu_all(directed=False):
     """
     Load the email network of a European research institution.
 
     Source: https://snap.stanford.edu/data/email-EuAll.html
 
-    :return: undirected NetworkX graph
+    :param directed: retain original arc directions
+    :return: NetworkX DiGraph if directed, otherwise Graph
     """
 
-    return nx.read_edgelist(graph_dir + "email-EuAll.txt", create_using=nx.DiGraph()).to_undirected()
+    return _read_arcs("email-EuAll.txt", directed)
 
 
 def dblp():

@@ -72,9 +72,8 @@ def test_normalized_measures():
     assert np.isclose(run_measure(graph, 'natural_connectivity', normalized=True, raw=True), 1)
     with np.testing.assert_raises_regex(TypeError, 'normalized'):
         run_measure(graph, 'diameter', normalized='False')
-    for invalid in [nx.DiGraph(), nx.empty_graph(1, create_using=nx.DiGraph)]:
-        with np.testing.assert_raises_regex(ValueError, 'at least two vertices'):
-            run_measure(invalid, 'spectral_radius', normalized=True)
+    for trivial in [nx.DiGraph(), nx.empty_graph(1, create_using=nx.DiGraph)]:
+        assert run_measure(trivial, 'spectral_radius', normalized=True) == 0
     for invalid in [nx.MultiGraph(), nx.Graph([(0, 0)])]:
         with np.testing.assert_raises_regex(ValueError, 'simple undirected'):
             run_measure(invalid, 'spectral_radius', normalized=True)

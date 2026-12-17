@@ -31,7 +31,10 @@ below before comparing results with 0.8.0.
 
 ### Graph input checks
 
-- Use `directed=True` with `get_measures`, `get_attack_methods` and `get_defense_methods` to discover directed support. PageRank follows arcs, component sizes use weak connectivity and route measures count ordered pairs.
+- Use `directed=True` with `get_measures`, `get_attack_methods` and `get_defense_methods` to discover directed support. Route measures count ordered pairs.
+- Choose `direction` for centralities, policies, directed cuts, distances and local load sharing. Use `connectivity_kind="strong"` for component scores, plan constraints and largest-component selection. Plans retain this choice on replay.
+- Count directed spanning trees with `root` and `direction`. Directed radius and eccentricity require reachability from the relevant vertex. Directed line rankings ignore isolated vertices. Normalized component size is one for a singleton.
+- Preserve data direction with `directed=True` on `p2p_gnuetella08`, `cit_hep_th`, `email_eu_all` and `wiki_vote`. Set `remove_self_loops=True` to retain vertices while dropping loops. Bundled drawings show arrowheads.
 - Directed graphs support fixed plans, mixed scenarios, all three rewiring modes, failures, attack and defense simulations, voter updates and cascades. Directed swaps preserve both in-degree and out-degree.
 - NetShield and symmetric spectral methods require undirected graphs. NetGel, NetMelt and directed eigenvector rankings check strong connectivity at selection time. The line graph uses unit weights.
 - `ER`, `GNM`, `SBM` and `DCSBM` accept `directed=True`. `SWAP` follows the input graph’s direction.

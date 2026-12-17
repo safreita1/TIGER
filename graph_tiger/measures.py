@@ -5,7 +5,7 @@ import numpy as np
 import networkx as nx
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 
-from graph_tiger._direction import fully_connected
+from graph_tiger._direction import fully_connected, oriented
 from graph_tiger._edge_fields import validated_graph
 from graph_tiger.indices import _electrical
 from graph_tiger.utils import (
@@ -129,8 +129,6 @@ def _run_score(graph, measure, options, fields, backend, seed, raw, reference, c
 
     if reference is not None:
         # Observations record undefined scores without interrupting later steps.
-        if not graph and measure in ('node_connectivity', 'edge_connectivity'):
-            return 0 if options.get('normalized') else None
         if measure in ('diameter', 'average_distance') and (not graph or not fully_connected(graph)):
             return None
     args = graph, measure, options, fields, backend, seed, raw, reference, cache
@@ -220,8 +218,6 @@ def _normalized(graph, options, role=None, directed=False):
     if directed and graph.is_directed():
         if graph.is_multigraph() or nx.number_of_selfloops(graph):
             raise ValueError('directed measures require a simple graph without loops')
-        if flag and len(graph) < 2:
-            raise ValueError('normalized directed scores require at least two vertices')
     if flag:
         if (graph.is_directed() and not directed) or graph.is_multigraph() or nx.number_of_selfloops(graph):
             raise ValueError('normalized scores require a simple undirected graph without loops')
@@ -289,7 +285,8 @@ def get_measures(include_options=False, directed=False):
         raise TypeError('directed must be a boolean')
     from graph_tiger._metrics import DIRECTED, names
     keys = sorted(names()) if include_options else list(measures)
-    return [name for name in keys if not directed or name in DIRECTED]
+    return [name for name in keys if not directed or
+            (name in DIRECTED and (include_options or name != 'number_spanning_trees'))]
 
 
 '''
@@ -320,6 +317,8 @@ def node_connectivity(graph, **kwargs):
 
     graph = _measure_input(graph, 'node_connectivity', kwargs)
     normalized = _normalized(graph, kwargs, directed=True)
+    if not graph:
+        return 0 if normalized else None
     if graph.is_directed():
         if len(graph) < 2 or not nx.is_strongly_connected(graph):
             return 0
@@ -352,6 +351,8 @@ def edge_connectivity(graph, **kwargs):
 
     graph = _measure_input(graph, 'edge_connectivity', kwargs)
     normalized = _normalized(graph, kwargs, directed=True)
+    if not graph:
+        return 0 if normalized else None
     if graph.is_directed() and (len(graph) < 2 or not nx.is_strongly_connected(graph)):
         return 0
     if normalized:
@@ -573,6 +574,7 @@ def largest_connected_component(graph, **kwargs):
     Count vertices in the largest connected component.
 
     :param graph: undirected graph or simple directed graph on the CPU
+    :param connectivity_kind: weak (default) or strong on directed graphs
     :param normalized: divide by the observed node count
     :param min_gpu_nodes: ignored for this measure. Automatic selection always uses the CPU.
     :return: by default, integer number of vertices
@@ -580,7 +582,7 @@ def largest_connected_component(graph, **kwargs):
     graph = _measure_input(graph, 'largest_connected_component', kwargs)
     normalized = _normalized(graph, kwargs, directed=True)
     size = get_largest_component_size(
-        graph, backend=kwargs.get('backend', 'cpu'),
+        graph, backend=kwargs.get('backend', 'cpu'), connectivity_kind=kwargs.get('connectivity_kind', 'weak'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes', 1000)
     )
     return _value(size / len(graph), kwargs) if normalized and graph else size
@@ -647,7 +649,7 @@ def spectral_radius(graph, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kw
     graph, fields = _in_bound_units(graph, kwargs, 'strength')
     if graph.is_directed():
         value = _directed_radius(graph, fields)
-        return _value(value / (len(graph) - 1) if normalized else value, kwargs)
+        return _value(value / max(1, len(graph) - 1) if normalized else value, kwargs)
     lam = get_adjacency_spectrum(
         graph, edge_fields=fields, k=1, which='LA', eigvals_only=True, backend=kwargs['backend'],
         min_gpu_nodes=min_gpu_nodes,
@@ -884,8 +886,10 @@ def num_spanning_trees(graph, k=np.inf, log=False, weight_unit=None, **kwargs):
     """
     Multiply the nonzero Laplacian eigenvalues and divide by the number of vertices on a connected graph :cite:`baras2009efficient,ellens2013graph`.
 
-    :param graph: undirected NetworkX graph
-    :param k: number of retained eigenvalues, including the zero mode. Infinity keeps all modes.
+    :param graph: undirected graph or directed graph with a specified root
+    :param root: root of a directed spanning tree
+    :param direction: out from the root (default) or in toward the root
+    :param k: number of retained eigenvalues for an undirected graph. Infinity keeps all modes.
     :param log: compute the natural logarithm directly from a grounded determinant
     :param normalized: divide the log count by the node count. Requires log=True.
     :param weight_unit: positive conductance unit for a normalized weighted log count
@@ -894,6 +898,15 @@ def num_spanning_trees(graph, k=np.inf, log=False, weight_unit=None, **kwargs):
     if weight_unit is not None:
         kwargs['weight_unit'] = weight_unit
     graph = _measure_input(graph, 'number_spanning_trees', kwargs, k=k, log=log)
+    if graph.is_directed():
+        graph = oriented(graph, kwargs.get('direction'), 'out')
+        value = _electrical(graph, 'log_spanning_trees', kwargs['edge_fields'].get('conductance'),
+                            normalized=kwargs.get('normalized', False), weight_unit=weight_unit, root=kwargs['root'])
+        if not log:
+            value = np.exp(value) if value is not None else 0.
+            if 'conductance' not in kwargs['edge_fields'] and np.isfinite(value):
+                value = round(value)
+        return _value(value, kwargs) if value is not None else None
     if log:
         value = _electrical(graph, 'log_spanning_trees', kwargs['edge_fields'].get('conductance'),
                             normalized=kwargs.get('normalized', False), weight_unit=weight_unit)

@@ -7,7 +7,7 @@ from numbers import Integral, Real
 import networkx as nx
 import numpy as np
 
-from graph_tiger._direction import fully_connected, components
+from graph_tiger._direction import check_direction, components
 from graph_tiger._edge_fields import require_undirected
 from graph_tiger.indices import cut_indices, _resistance_decrease
 from graph_tiger.measures import (measures, _DIRECTED_MEASURES, _GPU_CAPABLE_MEASURES, _in_bound_units,
@@ -36,39 +36,42 @@ COMPARISONS = ROUTES | {'resistance_decrease', 'reachable_pair_retention', 'refe
 DIRECTED = _DIRECTED_MEASURES | DEMAND | (COMPARISONS - {'resistance_decrease'}) | {
     'specified_pair_reachability', 'modularity', 'disjoint_paths', 'vertex_score', 'edge_score',
     'binary_connectivity', 'reachable_pairs', 'component_count', 'radius', 'eccentricity', 'boundary_size',
-    'fault_tolerant_routes', 'alternative_betweenness', 'subgraph_size'
+    'fault_tolerant_routes', 'alternative_betweenness', 'subgraph_size', 'number_spanning_trees',
+    'conductance', 'edge_expansion'
 }
 DIRECTED.update(key for key, (name, _) in ALIASES.items() if name in DIRECTED)
 
 
 # Options specific to each score. An asterisk marks a required argument.
 _OPTIONS = {
-    'number_spanning_trees': 'k log weight_unit', 'effective_resistance': 'k source target',
+    'number_spanning_trees': 'k log weight_unit root direction', 'effective_resistance': 'k source target',
     'algebraic_connectivity': 'laplacian', 'spectral_gap': 'relative',
     'average_vertex_betweenness': 'k', 'average_edge_betweenness': 'k',
     'natural_connectivity': 'k', 'spectral_scaling': 'k', 'generalized_robustness_index': 'k',
     'diameter': 'distance_block_size', 'average_distance': 'distance_block_size',
     'average_inverse_distance': 'distance_block_size',
     'triangle_support': '*edge normalized', 'specified_pair_reachability': '*pairs',
-    'disjoint_paths': '*source *target kind', 'eccentricity': '*node',
+    'disjoint_paths': '*source *target kind', 'eccentricity': '*node direction',
     'alternative_betweenness': 'node edge *k q normalized n_jobs',
     'vertex_score': '*node *kind', 'edge_score': '*edge *kind',
-    'modularity': '*communities', 'boundary_size': '*group', 'conductance': 'group limit',
+    'modularity': '*communities', 'boundary_size': '*group direction', 'conductance': 'group limit direction',
     'subgraph_size': '*kind *k', 'fault_tolerant_routes': '*hops *failures limit',
-    'radius': '', 'relative_conductance': 'weight_bound',
-    'component_count': 'normalized', 'reachable_pairs': 'normalized',
+    'radius': 'direction', 'largest_connected_component': 'connectivity_kind', 'binary_connectivity': 'connectivity_kind',
+    'relative_conductance': 'weight_bound',
+    'component_count': 'normalized connectivity_kind', 'reachable_pairs': 'normalized',
     'bridges': 'normalized', 'articulation_points': 'normalized',
     'retained_efficiency': 'block_size', 'detour_fraction': 'stretch block_size'
 }
 _OPTIONS.update(dict.fromkeys(CUTS, 'limit'))
+_OPTIONS['edge_expansion'] += ' direction'
 _OPTIONS['vertex_integrity'] += ' normalized'
 _OPTIONS.update(dict.fromkeys(DEMAND, '*trips routes blocked_nodes blocked_edges node_capacity shared_capacity'))
 _CENTRALITY = {
-    'degree': '', 'core': '', 'strength': 'normalized weight_bound',
-    'harmonic': 'normalized ideal_efficiency sources',
-    'eigenvector': 'max_iter tol nstart sum_one',
-    'katz': 'alpha beta max_iter tol nstart normalized sum_one',
-    'pagerank': 'alpha personalization max_iter tol nstart dangling',
+    'degree': 'direction', 'core': '', 'strength': 'normalized weight_bound direction',
+    'harmonic': 'normalized ideal_efficiency sources direction',
+    'eigenvector': 'max_iter tol nstart sum_one direction',
+    'katz': 'alpha beta max_iter tol nstart normalized sum_one direction',
+    'pagerank': 'alpha personalization max_iter tol nstart dangling direction',
     'betweenness': 'k normalized endpoints'
 }
 _CORE = {'normalized', 'weight_bound', 'ideal_efficiency', 'min_gpu_nodes'}
@@ -110,6 +113,8 @@ def _arguments(name, options):
                 allowed.update(('normalized', 'k'))
             elif kind not in ('degree', 'product', 'sum', 'min', 'max'):
                 raise ValueError('unknown edge score')
+            else:
+                allowed.add('direction')
         elif kind not in _CENTRALITY:
             raise ValueError('unknown vertex score')
         else:
@@ -136,6 +141,20 @@ def validate(graph, name, options, fields, backend):
     if backend not in ('auto', 'cpu', 'gpu'):
         raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
     _arguments(name, options)
+    if 'connectivity_kind' in options:
+        components(graph, options['connectivity_kind'])
+    if 'direction' in options:
+        total = (name in ('edge_score', 'conductance', 'boundary_size', 'edge_expansion')
+                 or options.get('kind') in ('degree', 'strength'))
+        check_direction(graph, options['direction'], total)
+    if name == 'number_spanning_trees':
+        if graph.is_directed():
+            if options.get('root') is None:
+                raise ValueError('directed spanning trees require a root')
+            if options.get('k', math.inf) != math.inf:
+                raise ValueError('directed spanning trees require an exact calculation without k')
+        elif 'root' in options:
+            raise ValueError('root requires a directed graph')
     for key in ('log', 'normalized', 'relative', 'sum_one', 'endpoints', 'shared_capacity'):
         if key in options and not isinstance(options[key], (bool, np.bool_)):
             raise TypeError(f'{key} must be a boolean')
@@ -316,6 +335,11 @@ def calculate(graph, name, options, fields, backend, seed, raw, reference, cache
         return cache[key][name]
     if name in COMPARISONS:
         return _comparison(graph, reference, name, fields)
+    if name == 'edge_expansion' and graph.is_directed():
+        from graph_tiger.structure import _cut_ratio
+        if not graph:
+            return None
+        return _cut_ratio(graph, None, options.get('limit', 16), fields, options.get('direction', 'total'), True)
     if name in CUTS:
         limit = options.get('limit', 16)
         if not graph:
@@ -326,7 +350,7 @@ def calculate(graph, name, options, fields, backend, seed, raw, reference, cache
         return value / len(graph) if options.get('normalized') else value
     if name in structural_scores:
         if name in ('vertex_score', 'edge_score', 'alternative_betweenness', 'eccentricity',
-                    'modularity', 'boundary_size', 'conductance', 'weighted_transitivity'):
+                    'modularity', 'boundary_size', 'conductance', 'weighted_transitivity', 'radius'):
             options = dict(options, edge_fields=fields)
         if name == 'alternative_betweenness' or options.get('kind') == 'betweenness':
             options = dict(options, seed=seed)
@@ -337,18 +361,13 @@ def calculate(graph, name, options, fields, backend, seed, raw, reference, cache
         scaled, roles = _in_bound_units(graph, options, 'conductance')
         total = measures['effective_resistance'](scaled, raw=True, edge_fields=roles, backend=backend)
         return (len(graph) - 1) / total if len(graph) > 1 and math.isfinite(total) else None
-    if name == 'radius':
-        if not graph or not fully_connected(graph):
-            return None
-        paths = nx.all_pairs_dijkstra_path_length(graph, weight=fields.get('distance'))
-        return min(max(row.values()) for _, row in paths)
     n = len(graph)
     if name == 'reachable_pairs':
         count = _pairs(graph)
         pairs = n * (n - 1) if graph.is_directed() else n * (n - 1) // 2
         return count / pairs if options.get('normalized') and n > 1 else count
     if name == 'component_count':
-        count = sum(1 for _ in components(graph))
+        count = sum(1 for _ in components(graph, options.get('connectivity_kind', 'weak')))
         if options.get('normalized'):
             return (count - 1) / (n - 1) if n > 1 else None
         return count

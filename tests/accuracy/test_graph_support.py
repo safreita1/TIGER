@@ -18,10 +18,10 @@ from graph_tiger.optimization import optimize
 DIRECTED = {'spectral_radius', 'average_distance', 'diameter', 'average_inverse_distance',
             'average_vertex_betweenness', 'average_edge_betweenness', 'node_connectivity',
             'edge_connectivity', 'largest_connected_component', 'average_clustering_coefficient'}
-UNDIRECTED_METRICS = (set(measures.measures) - DIRECTED) | {
+UNDIRECTED_METRICS = (set(measures.measures) - DIRECTED - {'number_spanning_trees'}) | {
     'triangle_support', 'weighted_transitivity', 'normalized_laplacian_connectivity', 'transitivity',
-    'conductance', 'edge_expansion', 'toughness', 'vertex_integrity', 'scattering_number',
-    'vertex_tenacity', 'pair_resistance', 'log_spanning_trees', 'resistance_decrease', 'bridges',
+    'toughness', 'vertex_integrity', 'scattering_number',
+    'vertex_tenacity', 'pair_resistance', 'resistance_decrease', 'bridges',
     'articulation_points', 'relative_spectral_gap', 'relative_conductance'
 }
 ROLES = dict(distance='length', strength='traffic', conductance='wire', probability='chance',
@@ -59,7 +59,9 @@ def policy_error(graph, name):
     if graph.is_directed():
         if name in ('ns_node', 'ns_line_edge'):
             return 'undirected'
-        if name in ('netmelt_edge', 'add_edge_netgel', 'eig_node', 'eig_line_edge', 'add_edge_eig'):
+        if name == 'eig_line_edge':
+            return None if graph.size() and nx.is_strongly_connected(nx.line_graph(graph)) else 'connected'
+        if name in ('netmelt_edge', 'add_edge_netgel', 'eig_node', 'add_edge_eig'):
             if not nx.is_strongly_connected(graph):
                 return 'connected'
     elif name in ('netmelt_edge', 'add_edge_netgel') and not nx.is_connected(graph):
@@ -74,7 +76,7 @@ def reachable(graph):
 def test_direction_checked_at_entry():
     g, _, _ = network('strong', 'plain')
     for name in set(measures.measures) - DIRECTED:
-        with np.testing.assert_raises_regex(ValueError, 'undirected'):
+        with np.testing.assert_raises_regex(ValueError, 'root' if name == 'number_spanning_trees' else 'undirected'):
             measures.measures[name](g)
     for names, registry, run in [(['ns_node', 'ns_line_edge'], attacks.methods, attacks.run_attack_method),
                                  (['ns_node'], defenses.methods, defenses.run_defense_method)]:
@@ -124,9 +126,11 @@ def checks(g, fields, attrs):
     yield 'generator', 'rewired_graph', None, lambda: graphs.rewired_graph(
         g, seed=4, edge_fields=fields, edge_attributes=attrs)
     for name in measures.measures:
-        reject = undirected if name not in DIRECTED else None
-        yield 'measure', name, reject, lambda: measures.run_measure(g, name, **opts)
-        scale = dict(normalized=True)
+        tree = directed and name == 'number_spanning_trees'
+        reject = undirected if name not in DIRECTED and not tree else None
+        params = {'root': 0} if tree else {}
+        yield 'measure', name, reject, lambda: measures.run_measure(g, name, **params, **opts)
+        scale = dict(normalized=True, **params)
         if name == 'average_inverse_distance':
             scale['ideal_efficiency'] = 1.
         role = {'average_distance': 'distance', 'diameter': 'distance', 'spectral_radius': 'strength',
@@ -177,7 +181,7 @@ def checks(g, fields, attrs):
     for kind in ('core', 'shell', 'truss', 'vertex', 'edge'):
         yield 'subgraph_size', kind, None if kind in ('core', 'shell') else undirected, lambda: structure.subgraph_size(g, kind, 2)
     yield 'structure', 'modularity', None, lambda: structure.modularity(g, [{0, 1, 2}, {3, 4, 5, 6}], **opts)
-    yield 'structure', 'conductance', undirected, lambda: structure.conductance(g, [0, 1], **opts)
+    yield 'structure', 'conductance', None, lambda: structure.conductance(g, [0, 1], **opts)
     yield 'structure', 'alternative_betweenness', None, lambda: structure.alternative_betweenness(
         g, k=2, node=1, **opts)
     yield 'structure', 'fault_tolerant_routes', None, lambda: structure.fault_tolerant_routes(g, 7, 1)
@@ -263,10 +267,12 @@ def checks(g, fields, attrs):
                 pair_resistance=dict(source=0, target=6))
     if 'conductance' in fields:
         args['relative_conductance'] = dict(weight_bound=3)
+    if directed:
+        args.update(number_spanning_trees=dict(root=0), log_spanning_trees=dict(root=0))
     extra = ('reachable_pair_retention reachable_pairs operating_fraction component_count delivered lost_demand '
              'reachable_demand delivery_fraction retained_efficiency detour_fraction detection_delay edge_expansion '
              'toughness vertex_integrity scattering_number vertex_tenacity pair_resistance log_spanning_trees '
-             'resistance_decrease radius bridges articulation_points relative_spectral_gap relative_conductance '
+             'resistance_decrease bridges articulation_points relative_spectral_gap relative_conductance '
              'operating_edge_fraction available_capacity_fraction reference_pair_fraction reachable_pair_fraction '
              'reference_efficiency_ratio').split()
     for name in [*measures.measures, *structure.structural_scores, *extra]:
@@ -286,9 +292,12 @@ def check_value(g, fields, family, name, result):
         status = result['cases'][0]['status'][name]
         assert status == ('undefined' if value is None else 'infinite' if np.isinf(value) else 'ok')
         if not connected:
-            if name in ('radius', 'eccentricity', 'relative_conductance', 'resistance_decrease'):
+            if name in ('radius', 'eccentricity'):
+                sources = g if name == 'radius' else [1]
+                assert (value is not None) == any(len(nx.descendants(g, u)) == len(g) - 1 for u in sources)
+            if name in ('relative_conductance', 'resistance_decrease'):
                 assert value is None
-            if name == 'log_spanning_trees':
+            if name == 'log_spanning_trees' and len(nx.descendants(g, 0)) < len(g) - 1:
                 assert value == -np.inf
             if name == 'pair_resistance':
                 assert value == np.inf
@@ -304,7 +313,9 @@ def check_value(g, fields, family, name, result):
             if name in ('average_distance', 'diameter', 'spectral_scaling', 'generalized_robustness_index'):
                 assert result is None
                 return 'undefined'
-            if name in ('algebraic_connectivity', 'number_spanning_trees', 'node_connectivity', 'edge_connectivity'):
+            if name == 'number_spanning_trees':
+                assert (result > 0) == (len(nx.descendants(g, 0)) == len(g) - 1)
+            if name in ('algebraic_connectivity', 'node_connectivity', 'edge_connectivity'):
                 assert result == 0
             if name == 'effective_resistance':
                 assert result == np.inf
@@ -511,7 +522,7 @@ def test_scores_during_simulation():
                                                           edge_attributes=attrs or None))):
                 config = dict(runs=1, steps=1, robust_measure=name, edge_fields=fields, seed=8, **settings)
                 if g.is_directed() and name not in DIRECTED:
-                    with np.testing.assert_raises_regex(ValueError, 'undirected'):
+                    with np.testing.assert_raises_regex(ValueError, 'root' if name == 'number_spanning_trees' else 'undirected'):
                         cls(g, **config)
                 else:
                     scores = cls(g, **config).run_simulation()

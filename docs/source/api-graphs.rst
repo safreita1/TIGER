@@ -5,6 +5,11 @@ Graphs and datasets API
 
 ``graph_tiger.graphs``
 
+Use ``directed=True`` with the four :doc:`directed datasets <catalog>` to
+retain arc directions. Set ``remove_self_loops=True`` to drop loops before
+component selection. With ``largest_component=True``, directed graphs use
+weak components unless you specify ``connectivity_kind="strong"``.
+
 Each loader key identifies a dataset, a toy network or a rule for
 generating a network. Print ``get_graph_options()`` to see the keys by category.
 Pass one of these case-sensitive keys to ``graph_loader``. Some older

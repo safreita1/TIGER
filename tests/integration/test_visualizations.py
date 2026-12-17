@@ -178,6 +178,22 @@ def test_bundled_layout_preserves_node_labels():
     assert edges.x.min() == 0 and edges.x.max() == 2
 
 
+def test_directed_arrows():
+    from matplotlib.quiver import Quiver
+    from graph_tiger.simulations import _draw_arrows
+
+    fig, ax = plt.subplots()
+    try:
+        # A path and its reverse need distinguishable arrowheads on the same curve.
+        path = np.array([[0., 0.], [.5, .4], [1., 1.], [np.nan, np.nan]])
+        _draw_arrows(ax, np.vstack((path, path[-2::-1], path[-1])), 'gray', .8)
+        arrows, = [artist for artist in ax.collections if isinstance(artist, Quiver)]
+        assert arrows.U[0] > 0 > arrows.U[1] and arrows.V[0] > 0 > arrows.V[1]
+        assert arrows.X[0] > arrows.X[1]
+    finally:
+        plt.close(fig)
+
+
 def test_influence_plot_preserves_results():
     from graph_tiger.influence import Influence
 
@@ -300,6 +316,7 @@ def main():
     test_simulation_examples_run_the_requested_interventions()
     test_experiment_plots_include_initial_state()
     test_bundled_layout_preserves_node_labels()
+    test_directed_arrows()
     test_influence_plot_preserves_results()
     test_animation()
     test_transition()

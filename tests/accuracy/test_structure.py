@@ -50,7 +50,7 @@ def test_structural_scores_and_replay():
                    disjoint_paths=dict(source=0, target=1),
                    fault_tolerant_routes=dict(hops=2, failures=1))
     expected = dict(binary_connectivity=1, largest_component_fraction=1, specified_pair_reachability=1,
-                    eccentricity=2, vertex_score=2/3, edge_score=1/3, alternative_betweenness=.5,
+                    eccentricity=2, radius=2, vertex_score=2/3, edge_score=1/3, alternative_betweenness=.5,
                     modularity=0, boundary_size=2, subgraph_size=4, disjoint_paths=2,
                     fault_tolerant_routes=1, transitivity=0, conductance=.5,
                     triangle_support=0, weighted_transitivity=0, normalized_laplacian_connectivity=1)

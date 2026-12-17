@@ -64,6 +64,13 @@ For example, use ``ky2`` to study pipe connections or ``ca_grqc`` for
 coauthorship. Check the component count and preprocessing before you
 compare a result with the source data.
 
+The four datasets below that record ordered pairs default to undirected
+graphs. Use ``directed=True`` to distinguish who sent a message, cast a
+vote or made a citation. To drop loops without discarding isolated
+vertices, set ``remove_self_loops=True``. For example,
+``graph_loader("wiki_vote", directed=True, remove_self_loops=True)``
+keeps the direction of each vote.
+
 NetworkX supplies the karate club graph. For the other networks, TIGER
 downloads missing files from its repository. The counts below include
 all components after the listed preprocessing.
@@ -96,15 +103,15 @@ all components after the listed preprocessing.
    <tr><td><code>p2p_gnuetella08</code></td><td>Gnutella file sharing</td>
    <td><a href="https://snap.stanford.edu/data/p2p-Gnutella08.html" aria-label="Stanford SNAP dataset for Gnutella file sharing">Stanford SNAP</a></td>
    <td>6,301</td><td>20,777</td><td>2</td>
-   <td>Uses the August 8, 2002 snapshot. Treats host connections as undirected.</td></tr>
+   <td>August 8, 2002 snapshot. Use <code>directed=True</code> for host-to-host arcs.</td></tr>
    <tr><td><code>wiki_vote</code></td><td>Wikipedia adminship votes</td>
    <td><a href="https://snap.stanford.edu/data/wiki-Vote.html" aria-label="Stanford SNAP dataset for Wikipedia adminship votes">Stanford SNAP</a></td>
    <td>7,115</td><td>100,762</td><td>24</td>
-   <td>Treats votes as undirected links between users.</td></tr>
+   <td>Use <code>directed=True</code> for voter to candidate.</td></tr>
    <tr><td><code>email_eu_all</code></td><td>Email at a European research institution</td>
    <td><a href="https://snap.stanford.edu/data/email-EuAll.html" aria-label="Stanford SNAP dataset for Email at a European research institution">Stanford SNAP</a></td>
    <td>265,214</td><td>365,570</td><td>15,836</td>
-   <td>Treats messages as undirected links between email addresses.</td></tr>
+   <td>Use <code>directed=True</code> for sender to recipient.</td></tr>
    <tr><td><code>enron_email</code></td><td>Enron email</td>
    <td><a href="https://snap.stanford.edu/data/email-Enron.html" aria-label="Stanford SNAP dataset for Enron email">Stanford SNAP</a></td>
    <td>36,692</td><td>183,831</td><td>1,065</td>
@@ -128,7 +135,7 @@ all components after the listed preprocessing.
    <tr><td><code>cit_hep_th</code></td><td>High-energy physics theory citations</td>
    <td><a href="https://snap.stanford.edu/data/cit-HepTh.html" aria-label="Stanford SNAP dataset for High-energy physics theory citations">Stanford SNAP</a></td>
    <td>27,770</td><td>352,324</td><td>143</td>
-   <td>Treats citations as undirected links between papers.</td></tr>
+   <td>Use <code>directed=True</code> for citing to cited paper.</td></tr>
    </tbody></table></div>
 
 The `dataset manifest <guide-results/manifest.json>`_ records file

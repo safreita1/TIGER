@@ -29,15 +29,19 @@ See :ref:`how the choice of population affects a score <structural-scores>`.
    * - Metric
      - Required inputs and conventions
    * - ``binary_connectivity``, ``largest_component_fraction``
-     - No arguments. The first returns one for a nonempty connected graph.
+     - Use ``connectivity_kind`` for directed components. The first returns one for a nonempty connected graph.
        The second divides the largest component size by the observed order.
        Both return zero on an empty graph.
    * - ``specified_pair_reachability``
      - ``pairs`` of endpoints or triples with nonnegative demand. Zero
        total demand gives an undefined value.
-   * - ``disjoint_paths``, ``eccentricity``
+   * - ``disjoint_paths``
      - Supply ``source`` and ``target`` for path count. Use ``kind='vertex'``
-       or ``'edge'``. Eccentricity takes ``node`` and requires connectivity.
+       or ``'edge'``.
+   * - ``eccentricity``, ``radius``
+     - Eccentricity needs a ``node`` that can reach every other vertex.
+       Radius takes the minimum over all such vertices. Use ``direction="in"``
+       to follow paths ending at the vertex.
    * - ``vertex_score``, ``edge_score``
      - Supply a ``node`` or ``edge`` and ``kind``. See the choices below.
    * - ``alternative_betweenness``
@@ -104,12 +108,32 @@ It could connect directly to three other stations, so its degree
 centrality is 2/3. Check how each score below relates to the count
 it starts from.
 
-For a **directed graph**, degree centrality uses total degree divided by
-2(n − 1). Normalized strength uses the same divisor times the strength
-bound. Each incoming and outgoing arc counts once. Harmonic centrality
-uses paths *to* the vertex. Eigenvector, Katz and PageRank receive
-contributions through incoming arcs. For betweenness, use the
-:ref:`ordered-pair divisors <directed-measure-rules>`.
+In a **directed graph**, a node can have up to n − 1 incoming and
+n − 1 outgoing links. Degree centrality divides by n − 1 with
+``direction="in"`` or ``"out"`` and by 2(n − 1) with the default
+``"total"``. A mapped strength replaces each count with a sum of
+weights, so weighted degree centrality can exceed one. For a bounded
+score use ``kind="strength"``, ``normalized=True`` and a
+``weight_bound``. This divides the sum by the corresponding degree
+limit times the weight bound. Edge scores use the chosen direction
+at both endpoints.
+
+Harmonic centrality uses paths *to* the vertex. Eigenvector, Katz
+and PageRank receive contributions through incoming arcs. For these
+four scores, ``direction="out"`` computes the score with all arcs
+reversed. Betweenness uses :ref:`ordered pairs <directed-measure-rules>`.
+Eccentricity and radius follow outgoing paths by default. Choose
+``"in"`` to measure distances to the vertex. Radius is the smallest
+finite eccentricity, or ``None`` if no vertex qualifies.
+
+A group boundary counts
+`arcs crossing in either direction <https://networkx.org/documentation/stable/reference/algorithms/generated/networkx.algorithms.cuts.cut_size.html>`_
+by default. Conductance divides this count by the smaller of the two
+sides’ total degrees. With ``"in"`` or ``"out"``, divide the chosen
+crossing count by the corresponding degree sum of the selected group.
+A zero denominator gives ``None``. Edge expansion divides the crossing
+count by the group size and minimizes over nonempty groups of at most
+half the graph. A mapped strength weights each arc in these calculations.
 
 These bounds use a simple, undirected graph with n vertices and unit
 edges. A missing target gives ``None``. For the centralities below,

@@ -41,7 +41,10 @@ default 20% margin, a node with five neighbors can carry six units.
 
 For a weighted network, ``edge_fields={'strength': 'traffic'}`` replaces
 degree with the sum of incident traffic in the initial load and sharing
-rule. An explicit ``initial_load`` overrides the default loads.
+rule. On a directed graph, ``direction`` selects incoming (``"in"``),
+outgoing (``"out"``) or all incident links (``"total"``, the default).
+Load always moves along outgoing links. An explicit ``initial_load``
+overrides the default loads.
 
 How neighbors share load
 ~~~~~~~~~~~~~~~~~~~~~~~~

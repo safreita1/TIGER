@@ -114,7 +114,7 @@ Straight versus bundled edges
        Path(sim.save_dir).mkdir(parents=True, exist_ok=True)
        sim.run_simulation()
        plt.close(&quot;all&quot;)
-       print("Saved plots in", sim.save_dir)</code></pre><p>This compact example supplies spring positions; the figures use saved ForceAtlas2 positions. In either case, positions stay fixed and the two settings save into separate directories. Bundled edges currently require consecutive integer node labels aligned with graph iteration order. Use straight edges when the graph has arbitrary or reordered labels.</p></details>
+       print("Saved plots in", sim.save_dir)</code></pre><p>This compact example supplies spring positions; the figures use saved ForceAtlas2 positions. In either case, positions stay fixed and the two settings save into separate directories. On directed graphs, arrowheads follow each bundled curve. Opposite arcs have separate arrowheads. Use straight edges to trace individual links in a dense bundle.</p></details>
 
 Use straight links to check whether two sites are connected. For a
 map of travel times, :doc:`label the links <drawing-networks>`.

@@ -143,7 +143,7 @@ class Diffusion(Simulation):
 
             if get_attack_category(self.prm['method']) == 'node':
                 self.vaccinated = set(run_attack_method(
-                    self.graph, self.prm['method'], self.prm['k'],
+                    self.graph, self.prm['method'], self.prm['k'], direction=self._policy_direction('method'),
                     seed=self.get_random_seed(), backend=self.prm['backend'],
                     edge_fields=self.edge_fields,
                     min_gpu_nodes=self.prm['min_gpu_nodes']
@@ -152,7 +152,7 @@ class Diffusion(Simulation):
 
             elif get_attack_category(self.prm['method']) == 'edge':
                 edge_info = run_attack_method(
-                    self.graph, self.prm['method'], self.prm['k'],
+                    self.graph, self.prm['method'], self.prm['k'], direction=self._policy_direction('method'),
                     seed=self.get_random_seed(), backend=self.prm['backend'],
                     edge_fields=self.edge_fields,
                     min_gpu_nodes=self.prm['min_gpu_nodes']
@@ -166,7 +166,7 @@ class Diffusion(Simulation):
 
             if get_defense_category(self.prm['method']) == 'edge':
                 edge_info = run_defense_method(
-                    self.graph, self.prm['method'], self.prm['k'],
+                    self.graph, self.prm['method'], self.prm['k'], direction=self._policy_direction('method'),
                     seed=self.get_random_seed(), backend=self.prm['backend'],
                     edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                     min_gpu_nodes=self.prm['min_gpu_nodes']

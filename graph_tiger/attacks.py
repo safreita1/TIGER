@@ -5,7 +5,7 @@ from itertools import combinations
 import numpy as np
 from scipy.sparse.linalg import eigsh
 
-from graph_tiger._direction import check_policy, components, policy_keys
+from graph_tiger._direction import check_policy, components, degree_view, oriented, policy_keys
 from graph_tiger._edge_fields import require_undirected, degree_factors, normalized_strength, validated_graph
 from graph_tiger.simulations import Simulation
 from graph_tiger.measures import _betweenness_samples, _edge_betweenness
@@ -18,18 +18,19 @@ from graph_tiger.utils import (
 from graph_tiger.edge_manipulation import get_edge_netmelt, _apply_defense_step
 
 
-def _component_status(original, current):
-    groups = sorted(components(current), key=len, reverse=True)
+def _component_status(original, current, connectivity_kind):
+    groups = sorted(components(current, connectivity_kind), key=len, reverse=True)
     colors = np.linspace(0.15, 1., len(groups), endpoint=False)
     status = {node: color for group, color in zip(groups, colors) for node in group}
     return [status.get(node, 1.) for node in original]
 
 
 def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
-                      min_gpu_nodes=None, edge_fields=None):
+                      min_gpu_nodes=None, edge_fields=None, direction=None):
     """
     Rank targets for removal without changing the input graph.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph. NetShield requires undirected edges.
     :param method: key from get_attack_methods()
     :param k: nonnegative number of targets, at most the available count
@@ -52,7 +53,8 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
     if approx is not None and method not in ('ib_node', 'rb_node', 'ib_edge', 'rb_edge'):
         raise ValueError('approx requires a betweenness attack')
     graph, fields = validated_graph(graph, edge_fields)
-    check_policy(graph, method, fields)
+    check_policy(graph, method, fields, direction)
+    options = {} if direction is None else {'direction': direction}
     if k == 0 and method == 'netmelt_edge':
         return methods[method](graph, k, edge_fields=fields)
     if k == 0:
@@ -69,8 +71,8 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
         return methods[method](graph, k, rng=rng)
     if '_line_edge' in method:
         if method == 'deg_line_edge':
-            return methods[method](graph, k)
-        return methods[method](graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes)
+            return methods[method](graph, k, **options)
+        return methods[method](graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes, **options)
 
     if ((method.startswith(('ib_', 'rb_')) and 'distance' in fields)
             or (method in ['pr_node', 'eig_node'] and 'strength' in fields)):
@@ -84,9 +86,9 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
 
     if method in ['ns_node', 'pr_node', 'eig_node']:
         return methods[method](graph, k, backend=backend, edge_fields=fields,
-                               min_gpu_nodes=min_gpu_nodes)
+                               min_gpu_nodes=min_gpu_nodes, **options)
 
-    return methods[method](graph, k, edge_fields=fields)
+    return methods[method](graph, k, edge_fields=fields, **options)
 
 
 def _top_nodes(graph, centrality, k):
@@ -222,10 +224,11 @@ def _pagerank(graph, backend, min_gpu_nodes, edge_fields=None):
     return nx.pagerank(graph, alpha=0.85, tol=1e-10, max_iter=500, weight=key, **dispatch)
 
 
-def get_node_pr(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None):
+def get_node_pr(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None, direction=None):
     """
     Select up to k nodes for removal using PageRank :cite:`page1999pagerank`.
 
+    :param direction: incoming (in, default) or outgoing (out) on a directed graph
     :param graph: simple Graph or DiGraph
     :param k: number of nodes to attack
 
@@ -233,6 +236,7 @@ def get_node_pr(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None)
     """
 
     graph, edge_fields = validated_graph(graph, edge_fields)
+    graph = oriented(graph, direction)
     centrality = _pagerank(graph, backend, min_gpu_nodes, edge_fields)
     nodes = _top_nodes(graph, centrality, k)
 
@@ -275,10 +279,11 @@ def _eigenvector_centrality(graph, backend, min_gpu_nodes, edge_fields=None):
         return _principal_centrality(graph, backend, min_gpu_nodes, edge_fields)
 
 
-def get_node_eig(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None):
+def get_node_eig(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None, direction=None):
     """
     Select up to k nodes for removal using eigenvector centrality.
 
+    :param direction: incoming (in, default) or outgoing (out) on a directed graph
     :param graph: simple Graph or DiGraph
     :param k: number of nodes to attack
     :return: a list of nodes to attack
@@ -286,16 +291,18 @@ def get_node_eig(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None
 
     graph, edge_fields = validated_graph(graph, edge_fields)
     check_policy(graph, 'eig_node', edge_fields)
+    graph = oriented(graph, direction)
     centrality = _eigenvector_centrality(graph, backend, min_gpu_nodes, edge_fields)
     nodes = _top_nodes(graph, centrality, k)
 
     return nodes
 
 
-def get_node_id(graph,  k=3, edge_fields=None):
+def get_node_id(graph,  k=3, edge_fields=None, direction=None):
     """
     Select up to k nodes for removal using initial degree :cite:`beygelzimer2005improving`.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of nodes to attack
 
@@ -303,16 +310,17 @@ def get_node_id(graph,  k=3, edge_fields=None):
     """
 
     graph, edge_fields = validated_graph(graph, edge_fields)
-    centrality = dict(graph.degree(weight=(edge_fields or {}).get('strength')))
+    centrality = dict(degree_view(graph, direction)(weight=(edge_fields or {}).get('strength')))
     nodes = heapq.nlargest(k, centrality, key=centrality.get)
 
     return nodes
 
 
-def get_node_rd(graph, k=3, edge_fields=None):
+def get_node_rd(graph, k=3, edge_fields=None, direction=None):
     """
     Select up to k nodes for removal using recalculated degree :cite:`beygelzimer2005improving`.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of nodes to attack
 
@@ -323,7 +331,7 @@ def get_node_rd(graph, k=3, edge_fields=None):
 
     nodes = []
     for _ in range(k):
-        u = get_node_id(graph_, k=1, edge_fields=edge_fields)[0]
+        u = get_node_id(graph_, k=1, edge_fields=edge_fields, direction=direction)[0]
 
         nodes.append(u)
         graph_.remove_node(u)
@@ -436,10 +444,11 @@ def get_edge_line_ns(graph, k=3, backend='cpu', min_gpu_nodes=None):
     )
 
 
-def get_edge_line_pr(graph, k=3, backend='cpu', min_gpu_nodes=None):
+def get_edge_line_pr(graph, k=3, backend='cpu', min_gpu_nodes=None, direction=None):
     """
     Treat each edge as a node in the line graph, then select edges using PageRank :cite:`tong2012gelling`.
 
+    :param direction: incoming (in, default) or outgoing (out) on a directed graph
     :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
 
@@ -448,14 +457,15 @@ def get_edge_line_pr(graph, k=3, backend='cpu', min_gpu_nodes=None):
     line_graph = _line_graph(graph)
 
     return get_node_pr(
-        line_graph, k=k, backend=backend, min_gpu_nodes=min_gpu_nodes
+        line_graph, k=k, direction=direction, backend=backend, min_gpu_nodes=min_gpu_nodes
     )
 
 
-def get_edge_line_eig(graph, k=3, backend='cpu', min_gpu_nodes=None):
+def get_edge_line_eig(graph, k=3, backend='cpu', min_gpu_nodes=None, direction=None):
     """
     Treat each edge as a node in the line graph, then select edges using eigenvector centrality :cite:`tong2012gelling`.
 
+    :param direction: incoming (in, default) or outgoing (out) on a directed graph
     :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
 
@@ -464,14 +474,15 @@ def get_edge_line_eig(graph, k=3, backend='cpu', min_gpu_nodes=None):
     line_graph = _line_graph(graph)
 
     return get_node_eig(
-        line_graph, k=k, backend=backend, min_gpu_nodes=min_gpu_nodes
+        line_graph, k=k, direction=direction, backend=backend, min_gpu_nodes=min_gpu_nodes
     )
 
 
-def get_edge_line_deg(graph, k=3):
+def get_edge_line_deg(graph, k=3, direction=None):
     """
     Treat each edge as a node in the line graph, then select edges using degree :cite:`tong2012gelling`.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
 
@@ -479,13 +490,14 @@ def get_edge_line_deg(graph, k=3):
     """
     line_graph = _line_graph(graph)
 
-    return get_node_id(line_graph, k=k)
+    return get_node_id(line_graph, k=k, direction=direction)
 
 
-def get_edge_id(graph, k=3, edge_fields=None):
+def get_edge_id(graph, k=3, edge_fields=None, direction=None):
     """
     Rank edges for removal by initial endpoint degree products :cite:`holme2002attack`.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
 
@@ -494,17 +506,18 @@ def get_edge_id(graph, k=3, edge_fields=None):
 
     graph, edge_fields = validated_graph(graph, edge_fields)
     key = (edge_fields or {}).get('strength')
-    degree = degree_factors(graph, key)
+    degree = degree_factors(graph, key, direction)
     centrality = {(u, v): degree[u] * degree[v] for u, v in graph.edges}
     edges = heapq.nlargest(k, centrality, key=centrality.get)
 
     return edges
 
 
-def get_edge_rd(graph, k=3, edge_fields=None):
+def get_edge_rd(graph, k=3, edge_fields=None, direction=None):
     """
     Rank edges for removal by recalculated endpoint degree products :cite:`holme2002attack`.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of edges to attack
 
@@ -515,7 +528,7 @@ def get_edge_rd(graph, k=3, edge_fields=None):
 
     edges = []
     for _ in range(k):
-        u, v = get_edge_id(graph_, k=1, edge_fields=edge_fields)[0]
+        u, v = get_edge_id(graph_, k=1, edge_fields=edge_fields, direction=direction)[0]
 
         edges.append((u, v))
         graph_.remove_edge(u, v)
@@ -716,7 +729,7 @@ class Attack(Simulation):
             from graph_tiger.defenses import get_defense_category, run_defense_method
 
             defense = run_defense_method(
-                self.graph_, self.prm['defense'], self.prm['k_d'],
+                self.graph_, self.prm['defense'], self.prm['k_d'], direction=self._policy_direction('defense'),
                 seed=self.get_random_seed(), backend=self.prm['backend'],
                 edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                 min_gpu_nodes=self.prm['min_gpu_nodes']
@@ -730,7 +743,7 @@ class Attack(Simulation):
 
         if attack_seed is not None:
             self.attacked = run_attack_method(
-                self.graph_, self.prm['attack'], self.prm['steps'],
+                self.graph_, self.prm['attack'], self.prm['steps'], direction=self._policy_direction('attack'),
                 approx=self.prm['attack_approx'], seed=attack_seed,
                 backend=self.prm['backend'],
                 edge_fields=self.edge_fields,
@@ -758,7 +771,7 @@ class Attack(Simulation):
         if get_attack_category(self.prm['attack']) == 'node':
             failed.difference_update(self.protected)
         self.sim_info[step] = {
-            'status': _component_status(self.graph, self.graph_),
+            'status': _component_status(self.graph, self.graph_, self.connectivity_kind),
             'failed': len(failed),
             'blocked': len(attempted) - len(failed),
             'failed_edges': attempted if get_attack_category(self.prm['attack']) == 'edge' else [],

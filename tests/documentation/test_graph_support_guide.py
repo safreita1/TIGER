@@ -15,7 +15,8 @@ def test_graph_support_guide():
             assert '``' + name + '``' in guide, name
     tables = guide.split('   * - ')
     for registry in (measures.get_measures, attacks.get_attack_methods, defenses.get_defense_methods):
-        directed = set(registry(directed=True))
+        directed = set(registry(directed=True, include_options=True) if registry is measures.get_measures
+                       else registry(directed=True))
         for name in registry():
             row = next(part for part in tables if '``' + name + '``' in part.splitlines()[0])
             direction = 'Both' if name in directed else 'Undirected'

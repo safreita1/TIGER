@@ -190,7 +190,7 @@ def resistance_estimates(graph, edges, probes=30, seed=None, modes=0, edge_field
                 log_tree_gain=np.log1p(gain * resistance))
 
 
-def _electrical(graph, name, weight, source=None, target=None, normalized=False, weight_unit=None):
+def _electrical(graph, name, weight, source=None, target=None, normalized=False, weight_unit=None, root=None):
     if weight_unit is not None:
         if (name != 'log_spanning_trees' or not normalized or not weight or isinstance(weight_unit, bool)
                 or not isinstance(weight_unit, Real) or not math.isfinite(weight_unit) or weight_unit <= 0):
@@ -205,6 +205,9 @@ def _electrical(graph, name, weight, source=None, target=None, normalized=False,
         if source == target:
             return 0.
         graph = graph.subgraph(nx.node_connected_component(graph, source))
+    elif graph.is_directed():
+        if root not in graph or len(nx.descendants(graph, root)) != len(graph) - 1:
+            return -math.inf
     elif not nx.is_connected(graph):
         return -math.inf
     if len(graph) == 1:
@@ -222,7 +225,15 @@ def _electrical(graph, name, weight, source=None, target=None, normalized=False,
         value = math.fsum(log_ratio(data[weight]) for _, _, data in graph.edges(data=True))
         return value / len(graph) if normalized else value
     fields = {'conductance': weight} if weight else None
-    matrix = get_laplacian(graph, fields)[:-1, :-1].tocsc()
+    if graph.is_directed():
+        # Directed matrix-tree theorem. Delete the root from the in-degree Laplacian.
+        from scipy.sparse.csgraph import laplacian
+        from graph_tiger.utils import _sparse_matrix
+
+        keep = np.array([v != root for v in graph])
+        matrix = laplacian(_sparse_matrix(graph, weight)).tocsr()[keep][:, keep].tocsc()
+    else:
+        matrix = get_laplacian(graph, fields)[:-1, :-1].tocsc()
     factor = splu(matrix, permc_spec='MMD_AT_PLUS_A')
     if name == 'log_spanning_trees':
         value = float(np.log(np.abs(factor.U.diagonal())).sum())

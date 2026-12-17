@@ -201,9 +201,9 @@ different groups have no route between them. See
 :ref:`how disconnected graphs affect measures <components-and-singletons>`.
 
 A **self-loop** joins a node to itself. Use ``nx.number_of_selfloops(graph)``
-to count them. If your analysis requires a graph without loops, the
-:ref:`dataset catalog <using-an-empirical-graph>` shows how to remove them
-without losing any nodes.
+to count them. Pass ``remove_self_loops=True`` to ``graph_loader`` to
+drop loops and keep every node. The :doc:`dataset catalog <catalog>`
+lists which sources support ``directed=True``.
 
 .. _graph-direction:
 

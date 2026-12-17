@@ -3,7 +3,7 @@ import networkx as nx
 from collections import defaultdict
 from itertools import combinations, permutations
 
-from graph_tiger._direction import check_policy, components, policy_keys
+from graph_tiger._direction import check_policy, components, degree_view, oriented, policy_keys
 from graph_tiger._edge_fields import attribute_source, degree_factors, validated_graph
 from graph_tiger.graphs import graph_loader
 from graph_tiger.simulations import Simulation
@@ -21,12 +21,13 @@ from graph_tiger.attacks import _eigenvector_centrality, _pagerank
 
 
 def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
-                       min_gpu_nodes=None, excluded=None, edge_fields=None, edge_attributes=None):
+                       min_gpu_nodes=None, excluded=None, edge_fields=None, edge_attributes=None, direction=None):
     """
     Select sites to protect or propose link edits without changing the input graph.
     Missing links follow graph node order for seeded draws and centrality ties.
     Apply a sequence of rewires in order on a working copy.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph. NetShield requires undirected edges.
     :param method: key from get_defense_methods()
     :param k: nonnegative budget, bounded by available targets or missing links
@@ -48,7 +49,7 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
         raise ValueError('k must be a nonnegative integer')
 
     graph, fields = validated_graph(graph, edge_fields)
-    check_policy(graph, method, fields)
+    check_policy(graph, method, fields, direction)
     category = get_defense_category(method)
     if k == 0:
         if method == 'add_edge_netgel':
@@ -59,7 +60,7 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     if category == 'node' and k > len(graph):
         raise ValueError('k exceeds the number of available nodes')
 
-    options = {}
+    options = {} if direction is None else {'direction': direction}
     if category == 'edge' and excluded:
         edge_key = tuple if graph.is_directed() else frozenset
         options['excluded'] = {edge_key(edge) for edge in excluded}
@@ -75,7 +76,7 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
     if category == 'node':
         from graph_tiger.attacks import run_attack_method
 
-        return run_attack_method(graph, method, k, seed=seed, backend=backend,
+        return run_attack_method(graph, method, k, seed=seed, backend=backend, direction=direction,
                                  min_gpu_nodes=min_gpu_nodes, edge_fields=fields)
 
     if method in ['add_edge_random', 'rewire_edge_random', 'rewire_edge_random_neighbor',
@@ -145,10 +146,11 @@ def get_node_ns(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_f
     )
 
 
-def get_node_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_fields=None):
+def get_node_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_fields=None, direction=None):
     """
     Select up to k nodes for protection using PageRank :cite:`page1999pagerank`.
 
+    :param direction: incoming (in, default) or outgoing (out) on a directed graph
     :param graph: simple Graph or DiGraph
     :param k: number of nodes to defend
 
@@ -157,14 +159,15 @@ def get_node_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_f
     """
 
     return get_node_pr_attack(
-        graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes, edge_fields=edge_fields
+        graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes, edge_fields=edge_fields, direction=direction
     )
 
 
-def get_node_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_fields=None):
+def get_node_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_fields=None, direction=None):
     """
     Select up to k nodes for protection using eigenvector centrality.
 
+    :param direction: incoming (in, default) or outgoing (out) on a directed graph
     :param graph: simple Graph or DiGraph
     :param k: number of nodes to defend
     :param seed: accepted for compatibility with other policies. This ranking is deterministic.
@@ -172,7 +175,7 @@ def get_node_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, edge_
     """
 
     return get_node_eig_attack(
-        graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes, edge_fields=edge_fields
+        graph, k, backend=backend, min_gpu_nodes=min_gpu_nodes, edge_fields=edge_fields, direction=direction
     )
 
 
@@ -214,30 +217,32 @@ def get_node_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     )
 
 
-def get_node_id(graph, k=3, edge_fields=None):
+def get_node_id(graph, k=3, edge_fields=None, direction=None):
     """
     Select up to k nodes for protection using initial degree :cite:`holme2002attack`.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of nodes to defend
 
     :return: a list of nodes to defend
     """
 
-    return get_node_id_attack(graph, k, edge_fields=edge_fields)
+    return get_node_id_attack(graph, k, edge_fields=edge_fields, direction=direction)
 
 
-def get_node_rd(graph, k=3, edge_fields=None):
+def get_node_rd(graph, k=3, edge_fields=None, direction=None):
     """
     Select up to k nodes for protection using recalculated degree :cite:`holme2002attack`.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of nodes to defend
 
     :return: a list of nodes to defend
     """
 
-    return get_node_rd_attack(graph, k, edge_fields=edge_fields)
+    return get_node_rd_attack(graph, k, edge_fields=edge_fields, direction=direction)
 
 
 def get_node_rnd(graph, k=3, rng=None):
@@ -262,10 +267,11 @@ def _nonedges(graph, excluded):
 
 
 def get_central_edges(graph, k, method='eig', backend='cpu',
-                      min_gpu_nodes=None, excluded=None, edge_fields=None):
+                      min_gpu_nodes=None, excluded=None, edge_fields=None, direction=None):
     """
     Rank missing links by the product of their endpoint scores.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of edges to add
     :param method: eig for eigenvector centrality, pr for PageRank or deg for degree
@@ -274,13 +280,13 @@ def get_central_edges(graph, k, method='eig', backend='cpu',
 
     graph, edge_fields = validated_graph(graph, edge_fields)
     if method == 'pr':
-        centrality = _pagerank(graph, backend, min_gpu_nodes, edge_fields)
+        centrality = _pagerank(oriented(graph, direction), backend, min_gpu_nodes, edge_fields)
     elif method == 'eig':
         check_policy(graph, 'add_edge_eig', edge_fields)
-        centrality = _eigenvector_centrality(graph, backend, min_gpu_nodes, edge_fields)
+        centrality = _eigenvector_centrality(oriented(graph, direction), backend, min_gpu_nodes, edge_fields)
     elif method == 'deg':
         key = (edge_fields or {}).get('strength')
-        centrality = degree_factors(graph, key)
+        centrality = degree_factors(graph, key, direction)
     else:
         raise ValueError("central edge method '{}' is not implemented".format(method))
 
@@ -294,10 +300,11 @@ def get_central_edges(graph, k, method='eig', backend='cpu',
     return sorted(candidates, key=lambda edge: -round(float(score[edge]), 7))[:k]
 
 
-def add_edge_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, excluded=None, edge_fields=None):
+def add_edge_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, excluded=None, edge_fields=None, direction=None):
     """
     Rank missing links by the product of endpoint PageRank scores :cite:`tong2012gelling`.
 
+    :param direction: incoming (in, default) or outgoing (out) on a directed graph
     :param graph: simple Graph or DiGraph
     :param k: number of edges to add
     :param seed: accepted for compatibility with other policies. This ranking is deterministic.
@@ -306,17 +313,18 @@ def add_edge_pr(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, exclud
 
     info = defaultdict(list)
     info['added'] = get_central_edges(
-        graph, k, method='pr', backend=backend, excluded=excluded, edge_fields=edge_fields,
+        graph, k, method='pr', backend=backend, excluded=excluded, edge_fields=edge_fields, direction=direction,
         min_gpu_nodes=min_gpu_nodes
     )
 
     return info
 
 
-def add_edge_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, excluded=None, edge_fields=None):
+def add_edge_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, excluded=None, edge_fields=None, direction=None):
     """
     Rank missing links by the product of endpoint eigenvector scores :cite:`tong2012gelling`.
 
+    :param direction: incoming (in, default) or outgoing (out) on a directed graph
     :param graph: simple Graph or DiGraph
     :param k: number of edges to add
     :param seed: accepted for compatibility with other policies. This ranking is deterministic.
@@ -325,7 +333,7 @@ def add_edge_eig(graph, k=3, seed=None, backend='cpu', min_gpu_nodes=None, exclu
 
     info = defaultdict(list)
     info['added'] = get_central_edges(
-        graph, k, method='eig', backend=backend, excluded=excluded, edge_fields=edge_fields,
+        graph, k, method='eig', backend=backend, excluded=excluded, edge_fields=edge_fields, direction=direction,
         min_gpu_nodes=min_gpu_nodes
     )
 
@@ -350,17 +358,18 @@ def add_edge_netgel(graph, k=3, excluded=None, edge_fields=None, edge_attributes
     return info
 
 
-def add_edge_degree(graph, k=3, excluded=None, edge_fields=None):
+def add_edge_degree(graph, k=3, excluded=None, edge_fields=None, direction=None):
     """
     Rank missing links by the product of endpoint degrees :cite:`tong2012gelling`.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of edges to add
     :return: a dictionary of the edges to be 'added'
     """
 
     info = defaultdict(list)
-    info['added'] = get_central_edges(graph, k, method='deg', excluded=excluded, edge_fields=edge_fields)
+    info['added'] = get_central_edges(graph, k, method='deg', excluded=excluded, edge_fields=edge_fields, direction=direction)
 
     return info
 
@@ -397,10 +406,11 @@ def _add_link(graph, edge, info, resolve):
         info['attributes'].append(data)
 
 
-def add_edge_pref(graph, k=3, excluded=None, edge_fields=None, edge_attributes=None):
+def add_edge_pref(graph, k=3, excluded=None, edge_fields=None, edge_attributes=None, direction=None):
     """
     Join the lowest-degree available pairs :cite:`beygelzimer2005improving`.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of edges to add
     :return: a dictionary of the edges to be 'added'
@@ -418,7 +428,7 @@ def add_edge_pref(graph, k=3, excluded=None, edge_fields=None, edge_attributes=N
         if len(available) == 0:
             raise ValueError('k exceeds the number of available nonedges')
 
-        degree = dict(graph_.degree(weight=strength))
+        degree = dict(degree_view(graph_, direction)(weight=strength))
         edge = min(available, key=lambda e: (degree[e[0]] + degree[e[1]],
                                              max(degree[e[0]], degree[e[1]]),
                                              order[e[0]], order[e[1]]))
@@ -520,10 +530,11 @@ def _replacements(graph, removed, anchor, excluded):
     return [edge for edge in pairs if not graph.has_edge(*edge) and key(edge) not in unavailable]
 
 
-def rewire_edge_pref(graph, k=3, rng=None, excluded=None, edge_fields=None, edge_attributes=None):
+def rewire_edge_pref(graph, k=3, rng=None, excluded=None, edge_fields=None, edge_attributes=None, direction=None):
     """
     Detaches a neighbor of a highest-degree node and reconnects that neighbor elsewhere.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of edges to rewire
     :param rng: optional NumPy random generator
@@ -542,7 +553,7 @@ def rewire_edge_pref(graph, k=3, rng=None, excluded=None, edge_fields=None, edge
         if len(nodes) == 0:
             raise ValueError('not enough edges are available for rewiring')
 
-        u = max(nodes, key=dict(graph_.degree(weight=strength)).get)
+        u = max(nodes, key=dict(degree_view(graph_, direction)(weight=strength)).get)
         nbrs = list(graph_.neighbors(u))
         nbr = nbrs[int(rng.choice(len(nbrs)))]
         removed = (u, nbr)
@@ -562,10 +573,11 @@ def rewire_edge_pref(graph, k=3, rng=None, excluded=None, edge_fields=None, edge
     return info
 
 
-def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None, edge_fields=None, edge_attributes=None):
+def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None, edge_fields=None, edge_attributes=None, direction=None):
     """
     Disconnects the higher-degree endpoint and reconnects the other endpoint randomly.
 
+    :param direction: in or out on a digraph. Degree rankings also accept total (default).
     :param graph: simple Graph or DiGraph
     :param k: number of edges to rewire
     :param rng: optional NumPy random generator
@@ -586,11 +598,13 @@ def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None, edge_fields=None, 
     idx = rng.choice(len(edges), k, replace=False)
     selected = [edges[i] for i in np.atleast_1d(idx)]
 
+    degree = degree_view(graph_, direction)
     for u, v in selected:
-        if graph_.degree(u, weight=strength) == graph_.degree(v, weight=strength):
+        du, dv = degree(u, weight=strength), degree(v, weight=strength)
+        if du == dv:
             anchor = (u, v)[int(rng.choice(2))]
         else:
-            anchor = v if graph_.degree(u, weight=strength) > graph_.degree(v, weight=strength) else u
+            anchor = v if du > dv else u
         removed = (u, v)
         graph_.remove_edge(*removed)
 
@@ -724,7 +738,7 @@ class Defense(Simulation):
         # Apply the disruption before choosing any edge response.
         if self.prm['attack'] is not None and self.prm['k_a'] > 0:
             self.attacked = run_attack_method(
-                self.graph_, self.prm['attack'], self.prm['k_a'],
+                self.graph_, self.prm['attack'], self.prm['k_a'], direction=self._policy_direction('attack'),
                 approx=self.prm['attack_approx'], seed=self.get_random_seed(),
                 backend=self.prm['backend'],
                 edge_fields=self.edge_fields,
@@ -743,7 +757,7 @@ class Defense(Simulation):
         # defended nodes or edges
         if self.prm['defense'] is not None and self.prm['k_d'] > 0:
             self.protected = run_defense_method(
-                self.graph_, self.prm['defense'], self.prm['k_d'],
+                self.graph_, self.prm['defense'], self.prm['k_d'], direction=self._policy_direction('defense'),
                 seed=self.get_random_seed(), backend=self.prm['backend'],
                 edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
                 min_gpu_nodes=self.prm['min_gpu_nodes'], excluded=failed_edges
@@ -772,9 +786,9 @@ class Defense(Simulation):
             self.sim_info[step] = {'measure': measure}
             return
 
-        lcc = max(map(len, components(self.graph_)), default=0)
+        lcc = max(map(len, components(self.graph_, self.connectivity_kind)), default=0)
         self.sim_info[step] = {
-            'status': _component_status(self.graph, self.graph_),
+            'status': _component_status(self.graph, self.graph_, self.connectivity_kind),
             'failed': len(self.graph) - lcc,
             'failed_edges': self.failed_edges,
             'measure': measure,

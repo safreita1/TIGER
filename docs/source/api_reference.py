@@ -22,6 +22,8 @@ MEASURE_KEYS = {fn.__name__: key for key, fn in measures.items()}
 # The same keyword has the same meaning across modules unless its docstring
 # gives a more specific definition. Missing descriptions fail the build.
 COMMON = {
+    'direction': 'Degree and strength use total, in or out. PageRank and eigenvector rankings use in or out. Transfers follow the original arcs.',
+    'connectivity_kind': 'Weak ignores arc direction for grouping. Strong requires mutual reachability on a directed graph.',
     'graph': 'NetworkX graph to analyze. See Graph support by operation for direction and connectivity.',
     'backend': 'Use cpu, gpu or auto for supported operations. Explicit GPU requests require a compatible device.',
     'min_gpu_nodes': 'Minimum graph order for automatic GPU selection. None uses the threshold for the operation.',
@@ -73,17 +75,17 @@ TYPES = {
             'retirement_cap case offset fa_iter'),
     'number': ('radius p b c d beta r l tol rtol timeout intensity stretch overload_tolerance max_val '
                'weight_bound weight_unit ideal_efficiency deadline servers steal detection'),
-    'bool': ('raw normalized relative log include_options directed use_gpu exact eigvals_only simple largest_component shared_capacity '
+    'bool': ('raw normalized relative log include_options directed use_gpu exact eigvals_only simple largest_component remove_self_loops shared_capacity '
              'gif_snaps gif_animation plot_transition'),
     'str': ('laplacian action aggregate allocation asset at attack backend budget_unit dataset defense direction disconnected '
             'edge_location graph_type kind measure method mode model node_capacity operation solver spend tie_break '
-            'which connectivity edge_style node_style robust_measure diffusion'),
+            'which connectivity connectivity_kind edge_style node_style robust_measure diffusion'),
     'mapping': ('capacities credentials edge_fields floors initial_load initial_state measure_options message_seeds numerics '
                 'positions reducers report sim_info plan kwargs options'),
     'iterable': ('args blocked_edges blocked_nodes candidates centers communities edges excluded group groups '
                  'initial_failures order pairs polygon priority regimes results seeds sizes theta trips weights '
                  'demand served durations targets'),
-    'node label': 'source target node',
+    'node label': 'source target node root',
     'array': 'lam u',
     'callable': 'fragility hazard',
     'str or mapping': 'hygiene',
@@ -144,10 +146,10 @@ def keyword_defaults(module, name):
         elif name != 'Simulation':
             options.update(normalized=False)
         if name in ('Attack', 'Defense', 'Cascading'):
-            options.update(robust_measure='largest_connected_component', attack_approx=None,
+            options.update(robust_measure='largest_connected_component', attack_approx=None, connectivity_kind='weak',
                            measure_options=None, weight_bound=None, ideal_efficiency=None, raw=False)
         if name in ('Attack', 'Defense', 'Cascading', 'Diffusion'):
-            options.update(edge_attributes=None)
+            options.update(edge_attributes=None, direction=None)
         if name == 'Defense':
             options.update(k_a=0)
         if name == 'Cascading':
@@ -161,7 +163,7 @@ def keyword_defaults(module, name):
         return dict(raw=False)
     options = dict(backend='cpu', min_gpu_nodes=None)
     if name == 'largest_connected_component':
-        return dict(backend='cpu', min_gpu_nodes=1000, raw=False)
+        return dict(backend='cpu', min_gpu_nodes=1000, raw=False, connectivity_kind='weak')
     options.update(edge_fields=None)
     if name in ('avg_distance', 'avg_inverse_distance', 'diameter'):
         options.update(distance_block_size=1024)
@@ -169,6 +171,8 @@ def keyword_defaults(module, name):
         options.update(seed=None)
     if name in ('algebraic_connectivity', 'effective_resistance', 'num_spanning_trees'):
         options.update(use_gpu=None)
+    if name == 'num_spanning_trees':
+        options.update(root=None, direction=None)
     if name not in ('spectral_scaling', 'generalized_robustness_index'):
         options.update(raw=False)
     return options
@@ -176,8 +180,7 @@ def keyword_defaults(module, name):
 
 # Bounds apply to the exact value on a simple, unweighted, undirected graph.
 # Keep the scale of the returned value separate from optional rescaling by hand.
-CUT = ('[0, n − 1]. Disconnected graphs and singletons give 0. Empty graphs raise NetworkXPointlessConcept '
-       'on a direct call and give None through the default dispatcher.',
+CUT = ('[0, n − 1]. Disconnected graphs and singletons give 0. Empty graphs give None.',
        'Divide by n − 1 for [0, 1]. Returns zero for fewer than two vertices. Weights do not affect cuts.')
 DISTANCE = ('A singleton gives 0. Empty gives None. Disconnected inputs raise NetworkXError on direct calls. '
             'Mapped distances have no fixed upper bound. For normalization, supply a common weight_bound b. '
@@ -211,11 +214,11 @@ SCALES = {
         'Scale weighted triangles by weight_bound instead of the largest observed strength. '
         'Requires a strength mapping and a positive ceiling. The range remains [0, 1].'),
     'largest_connected_component': (
-        '[1, n] for a nonempty graph, otherwise 0. Counts vertices in the largest weak component of a digraph.',
+        '[1, n] for a nonempty graph, otherwise 0. Counts vertices in the largest component, weak by default on digraphs.',
         'Divide by the observed order n for [1/n, 1] when n > 0. Empty graphs give 0.'),
     'spectral_radius': (
         '[0, n − 1] for n ≥ 1. Empty gives 0. Strength weights remove the fixed upper bound.',
-        'Divide by b(n − 1) for [0, 1] when n ≥ 2. Smaller undirected graphs give zero. '
+        'Divide by b(n − 1) for [0, 1] when n ≥ 2. Smaller graphs give zero. '
         'Use weight_bound b for mapped strengths, '
         'with b = 1 for unit strengths.'),
     'spectral_gap': (
@@ -239,7 +242,7 @@ SCALES = {
         'weight_bound b. This still uses the combinatorial Laplacian.'),
     'num_spanning_trees': (
         '[0, n^(n − 2)] for n ≥ 2. Zero for empty or disconnected graphs and one for a singleton. '
-        'A partial product has no such guarantee. Conductance weights can exceed the unweighted bound.',
+        'On a digraph, count trees growing out of the root by default. A partial product has no such guarantee. Conductance weights can exceed the unweighted bound.',
         'divide the natural logarithm by n. This requires <code>log=True</code>. The count itself has no normalized scale.'),
     'effective_resistance': (
         '[n − 1, (n³ − n)/6] when connected with n ≥ 2. Zero for n < 2 and infinity when disconnected. '
@@ -364,10 +367,6 @@ def render_entry(key, env, index, options):
     if name in SCALES:
         bounds, scale = SCALES[name]
         if module == 'measures' and name != 'odd_subgraph_centrality':
-            if name in ('avg_distance', 'avg_inverse_distance', 'diameter', 'spectral_radius', 'node_connectivity',
-                        'edge_connectivity', 'avg_vertex_betweenness', 'avg_edge_betweenness',
-                        'average_clustering_coefficient', 'largest_connected_component'):
-                scale += ' Normalization on a directed graph requires at least two vertices.'
             if 'param normalized' in fields:
                 scale = 'With <code>normalized=True</code>, ' + scale[0].lower() + scale[1:]
             else:

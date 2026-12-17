@@ -439,17 +439,19 @@ def _sparse_matrix(graph, weight):
 
 
 def get_largest_component_size(
-        graph, backend='auto', min_gpu_nodes=1000):
-    """Return the largest component size. Directed graphs use weak components on the CPU.
+        graph, backend='auto', min_gpu_nodes=1000, connectivity_kind='weak'):
+    """Return the largest component size. Directed graphs use weak or strong components on the CPU.
 
     Explicit GPU execution remains available for parity checks and future
     crossover calibration.  ``auto`` deliberately stays on NetworkX because
     measured GPU end-to-end time is slower through 20,000 nodes.
 
+    :param connectivity_kind: weak (default) or strong for digraphs
     :param min_gpu_nodes: ignored for this operation. Automatic selection always uses the CPU.
     :return: integer vertex count in [0, n], zero for an empty graph
     """
 
+    groups = components(graph, connectivity_kind)
     if graph.is_directed() and backend == 'gpu':
         raise ValueError('directed components require the CPU')
     if len(graph) == 0:
@@ -459,7 +461,7 @@ def get_largest_component_size(
         graph, backend=backend, k=1, min_gpu_nodes=min_gpu_nodes
     )['selected']
     if selected == 'cpu':
-        return len(max(components(graph), key=len))
+        return len(max(groups, key=len))
 
     import cupy as cp
     matrix = get_sparse_graph(graph).tocoo()

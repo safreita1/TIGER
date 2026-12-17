@@ -111,13 +111,15 @@ def normalized_strength(graph, key):
     return graph
 
 
-def degree_factors(graph, key):
+def degree_factors(graph, key, direction=None):
     """Scale endpoint degrees before multiplying them for a ranking."""
 
-    degree = dict(graph.degree(weight=key))
+    from graph_tiger._direction import degree_view
+
+    degree = dict(degree_view(graph, direction)(weight=key))
     scale = max(degree.values(), default=0)
     if not key or not scale or all(isinstance(d, Integral) for d in degree.values()):
         return degree
     if scale == np.inf:
-        return dict(normalized_strength(graph, key).degree(weight=key))
+        return dict(degree_view(normalized_strength(graph, key), direction)(weight=key))
     return {v: d / scale for v, d in degree.items()}

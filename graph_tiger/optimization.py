@@ -249,7 +249,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
              connectivity='allow', disconnected='by_measure', measure_options=None,
              scenarios=None, aggregate=None, at=None, seed=None, backend='cpu',
              max_evaluations=100000, numerics=None, trials=1, beam_width=10,
-             reducers=None, edge_fields=None, edge_attributes=None, floors=None, n_jobs=1):
+             reducers=None, edge_fields=None, edge_attributes=None, floors=None, n_jobs=1, connectivity_kind='weak'):
     """Select a replayable plan on a bounded simple graph.
 
     :param graph: simple Graph or DiGraph to preserve throughout the search.
@@ -269,6 +269,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     :param edge_fields: mapping from edge roles to graph attribute names
     :param edge_attributes: attribute mapping or function of two endpoints for new links
     :param floors: per-case minimum scores for selected plans
+    :param connectivity_kind: weak (default) or strong for directed components and constraints
     :param connectivity: allow, preserve or require
     :param disconnected: by_measure, raise or largest_component
     :param measure_options: keyword arguments per measure
@@ -379,7 +380,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     options = dict(metrics=[objective] + [key for key in (floors or {}) if key != name],
                    scenarios=scenarios, aggregate=aggregate, at=at, reducers=reducers,
                    edge_fields=fields, edge_attributes=edge_attributes,
-                   connectivity=connectivity, disconnected=disconnected,
+                   connectivity=connectivity, disconnected=disconnected, connectivity_kind=connectivity_kind,
                    measure_options=measure_options, seed=seed, backend=backend, trials=trials)
     sign = 1 if direction == 'maximize' else -1
     size = budget // cost
@@ -391,7 +392,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                     beam_width=beam_width if solver == 'beam' else None, floors=floors or {},
                     edge_fields=fields,
                     measure_options=measure_options or {}, backend=backend,
-                    connectivity=connectivity, disconnected=disconnected)
+                    connectivity=connectivity, disconnected=disconnected, connectivity_kind=connectivity_kind)
 
     def assess(item):
         _, actions = item

@@ -81,7 +81,8 @@ possible ordered pairs. With ``normalized=True``, divide edge
 betweenness by that count and vertex betweenness by *(n − 1)(n − 2)*.
 A vertex cannot be an endpoint of a trip it mediates.
 
-Component size, count and binary connectivity use weak components.
+Component size, count and binary connectivity use weak components by
+default. Use ``connectivity_kind="strong"`` to require mutual reachability.
 Node and edge connectivity count the fewest removals that break
 **strong** connectivity. Both are zero when a return route is already
 missing. The directed clustering coefficient uses
@@ -90,8 +91,17 @@ missing. The directed clustering coefficient uses
 The spectral radius is the maximum eigenvalue modulus. Its computation uses the
 strong components of the positive-strength graph. The normalized radius
 uses the same ceiling as the undirected formula, attained with both
-directions present at full strength. Other spectral measures require
-an undirected graph.
+directions present at full strength.
+
+A directed spanning tree connects one root to every other vertex
+along a unique directed path. Pass ``root`` to ``number_spanning_trees``.
+The default ``direction="out"`` counts trees growing from the root.
+Use ``"in"`` for paths ending at the root. TIGER uses the
+`directed matrix-tree theorem <https://networkx.org/documentation/stable/reference/algorithms/generated/networkx.algorithms.tree.mst.number_of_spanning_trees.html>`_.
+Each tree contributes the product of its conductances, or one with
+unit weights. With ``log=True`` a zero count gives negative infinity.
+Directed counts use the full minor and do not accept a partial spectrum.
+The other spectral measures require an undirected graph.
 
 Mean distance and diameter require all ordered pairs to be reachable.
 With a route in both directions between every pair of nodes, the maximum mean hop count on *n* nodes is *n*/2,
