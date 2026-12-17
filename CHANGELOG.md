@@ -7,6 +7,13 @@ actions within a budget. The existing attack, defense and simulation entry
 points remain available. Review the sampling, ordering and numerical changes
 below before comparing results with 0.8.0.
 
+### Directed graph and timeline fixes
+
+- Replay keeps ``edge_attributes`` for links added by timeline policies. Directed callbacks receive the source first.
+- Check component selection before spectral search and reject directions that only a disabled simulation policy would use.
+- Return ``None`` for cut conductance when either side becomes empty.
+- Fixed the KY-2 loader calls in the standalone attack and defense examples.
+
 ### Measure API
 
 - `run_measure`, plan evaluation, optimization and graph observations in

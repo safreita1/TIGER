@@ -131,7 +131,9 @@ A group boundary counts
 by default. Conductance divides this count by the smaller of the two
 sides’ total degrees. With ``"in"`` or ``"out"``, divide the chosen
 crossing count by the corresponding degree sum of the selected group.
-A zero denominator gives ``None``. Edge expansion divides the crossing
+If a removal leaves either side empty, there is no cut to measure.
+Conductance returns ``None`` in that case or when the denominator is
+zero. Edge expansion divides the crossing
 count by the group size and minimizes over nonempty groups of at most
 half the graph. A mapped strength weights each arc in these calculations.
 

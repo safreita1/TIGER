@@ -287,7 +287,7 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     """
 
     jobs = workers(n_jobs, backend)
-    graph, fields, scenarios = _validate_graph(graph, edge_fields, scenarios)
+    graph, fields, scenarios = _validate_graph(graph, edge_fields, scenarios, connectivity_kind)
     resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     edge_key = tuple if graph.is_directed() else frozenset
     if graph.is_directed() and (method in ('miobi', 'edgerewire') or
@@ -393,6 +393,9 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
                     edge_fields=fields,
                     measure_options=measure_options or {}, backend=backend,
                     connectivity=connectivity, disconnected=disconnected, connectivity_kind=connectivity_kind)
+    # A timeline can add links independently of the chosen actions.
+    if scenarios is not None and edge_attributes is not None:
+        metadata['edge_attributes'] = _snapshot(edge_attributes)
 
     def assess(item):
         _, actions = item

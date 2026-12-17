@@ -51,7 +51,15 @@ Two settings determine what happens when a change splits the graph.
 Replay the plan on the same reference graph in the same node order.
 A plan from ``optimize`` supplies its edge mapping, measurement options, seed, trial
 count, aggregation rule, connectivity rule, observation scope and
-backend. Pass ``metrics`` and ``scenarios`` again. The default score is the largest component,
+backend. Pass ``metrics`` and ``scenarios`` again.
+
+The plan stores the values of links it adds. If a later timeline event
+adds another link, replay uses the original ``edge_attributes`` mapping
+or callback. Keep callbacks deterministic. For a directed graph the
+arguments are source and target, in that order. Pass ``edge_attributes``
+again to change the assumptions for links created by the timeline.
+
+The default score is the largest component,
 using weak connectivity on a directed graph. Set ``connectivity_kind="strong"``
 to use mutually reachable groups for component scores, ``connectivity``
 constraints and ``disconnected`` observations. A plan retains that choice

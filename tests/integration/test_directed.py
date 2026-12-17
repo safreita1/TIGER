@@ -415,7 +415,85 @@ def test_directional_processes():
         Diffusion(g, diffusion='min', method='rnd_node', k=1, direction='in')
 
 
+def test_weighted_timeline_plan_replay():
+    g = nx.DiGraph()
+    g.add_edge('A', 'B', traffic=2, minutes=3)
+    fields = dict(strength='traffic', distance='minutes')
+    events = [dict(decision='initial'), dict(defense='add_edge_deg', direction='out')]
+    scenario = dict(timeline=events)
+    options = {'vertex_score': dict(node='A', kind='strength', direction='in')}
+
+    def link(u, v):
+        assert (u, v) == ('B', 'A')
+        return dict(traffic=5, minutes=7)
+
+    for data in [link('B', 'A'), link]:
+        plan = optimize(g, 'protect_node', 1, 'vertex_score', 'maximize', spend='exact',
+                        edge_fields=fields, edge_attributes=data, connectivity_kind='strong',
+                        measure_options=options, scenarios=scenario)
+        if isinstance(data, dict):
+            data['traffic'] = 99
+        scores = evaluate(g, plan, metrics=['vertex_score', 'component_count', 'diameter'],
+                          scenarios=scenario)['scores']
+        assert scores == dict(vertex_score=5, component_count=1, diameter=7)
+        assert scores['vertex_score'] == plan['after']
+        assert g.size() == 1 and g['A']['B'] == dict(traffic=2, minutes=3)
+
+
+def test_connectivity_validation_before_spectral_search():
+    for kind in ('strong', 'unknown'):
+        with pytest.raises(ValueError, match='connectivity'):
+            optimize(nx.path_graph(5), 'rewire_edge', 1, 'algebraic_connectivity', 'maximize',
+                     method='edgerewire', mode='degree_preserving', budget_unit='swaps',
+                     connectivity_kind=kind)
+
+
+def test_active_policy_direction():
+    # An inactive degree policy must not make an unrelated policy directional.
+    g = nx.DiGraph([(0, 1), (1, 2), (2, 1)])
+    for model, options in [(Attack, dict(attack='rnd_node', defense='id_node', k_d=0)),
+                           (Defense, dict(defense='rnd_node', k_d=1)),
+                           (Diffusion, dict(method='id_node')),
+                           (Cascading, dict(k_a=0))]:
+        with pytest.raises(ValueError, match='direction'):
+            model(g, steps=1, runs=1, direction='in', **options)
+
+
+def test_directed_cut_after_removal():
+    g = nx.DiGraph([(0, 1), (1, 0), (1, 2)])
+    for direction in ['in', 'out', 'total']:
+        options = {'conductance': dict(group=[0, 1], direction=direction)}
+        result = evaluate(g, scenarios={'remove_nodes': [2]}, metrics='conductance', measure_options=options)
+        assert result['scores']['conductance'] is None
+
+
+def test_directional_load_after_interventions():
+    g = nx.DiGraph()
+    g.add_weighted_edges_from([(0, 1, 1), (0, 2, 3), (2, 0, 2), (2, 1, 1)])
+    nx.set_edge_attributes(g, 10, 'limit')
+    g[0][2]['limit'] = 2
+    fields = dict(strength='weight', capacity='limit')
+    # Incoming, outgoing and total load at 0 are 2, 4 and 6. The share sent
+    # to 2 is respectively 1.2, 4 and 4.5, of which the link carries at most 2.
+    for direction, initial, lost in [('in', 7, 0), ('out', 7, 2), ('total', 14, 2.5)]:
+        for kind, groups in [('weak', 1), ('strong', 2)]:
+            start = dict(start='local_load_sharing', direction=direction, beta=1, capacities=dict.fromkeys(g, 20))
+            events = [start, dict(defense='id_node', direction='in'),
+                      dict(attack='id_node', direction='out'), dict(advance=1)]
+            scores = evaluate(g, scenarios=dict(timeline=events), edge_fields=fields, connectivity_kind=kind,
+                              metrics=['lost_load', 'served_load', 'component_count', 'binary_connectivity'],
+                              measure_options={'binary_connectivity': {'connectivity_kind': 'strong'}})['scores']
+            assert scores == pytest.approx(dict(lost_load=lost, served_load=initial - lost,
+                                                component_count=groups, binary_connectivity=0))
+    assert g.size() == 4 and g[0][2]['limit'] == 2
+
+
 def main():
+    test_directional_load_after_interventions()
+    test_weighted_timeline_plan_replay()
+    test_connectivity_validation_before_spectral_search()
+    test_active_policy_direction()
+    test_directed_cut_after_removal()
     test_directional_rankings()
     test_directional_processes()
     test_rooted_tree_plans()

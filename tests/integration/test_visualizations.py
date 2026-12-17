@@ -243,9 +243,12 @@ def test_simulation_examples_run_the_requested_interventions():
     from graph_tiger.simulations import Simulation
 
     graph = nx.cycle_graph(50)
-    for module, loader in [(attacks, 'graph_loader'), (defenses, 'graph_loader'),
-                           (cascading, 'electrical'), (diffusion, 'as_733')]:
-        with patch.object(graphs, loader, return_value=graph), \
+    for module in [attacks, defenses, cascading, diffusion]:
+        # Exercise graph_loader's parameter checks while keeping the examples offline.
+        with patch.dict(graphs.datasets, ky2=lambda: graph), \
+                patch.object(graphs, 'download_dataset'), \
+                patch.object(graphs, 'electrical', return_value=graph), \
+                patch.object(graphs, 'as_733', return_value=graph), \
                 patch.object(Simulation, 'get_graph_coordinates', return_value=({}, None)), \
                 patch.object(Simulation, 'plot_graph_transition'), \
                 patch.object(Simulation, 'create_simulation_gif'), \

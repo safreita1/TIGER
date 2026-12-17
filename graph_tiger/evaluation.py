@@ -85,9 +85,10 @@ def _fingerprint(graph, edge_fields=None):
     return sha256(repr(topology).encode('utf8')).hexdigest()
 
 
-def _validate_graph(graph, edge_fields, scenarios):
+def _validate_graph(graph, edge_fields, scenarios, connectivity_kind):
     if graph.is_multigraph() or nx.number_of_selfloops(graph):
         raise ValueError('plans require a simple graph without loops')
+    components(graph, connectivity_kind)
     if scenarios is not None and not isinstance(scenarios, dict):
         scenarios = list(scenarios)
     scenarios = _snapshot(scenarios)
@@ -798,10 +799,11 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         backend = metadata.get('backend', 'cpu')
     jobs = workers(n_jobs, backend)
     fields = metadata.get('edge_fields') if edge_fields is None else edge_fields
-    graph, fields, scenarios = _validate_graph(graph, fields, scenarios)
     if connectivity_kind is None:
         connectivity_kind = metadata.get('connectivity_kind', 'weak')
-    components(graph, connectivity_kind)
+    graph, fields, scenarios = _validate_graph(graph, fields, scenarios, connectivity_kind)
+    if edge_attributes is None:
+        edge_attributes = metadata.get('edge_attributes')
     if 'edge_fields' in metadata and fields != metadata['edge_fields']:
         raise ValueError('replay requires the original edge_fields')
     if 'reference' in metadata and metadata['reference'] != _fingerprint(graph, fields):

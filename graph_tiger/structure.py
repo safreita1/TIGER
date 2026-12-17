@@ -329,8 +329,8 @@ def conductance(graph, group=None, limit=16, edge_fields=None, direction='total'
     :param group: vertices on one side. Omit to search all cuts.
     :param direction: total counts both directions. In or out uses the corresponding volume of the named side.
     :param limit: largest graph order allowed for an exhaustive cut search
-    :return: ratio of crossing strength to smaller volume in [0, 1], or None without a positive
-        denominator
+    :return: crossing strength divided by the selected volume in [0, 1], or None if either
+        side is empty or the denominator is zero
     """
 
     return _cut_ratio(graph, group, limit, edge_fields, direction, False)
@@ -345,6 +345,8 @@ def _cut_ratio(graph, group, limit, edge_fields, direction, expansion):
 
     def ratio(group):
         side = set(group).intersection(graph)
+        if not side or len(side) == len(graph):
+            return None
         if expansion:
             denominator = min(len(side), len(graph) - len(side))
         else:

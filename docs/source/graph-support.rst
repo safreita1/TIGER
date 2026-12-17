@@ -193,9 +193,9 @@ components. A can reach B and C, but neither can reach A.
   policy. On a timeline each attack or defense can choose its own
   direction. The selected links keep their original orientation.
 * **Simulation.** Set ``direction`` for the active ranking in ``Attack``,
-  ``Defense``, ``Diffusion`` or ``Cascading``. Local load sharing also
-  uses it for degree or strength. Transmission and load transfers
-  always follow outgoing links.
+  ``Defense``, ``Diffusion`` or ``Cascading``. A disabled policy cannot
+  use this setting. Local load sharing also uses it for degree or
+  strength. Transmission and load transfers follow outgoing links.
 
 For a plan, put the score's direction in ``measure_options``.
 The optimizer's own ``direction`` specifies whether to maximize or

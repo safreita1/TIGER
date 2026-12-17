@@ -243,12 +243,18 @@ class Simulation:
             if key not in self.prm and key not in shared:
                 raise TypeError(f"Unknown parameter '{key}' for {type(self).__name__}")
         self.prm.update(options)
-        if 'direction' in options:
-            methods = {self.prm.get(k) for k in ('attack', 'defense', 'method')}
+        if options.get('direction') is not None:
+            methods = set()
+            if self.prm.get('k_a', 1) and self.prm.get('initial_failures') is None:
+                methods.add(self.prm.get('attack'))
+            if self.prm.get('k_d'):
+                methods.add(self.prm.get('defense'))
+            if self.prm.get('diffusion') and self.prm.get('k'):
+                methods.add(self.prm.get('method'))
             local = self.prm.get('model') == 'local_load_sharing'
             if not local and not methods.intersection(DEGREE_POLICIES | RANK_POLICIES):
                 raise ValueError('direction requires a directional policy or local load sharing')
-            check_direction(self.graph_og, options['direction'], local or bool(methods & DEGREE_POLICIES))
+            check_direction(self.graph_og, options['direction'], not methods.intersection(RANK_POLICIES))
         if 'connectivity_kind' in options and self.prm.get('robust_measure') not in COMPONENT_SCORES:
             raise ValueError('connectivity_kind requires a component measure')
         if self.prm.get('attack_approx') is not None and self.prm.get('attack') not in (
