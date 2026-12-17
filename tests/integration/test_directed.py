@@ -44,6 +44,8 @@ def test_directed_scores():
         assert np.isclose(run_measure(graph, key, normalized=True, raw=True), scaled)
     assert evaluate(graph)['scores'] == {'largest_connected_component': 4}
     assert run_measure(graph, 'edge_connectivity') == run_measure(graph, 'node_connectivity') == 0
+    with pytest.raises(ValueError, match='same direction'):
+        run_measure(graph, 'reachable_pair_retention', reference=graph.to_undirected())
     reverse = graph.reverse()
     for key in ['reachable_pair_retention', 'operating_edge_fraction']:
         assert run_measure(reverse, key, reference=graph) == 0
@@ -62,6 +64,14 @@ def test_directed_scores():
 
 
 def test_directed_cuts():
+    # Two complete groups share just one vertex despite minimum in- and out-degree two.
+    joined = nx.DiGraph()
+    for group in [(0, 1, 2), (2, 3, 4)]:
+        joined.add_edges_from(permutations(group, 2))
+    assert run_measure(joined, 'node_connectivity', raw=True) == 1
+    joined.add_edges_from([(0, 3), (3, 0)])
+    assert run_measure(joined, 'node_connectivity', raw=True) == 2
+
     # Exhaust all three-vertex digraphs and check each possible one-asset cut.
     edges = list(permutations(range(3), 2))
     for k in range(7):
@@ -115,6 +125,9 @@ def test_directed_search():
                 (a, b), = plan['actions'][0]['added']
                 assert (u == a) != (v == b)
     assert set(rewired_graph(graph, seed=2).edges) == {(0, 3), (2, 1)}
+    assert nx.utils.graphs_equal(rewired_graph(graph, swaps=2, seed=2), before)
+    with pytest.raises(ValueError, match='swaps'):
+        rewired_graph(nx.DiGraph([(0, 1), (0, 2)]), max_tries=5, seed=2)
     assert nx.utils.graphs_equal(graph, before)
     bad = [{'removed': [(0, 1), (2, 3)], 'added': [(0, 2), (1, 3)]}]
     with pytest.raises(ValueError, match='degree'):
@@ -160,6 +173,8 @@ def test_policy_connectivity_after_edits():
 
 
 def test_directed_registry():
+    with pytest.raises(TypeError, match='boolean'):
+        get_attack_methods(directed='no')
     assert set(get_attack_methods(directed=True)) == set(get_attack_methods()) - {'ns_node', 'ns_line_edge'}
     assert set(get_defense_methods(directed=True)) == set(get_defense_methods()) - {'ns_node'}
     graph = nx.DiGraph([(0, 1), (1, 2)])

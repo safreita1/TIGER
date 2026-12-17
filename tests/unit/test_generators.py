@@ -47,8 +47,9 @@ def test_directed_generators():
     for key, options in [('SBM', {}), ('DCSBM', {'theta': [1] * 4})]:
         graph = graph_loader(key, sizes=[2, 2], p=[[0, 1], [0, 0]], directed=True, seed=17, **options)
         assert graph.is_directed() and set(graph.edges) == {(0, 2), (0, 3), (1, 2), (1, 3)}
-    with pytest.raises(TypeError, match='directed'):
-        graph_loader('ER', n=4, directed='no')
+    for key, options in [('ER', dict(n=4)), ('GNM', dict(n=4, m=2)), ('SBM', dict(sizes=[4], p=[[1]]))]:
+        with pytest.raises(TypeError, match='directed'):
+            graph_loader(key, directed='no', **options)
     with pytest.raises(ValueError):
         graph_loader('GNM', n=4, m=13, directed=True)
 

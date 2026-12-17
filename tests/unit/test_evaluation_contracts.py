@@ -79,8 +79,10 @@ def test_evaluation_contract(options, reason):
 
 
 def test_invalid_graph_and_disconnect_policies():
-    with pytest.raises(ValueError, match='simple'):
-        evaluate(nx.DiGraph(), metrics='diameter')
+    assert evaluate(nx.DiGraph(), metrics='diameter')['scores']['diameter'] is None
+    for graph in [nx.MultiDiGraph(), nx.DiGraph([(0, 0)])]:
+        with pytest.raises(ValueError, match='simple'):
+            evaluate(graph, metrics='diameter')
     weighted = nx.path_graph(3)
     weighted[0][1]['weight'] = 2
     assert evaluate(weighted, metrics='diameter')['scores']['diameter'] == 2
