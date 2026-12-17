@@ -438,8 +438,15 @@ def main():
                 filename = study + suffix
                 assert page.find('a', href='study-results/' + filename)
                 assert bundle.read(filename) == (html / 'study-results' / filename).read_bytes()
+    experiments = html / 'tiger-experiments.zip'
+    expected = json.loads((html / 'guide-results/manifest.json').read_text(encoding='utf8'))['scripts']
+    with ZipFile(experiments) as bundle:
+        actual = {name: hashlib.sha256(bundle.read(name)).hexdigest()
+                  for name in bundle.namelist() if name.endswith('.py')}
+    changed = sorted(name for name in expected.keys() | actual.keys() if expected.get(name) != actual.get(name))
+    assert not changed, f'Experiment scripts differ from the results manifest: {changed}'
     checksums = (html / 'checksums.txt').read_text(encoding='utf8').splitlines()
-    for path in [archive, studies, *html.glob('*-results/*.csv'), *html.glob('*-results/*.py')]:
+    for path in [archive, studies, experiments, *html.glob('*-results/*.csv'), *html.glob('*-results/*.py')]:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         assert digest + '  ' + path.relative_to(html).as_posix() in checksums, path
     snippets = {code.strip() for name, code in examples if name.startswith('tutorial-')}
