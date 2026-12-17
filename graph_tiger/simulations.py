@@ -14,7 +14,7 @@ from matplotlib.colors import LinearSegmentedColormap
 
 from graph_tiger._direction import COMPONENT_SCORES, DEGREE_POLICIES, RANK_POLICIES, check_direction
 from graph_tiger._edge_fields import require_undirected, validated_graph
-from graph_tiger._parallel import simulation_batches, simulation_workers
+from graph_tiger._parallel import restore_labels, simulation_batches, simulation_workers, trace_labels
 from graph_tiger.measures import _run_score, _positive_reference, _validate_references
 from graph_tiger.utils import get_sparse_graph
 
@@ -243,6 +243,11 @@ class Simulation:
             if key not in self.prm and key not in shared:
                 raise TypeError(f"Unknown parameter '{key}' for {type(self).__name__}")
         self.prm.update(options)
+        if options.get('measure_options') is not None:
+            from graph_tiger.evaluation import _snapshot
+
+            # Read shared iterators once, before the model or a score consumes them.
+            self.prm = _snapshot(self.prm)
         if options.get('direction') is not None:
             methods = set()
             if self.prm.get('k_a', 1) and self.prm.get('initial_failures') is None:
@@ -801,14 +806,15 @@ class Simulation:
             simulation = cloudpickle.loads(payload)
             simulation._reset_rng.set_state(state)
             results = simulation._run_batch(start, stop, count)
-            keep = simulation._history_mode() != 'none'
-            return results, simulation.sim_info if keep and stop == count else None
+            if stop == count and simulation._history_mode() != 'none':
+                return results, simulation.sim_info, trace_labels(simulation.graph_og)
+            return results, None, None
 
         results = []
-        for curves, history in simulation_batches(run, batches):
+        for curves, history, labels in simulation_batches(run, batches):
             results.extend(curves)
             if history is not None:
-                self.sim_info = history
+                self.sim_info = restore_labels(history, labels, trace_labels(self.graph_og))
         self._reset_rng.set_state(rng.get_state())
         return results
 

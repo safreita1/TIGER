@@ -18,11 +18,14 @@ def test_dataset_projections_without_downloads(tmp_path, monkeypatch):
         if key == 'ky2':
             path.write_text('P-1\tJ-1\tJ-2\t1\t2\t3\t0\tOpen\t;\nJ-1\t2\t3\nJ-2\t3\t4\nJ-3\t5\t6\n')
         elif key == 'electrical':
-            nx.write_gml(nx.Graph([(0, 1), (1, 2), (3, 4)]), path)
+            nx.write_gml(nx.Graph([(0, 1), (1, 2), (3, 4), (1, 1)]), path)
         else:
-            path.write_text('A B\nC B\nD E\n')
+            path.write_text('A B\nC B\nD E\nB B\n')
         graph = graphs.graph_loader(key)
-        assert not graph.is_directed() and nx.utils.graphs_equal(graph, graphs.datasets[key]())
+        raw = graphs.graph_loader(key, remove_self_loops=False)
+        assert nx.utils.graphs_equal(raw, graphs.datasets[key]())
+        assert not graph.is_directed() and not nx.number_of_selfloops(graph)
+        assert nx.utils.graphs_equal(graph, graphs.graph_loader(key, remove_self_loops=True))
         largest = graphs.graph_loader(key, largest_component=True)
         if key == 'ky2':
             assert graph.nodes[2]['pos'] == [5., 6.] and graph.degree(2) == 0

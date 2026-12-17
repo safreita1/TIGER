@@ -52,6 +52,8 @@ command lists the MIOBI options without loading any datasets.
    python -m tests.reproduction.miobi.run --help
 
 The accuracy suite uses small constructed graphs and stored dataset values.
+The AS-733 test checks that the loader removes 383 self-loops, keeps all
+3,015 nodes and passes the resulting graph directly to an epidemic simulation.
 The Gnutella outage test uses all 6,301 nodes. The historical spectral
 benchmarks use ``largest_component=True`` to reproduce the original
 6,299-node graph and check its edge list against the recorded fingerprint.

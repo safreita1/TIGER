@@ -112,12 +112,12 @@ setup(
         "visualization": ["dask>=2022", "datashader>=0.13", "fa2", "pillow>=8", "scikit-image>=0.19",
                           "imageio-ffmpeg>=0.4; platform_system == 'Windows'"],
         "gpu-cu12": [
-            "cupy-cuda12x>=14; python_version >= '3.10' and (platform_system == 'Linux' or platform_system == 'Windows')",
+            "cupy-cuda12x[ctk]>=14; python_version >= '3.10' and (platform_system == 'Linux' or platform_system == 'Windows')",
             "networkx>=3.4; python_version >= '3.11' and platform_system == 'Linux'",
             "nx-cugraph-cu12>=26.8; python_version >= '3.11' and platform_system == 'Linux'"
         ],
         "gpu-cu13": [
-            "cupy-cuda13x>=14; python_version >= '3.10' and (platform_system == 'Linux' or platform_system == 'Windows')",
+            "cupy-cuda13x[ctk]>=14; python_version >= '3.10' and (platform_system == 'Linux' or platform_system == 'Windows')",
             "networkx>=3.4; python_version >= '3.11' and platform_system == 'Linux'",
             "nx-cugraph-cu13>=26.8; python_version >= '3.11' and platform_system == 'Linux'"
         ]

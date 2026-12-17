@@ -223,6 +223,11 @@ check what that class does at the start of a run.
   The movement rule in ``method`` controls visits within the process.
 * ``Diffusion`` returns infected counts for SIS and recovered counts for
   SIR. Use ``infected_count`` in both timelines to compare infections.
+* To replay an uninterrupted influence process, pass the trial's recorded
+  ``seed`` to ``Influence`` and call ``run_single_sim()`` on the same graph
+  with the same initial conditions. Compare the curve with ``active_count``
+  at each round. For the voter and competitive models, use the same
+  ``tracked_state`` in both runs.
 
 **Missing measurements.** A disrupted network can have no route between
 two stations. Its diameter is then undefined. Suppose we measure

@@ -19,6 +19,13 @@ def rejected(call, *args, error=ValueError, **kwargs):
     raise AssertionError('expected invalid input to be rejected')
 
 
+def test_exact_and_sampled_study_objectives():
+    from ..experiments.scenarios.expert_review import check_objective
+
+    for name, k in [('node_connectivity', math.inf), ('average_edge_betweenness', 3)]:
+        check_objective(nx.cycle_graph(6), 'add_edge', name, 'maximize', k, 'joint')
+
+
 def test_scaling_domain():
     for graph in [nx.Graph(), nx.path_graph(5), nx.cycle_graph(4),
                   nx.disjoint_union(nx.complete_graph(3), nx.complete_graph(3))]:
@@ -162,6 +169,7 @@ def test_scenario_weight_scale():
 
 
 def main():
+    test_exact_and_sampled_study_objectives()
     test_scenario_weight_scale()
     test_oversized_exact_budget_is_infeasible()
     test_centrality_sample_counts()

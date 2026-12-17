@@ -24,9 +24,10 @@ class Handler(SimpleHTTPRequestHandler):
 
 def check_search(page, url):
     topics = {
-        'fundamentals': ['working with networks'],
+        'fundamentals': ['getting started'],
+        'robustness': ['robustness measures'],
         'processes': ['network simulations'],
-        'network-design': ['network defense and optimization'],
+        'network-design': ['network defense'],
         'experiment-design': ['experiment design'],
         'research': ['research validation'],
         'timelines': ['node failures'],
@@ -36,7 +37,9 @@ def check_search(page, url):
         'study-roads': ['Seattle'],
         'study-monitoring': ['network monitoring'],
         'api-visualization': ['plot_timeline'],
-        'network-inputs': ['edge weights', 'weighted graph', 'using edge weights', 'edge_fields', 'weighted edges', 'read csv', 'file input'],
+        'network-inputs': ['real-world networks', 'edge weights', 'weighted graph', 'using edge weights',
+                           'edge_fields', 'weighted edges', 'read csv', 'file input'],
+        'generating-networks': ['synthetic networks'],
         'tutorial-investments': ['travel time'],
         'tutorial-measure': ['count reachable pairs'],
         'tutorial-swaps': ['degree preserving', 'edge rewiring'],
@@ -48,6 +51,7 @@ def check_search(page, url):
         'measures': ['global efficiency', 'node centrality'],
         'api-structure': ['reachable pairs', 'node betweenness'],
         'adjacency': ['spectral radius'],
+        'approximation': ['sampling', 'spectral truncation', 'random probes', 'first-order approximations'],
         'laplacian': ['laplacian spectral measures'],
         'service': ['demand delivery', 'service between node pairs'],
         'api-service': ['detour fraction', 'service over time'],
@@ -111,20 +115,21 @@ def check_installation(page, url):
     page.goto(url + 'installation.html')
     command = 'python -m graph_tiger.tests'
     assert page.locator('#checking-the-installation pre').inner_text().strip() == command
-    page.locator('a[href="testing.html#installed-package-checks"]').click()
+    page.locator('#checking-the-installation a[href="fundamentals.html"]').click()
+    assert page.url == url + 'fundamentals.html'
+    page.goto(url + 'testing.html')
     assert page.locator('#testing-an-installed-package pre').inner_text().strip() == command + ' --full'
 
 
 def check_navigation(page, url):
     source = BeautifulSoup(page.goto(url + 'index.html').body(), 'html.parser')
-    note = page.locator('.lead + p')
-    body = page.locator('#getting-started p').first
+    body = page.locator('#core-features .card p:last-child:has(a)').first
     font_size = 'element => getComputedStyle(element).fontSize'
     size = body.evaluate(font_size)
-    assert note.evaluate(font_size) == size
-    links = note.locator('a').all()
+    links = body.locator('a').all()
     assert links and all(link.evaluate(font_size) == size for link in links)
-    assert body.evaluate('p => p.clientWidth === p.parentElement.clientWidth')
+    lead = page.locator('#introduction .lead')
+    assert lead.evaluate('p => p.clientWidth === p.parentElement.clientWidth')
     menu = page.locator('.wy-menu-vertical')
     controls = menu.locator('.toctree-l1 > .tree-toggle')
     assert controls.all_inner_texts() == ['+'] * 6
@@ -138,24 +143,27 @@ def check_navigation(page, url):
     guide = menu.get_by_role('button', name='Toggle User guide')
     guide.focus()
     page.keyboard.press('Enter')
-    menu.get_by_role('button', name='Toggle Working with networks').click()
-    assert menu.locator('a[href="first-analysis.html"]').is_visible()
-    menu.get_by_role('button', name='Toggle Vulnerability and robustness').click()
+    menu.get_by_role('button', name='Toggle Getting started').click()
+    assert menu.get_by_role('link', name='Real-world networks', exact=True).is_visible()
+    assert menu.get_by_role('link', name='Synthetic networks', exact=True).is_visible()
+    menu.get_by_role('button', name='Toggle Robustness measures', exact=True).click()
     assert menu.locator('.tree-toggle:visible').evaluate_all("""buttons => buttons.every(button => {
         const control = button.getBoundingClientRect(), link = button.nextElementSibling.getBoundingClientRect();
         return control.top >= link.top && control.bottom <= link.bottom;
     })""")
     measure = menu.get_by_role('button', name='Toggle Approximating robustness measures')
-    section = menu.locator('a[href="approximation.html#approximate-and-exact-betweenness"]')
+    sections = menu.locator('a[href^="approximation.html#"]:visible')
     measure.click()
-    assert measure.inner_text() == '−' and section.is_visible()
+    assert measure.inner_text() == '−'
+    for title in ['Sampling', 'Spectral truncation', 'Random probes', 'First-order approximations']:
+        assert title in sections.all_inner_texts()
     measure.click()
-    assert measure.inner_text() == '+' and not section.is_visible()
+    assert measure.inner_text() == '+' and not sections.count()
     menu.get_by_role('button', name='Toggle Installation').click()
     assert menu.locator('a[href="installation.html#checking-the-installation"]').is_visible()
     assert guide.get_attribute('aria-expanded') == 'true'
     guide.click()
-    assert not menu.locator('a[href="first-analysis.html"]').is_visible()
+    assert not menu.locator('a[href="network-inputs.html"]').is_visible()
     menu.get_by_role('button', name='Toggle Reference', exact=True).click()
     assert menu.get_by_role('link', name='Bibliography').is_visible()
     menu.get_by_role('button', name='Toggle API', exact=True).click()
@@ -171,6 +179,7 @@ def check_navigation(page, url):
     assert not page.locator('#api-measures-spectral_scaling').is_visible()
 
     for bookmark, target in [('plans.html#plan-01', 'tutorial-measure.html#plan-01'),
+                             ('index.html#getting-started', 'installation.html#installing-tiger'),
                              ('api-plans.html#graph_tiger.failures.sample_failures',
                               'api-failures.html#graph_tiger.failures.sample_failures'),
                              ('api-simulations.html#graph_tiger.simulations.plot_timeline',

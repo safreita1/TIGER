@@ -2,8 +2,10 @@
 
 .. _network-design-and-defense:
 
-Network defense and optimization
-================================
+.. _network-defense-and-optimization:
+
+Network defense
+===============
 
 Network design changes how a network responds to future disruptions.
 Protection can keep critical sites in service, while new or rerouted links

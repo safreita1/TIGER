@@ -9,10 +9,25 @@ below before comparing results with 0.8.0.
 
 ### Directed graph and timeline fixes
 
+- New plans verify edge order on replay. Plans selected with streamed
+  scenarios retain reusable inputs in `plan['scenarios']`. Replaying an
+  empty iterator raises an error. Use an empty list for intentional omissions.
+- Trace events are independent across steps and trials. Trial and scenario
+  means handle extreme finite scores and opposing infinities consistently.
+- Dataset readers accept directory paths with or without a trailing separator.
+  Empty downloads are rejected before they enter the cache.
 - Replay keeps ``edge_attributes`` for links added by timeline policies. Directed callbacks receive the source first.
 - Check component selection before spectral search and reject directions that only a disabled simulation policy would use.
 - Return ``None`` for cut conductance when either side becomes empty.
-- Fixed the KY-2 loader calls in the standalone attack and defense examples.
+- The attack, defense and cascade examples use the dataset loader. The
+  default cache can load all five packaged datasets offline.
+- Simulations, timelines and optimization reuse streamed measure inputs
+  across steps and trials, including trips shared with a cascade.
+- Parallel histories preserve the original node labels. Independent and
+  competitive cascade timelines now use the same random draws as
+  `Influence.run_single_sim()`. Earlier seeded timelines can change.
+- The scheduled objective comparisons pass a sample size only to
+  approximate calculations.
 
 ### Measure API
 
@@ -41,7 +56,7 @@ below before comparing results with 0.8.0.
 - Use `directed=True` with `get_measures`, `get_attack_methods` and `get_defense_methods` to discover directed support. Route measures count ordered pairs.
 - Choose `direction` for centralities, policies, directed cuts, distances and local load sharing. Use `connectivity_kind="strong"` for component scores, plan constraints and largest-component selection. Plans retain this choice on replay.
 - Count directed spanning trees with `root` and `direction`. Directed radius and eccentricity require reachability from the relevant vertex. Directed line rankings ignore isolated vertices. Normalized component size is one for a singleton.
-- Preserve data direction with `directed=True` on `p2p_gnuetella08`, `cit_hep_th`, `email_eu_all` and `wiki_vote`. Set `remove_self_loops=True` to retain vertices while dropping loops. Bundled drawings show arrowheads.
+- Preserve data direction with `directed=True` on `p2p_gnuetella08`, `cit_hep_th`, `email_eu_all` and `wiki_vote`. Bundled drawings show arrowheads.
 - Directed graphs support fixed plans, mixed scenarios, all three rewiring modes, failures, attack and defense simulations, voter updates and cascades. Directed swaps preserve both in-degree and out-degree.
 - NetShield and symmetric spectral methods require undirected graphs. NetGel, NetMelt and directed eigenvector rankings check strong connectivity at selection time. The line graph uses unit weights.
 - `ER`, `GNM`, `SBM` and `DCSBM` accept `directed=True`. `SWAP` follows the input graph’s direction.
@@ -83,9 +98,10 @@ and the difference between current and original graph size.
 
 ### Generators, disruptions and figures
 
-- Dataset loaders now keep all connected components by default. To reproduce
-  earlier results on the largest component, use `graph_loader(name, largest_component=True)`.
-  The same option works for generated and toy graphs.
+- `graph_loader` removes self-loops and keeps all nodes and components by
+  default. To reproduce an earlier experiment that kept loops, pass
+  `remove_self_loops=False`. Use `largest_component=True` if the experiment
+  used only the largest component.
 - Add fixed-edge, degree-preserving swap, regular, expected-degree, geometric
   and two block models.
   Check generator parameters and preserve isolated ring vertices on older

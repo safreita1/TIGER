@@ -265,6 +265,10 @@
 @container (max-width: 54rem) {
   .document table:has(th:nth-child(6)) :is(th, td) { padding-inline: .35rem; }
 }
+@container (width > 45rem) {
+  .document table.approximation-grid :is(th, td):not(:first-child) { text-align: center; }
+  .document .approximation-grid td:empty::after { content: "–"; color: #657e81; }
+}
 @container (max-width: 45rem) {
   /* Keep headings with their values when the sidebar leaves little room. */
   .document table.labeled-rows { display: block; min-width: 0; }
@@ -281,6 +285,7 @@
     text-align: left;
     overflow-wrap: anywhere;
   }
+  .rst-content .document table.approximation-grid tbody tr > td[data-label]:empty { display: none; }
   .document .labeled-rows tr > [data-label]::before {
     content: attr(data-label);
     color: #405d63;

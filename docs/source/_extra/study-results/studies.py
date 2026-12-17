@@ -132,7 +132,6 @@ def internet(full):
 
 def social(full):
     graph = graph_loader('ca_grqc', largest_component=True)
-    graph.remove_edges_from(list(nx.selfloop_edges(graph)))
     ranked = run_attack_method(graph, 'id_node', k=5)
     for seed in range(20 if full else 2):
         for label, seeds in [('High degree', ranked), ('Random', Random(seed).sample(list(graph), 5))]:

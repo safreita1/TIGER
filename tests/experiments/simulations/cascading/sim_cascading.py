@@ -3,7 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from collections import defaultdict
 
-from graph_tiger.graphs import electrical
+from graph_tiger.graphs import graph_loader
 from graph_tiger.cascading import Cascading
 
 
@@ -224,7 +224,7 @@ def experiment_defense(graph):
 
 
 def main():
-    graph = electrical().copy()
+    graph = graph_loader('electrical')
 
     experiment_redundancy(graph)
     # experiment_attack(graph)

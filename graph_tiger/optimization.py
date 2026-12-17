@@ -283,11 +283,13 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
     :param trials: matched trials per scenario
     :param n_jobs: CPU workers for independent candidate scores, 1 for serial or -1 for all available CPUs
     :return: plan dictionary with actions, spent, remaining, before, after, stop_reason and
-        metadata. Replay it with evaluate.
+        metadata. For streamed scenarios, pass the saved plan['scenarios'] to evaluate.
     """
 
     jobs = workers(n_jobs, backend)
-    graph, fields, scenarios = _validate_graph(graph, edge_fields, scenarios, connectivity_kind)
+    streams = {}
+    graph, fields, scenarios, measure_options = _validate_graph(
+        graph, edge_fields, scenarios, connectivity_kind, measure_options, streams)
     resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     edge_key = tuple if graph.is_directed() else frozenset
     if graph.is_directed() and (method in ('miobi', 'edgerewire') or
@@ -370,7 +372,6 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
 
     if candidates is not None:
         candidates = _snapshot(list(islice(candidates, max_evaluations + 1)))
-    measure_options = _snapshot(measure_options)
     floors = _snapshot(floors)
     if not isinstance(objective, str) and not callable(objective):
         raise ValueError('objective must be a metric name or graph callback')
@@ -682,5 +683,8 @@ def optimize(graph, action, budget, objective, direction, method='greedy', mode=
         reason = 'incomplete' if solver == 'beam' or metadata['skipped'] else 'infeasible'
     for move in selected:
         move['cost'] = spent if method == 'joint' else move.get('cost', cost)
-    return {'actions': selected, 'before': before, 'after': best, 'spent': spent,
+    plan = {'actions': selected, 'before': before, 'after': best, 'spent': spent,
             'remaining': budget - spent, 'stop_reason': reason, 'metadata': metadata}
+    if streams and scenarios is not None:
+        plan['scenarios'] = scenarios
+    return plan

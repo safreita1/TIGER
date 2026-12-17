@@ -245,10 +245,8 @@ def test_simulation_examples_run_the_requested_interventions():
     graph = nx.cycle_graph(50)
     for module in [attacks, defenses, cascading, diffusion]:
         # Exercise graph_loader's parameter checks while keeping the examples offline.
-        with patch.dict(graphs.datasets, ky2=lambda: graph), \
+        with patch.dict(graphs.datasets, ky2=lambda: graph, as_733=lambda: graph, electrical=lambda: graph), \
                 patch.object(graphs, 'download_dataset'), \
-                patch.object(graphs, 'electrical', return_value=graph), \
-                patch.object(graphs, 'as_733', return_value=graph), \
                 patch.object(Simulation, 'get_graph_coordinates', return_value=({}, None)), \
                 patch.object(Simulation, 'plot_graph_transition'), \
                 patch.object(Simulation, 'create_simulation_gif'), \

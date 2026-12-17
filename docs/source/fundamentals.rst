@@ -2,22 +2,22 @@
 
 .. _network-fundamentals:
 
-Working with networks
-=====================
+.. _working-with-networks:
 
-A network model describes which objects can interact and how. Each
-**node** represents an object and each **edge** represents a connection.
-The meaning of a connection determines what you can learn from the graph.
+Getting started
+===============
 
-For a rail network, use stations as nodes and direct train links as edges.
-Start by tracing which trips a closure interrupts, then add travel times
-and seat limits. You can also generate networks for comparison and draw
-them to see how their structure differs.
+This section covers how to prepare networks for analysis in TIGER.
+You can use existing networks to study real-world systems or generate
+synthetic networks to explore how different structural properties
+influence network behavior.
+
+* :doc:`network-inputs` — Import your own data, access built-in datasets, and configure network properties.
+* :doc:`generating-networks` — Explore generative models and control the structural properties of the networks they produce.
 
 .. toctree::
    :maxdepth: 1
+   :hidden:
 
-   first-analysis
    network-inputs
    generating-networks
-   drawing-networks

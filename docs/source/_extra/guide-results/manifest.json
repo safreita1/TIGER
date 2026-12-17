@@ -58,7 +58,7 @@
     "guide-results/run_guide_bootstrap.py": "0bc16e29a55b7dfb9ee84ea44cb5c5c72e77729f7bae4ca4eac0ee585c56b08f",
     "plan_figures.py": "ee5267d2e902b0e1add2b3f750e17a3b60efb5cd96277b53b1907c4464b0a676",
     "reproduce.py": "e869adef851193f3ba0f245ddd335624de2b07dc593d4961159c8261338ee1a8",
-    "study-results/studies.py": "4f671601de2e908e5c93e39ec9eae9f40acfa02a98d24cbaf5672f241396131a"
+    "study-results/studies.py": "f37b29a900ae0dc5d8416d714dad775ca411eed5239ff7cefaf7a542d1f0fc54"
   },
   "outputs": {
     "guide-results/attacks-edge.pdf": "edb4a5a606c0b563567a4da70b23226ad9db7ccfbc09592bf62a127beccd4a78",
@@ -244,7 +244,7 @@
     "study-results/roads.svg": "bae1e2faa84525de3a246a5b61fc9f02fe47af387348d274bf2081d60ca08313",
     "study-results/routing.csv": "633cdbee18897bfc33505c56e78bd58bc6bbc4a03300e71cdad0d621f5759206",
     "study-results/routing.svg": "e605ba487172c16731fe6847d899cd62dc2ce054448ec17368df38b9e48dfbd2",
-    "study-results/settings.json": "a8fac3aa9ce7422c220b24027cdad9ac029f1d3a26a63c332cd12fd109d57512",
+    "study-results/settings.json": "19a08f047d0cb5bdd4f4bf05243c6272a0cb7ea272df05cff4b316c3e299358d",
     "study-results/social.csv": "b973e06d47dadb4d4c1f89de2e4ec1574e15f01034a97a91ec549bbeda10c356",
     "study-results/social.svg": "b52e7a2abd0ef9d8d35eb6000740a96318e02bf97a559293d567a0e076797812",
     "study-results/supply.csv": "5916c68bcf476616b3088006773a92063e1491ffcc219d12c6956ec7dd2d2ef0",

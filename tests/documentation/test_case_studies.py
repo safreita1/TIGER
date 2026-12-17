@@ -103,6 +103,18 @@ def test_internet_design_replay():
         assert details['gain'] == pytest.approx(float(row['gain']), abs=1e-9)
 
 
+def test_social_replay():
+    study = runpy.run_path(str(folder / 'studies.py'))
+    recorded = observations('social')
+    replay = list(study['social'](True))
+    assert len(replay) == len(recorded)
+    for (name, value, details), row in zip(replay, recorded):
+        assert name == row['comparison']
+        assert details['seed'] == int(row['seed'])
+        assert details['round_1'] == int(row['round_1'])
+        assert value == int(row['value'])
+
+
 def test_process_comparisons():
     communities = observations('communities')
     assert len(communities) == 84

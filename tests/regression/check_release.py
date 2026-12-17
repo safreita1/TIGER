@@ -4,16 +4,30 @@ from email.parser import BytesParser
 from importlib.metadata import version as installed_version
 from importlib import import_module
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tarfile
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from zipfile import ZipFile
 
 
 def check_install(version):
     import graph_tiger
+
+    # Start with an empty user cache and use the public loader, just as a new user would.
+    with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home, USERPROFILE=home), \
+            patch('urllib.request.urlretrieve', side_effect=AssertionError('unexpected download')):
+        from graph_tiger.graphs import graph_loader
+
+        for key, nodes, edges in [('ky2', 809, 1110), ('electrical', 4941, 6594), ('as_733', 3015, 5156),
+                                  ('oregon_1', 10670, 22002), ('p2p_gnuetella08', 6301, 20777)]:
+            graph = graph_loader(key)
+            assert (len(graph), graph.size()) == (nodes, edges), key
+
     from experiments.robustness.miobi.data import TARGETS
 
     assert installed_version('graph-tiger') == version
@@ -59,6 +73,9 @@ def main():
         for metadata in [wheel.read(prefix + '.dist-info/METADATA'), source.extractfile(prefix + '/PKG-INFO').read()]:
             message = BytesParser().parsebytes(metadata)
             assert message['Version'] == version
+            for major in (12, 13):
+                assert any(f'cupy-cuda{major}x[ctk]' in requirement and f'gpu-cu{major}' in requirement
+                           for requirement in message.get_all('Requires-Dist', []))
             assert (message.get('License-Expression') or message.get('License')) == 'MIT'
             body = message.get_payload(decode=True).decode('utf8')
             for link in re.findall(r'\]\(([^)]+)\)', body):

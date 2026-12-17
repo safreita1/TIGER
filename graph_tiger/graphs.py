@@ -1,5 +1,6 @@
 import os
 import json
+import shutil
 import tempfile
 import urllib.request
 import math
@@ -17,15 +18,15 @@ cache_graph_dir = os.path.join(os.path.expanduser('~'), '.graph_tiger', 'dataset
 graph_dir = bundled_graph_dir if os.path.isfile(bundled_graph_dir + 'ky2.txt') else cache_graph_dir
 
 def graph_loader(graph_type, simple=False, largest_component=False, connectivity_kind='weak',
-                 remove_self_loops=False, **kwargs):
+                 remove_self_loops=True, **kwargs):
     """
-    Load a dataset, generated graph or toy graph with all components by default.
+    Load a dataset, generated graph or toy graph. By default, keep all components and remove self-loops.
 
     :param graph_type: a key from get_graph_options(), such as 'ER', 'p4' or 'oregon_1'
     :param simple: collapse parallel links, recording their count in multiplicity
     :param largest_component: keep the largest component (weak for directed graphs), breaking ties by node order
     :param connectivity_kind: weak or strong when selecting the largest directed component
-    :param remove_self_loops: remove links from a node to itself while retaining all nodes
+    :param remove_self_loops: remove links from a node to itself without dropping any nodes. Set False to retain those links.
     :param kwargs: directed=True retains arcs on directed datasets. Other named inputs for the selected generator, such as n, p and seed for ER
     :return: NetworkX Graph, DiGraph for directed sources, or MultiGraph for parallel bridges unless simple=True
     """
@@ -74,8 +75,8 @@ def graph_loader(graph_type, simple=False, largest_component=False, connectivity
 
 def download_dataset(dataset):
     """
-    Cache a complete download. An interrupted transfer leaves the destination
-    absent so that a later call can retry it.
+    Populate the default cache from packaged data when available. An interrupted
+    transfer leaves the destination absent so that a later call can retry it.
 
     :param dataset: a string representing the dataset to download
     :return: None. The file remains in the dataset cache.
@@ -84,13 +85,23 @@ def download_dataset(dataset):
         raise ValueError("dataset '{}' is bundled and does not require downloading".format(dataset))
 
     url_path = graph_urls[dataset][0]
-    local_path = graph_dir + url_path.split('datasets/')[1]
+    filename = os.path.basename(url_path)
+    local_path = os.path.join(graph_dir, filename)
 
-    if not os.path.exists(local_path):
+    if os.path.exists(local_path):
+        if not os.path.getsize(local_path):
+            raise ValueError(f'empty dataset file: {local_path}')
+    else:
         os.makedirs(graph_dir, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=graph_dir) as folder:
-            partial = os.path.join(folder, os.path.basename(local_path))
-            urllib.request.urlretrieve(url_path, partial)
+            partial = os.path.join(folder, filename)
+            packaged = os.path.join(os.path.dirname(__file__), 'datasets', filename)
+            if graph_dir == cache_graph_dir and os.path.isfile(packaged):
+                shutil.copyfile(packaged, partial)
+            else:
+                urllib.request.urlretrieve(url_path, partial)
+            if not os.path.getsize(partial):
+                raise ValueError(f'empty download for {dataset}')
             os.replace(partial, local_path)
 
 
@@ -441,7 +452,7 @@ def wdn_ky2():
 
     graph = nx.Graph()
 
-    with open(graph_dir + 'ky2.txt') as f:
+    with open(os.path.join(graph_dir, 'ky2.txt')) as f:
         lines = f.readlines()
         for line in lines:
             if len(line.split('\t')) == 9:
@@ -470,14 +481,14 @@ def as_733():
     :return: undirected NetworkX graph
     """
 
-    graph = nx.read_edgelist(graph_dir + "as19971108.txt")
+    graph = nx.read_edgelist(os.path.join(graph_dir, "as19971108.txt"))
     return nx.convert_node_labels_to_integers(graph)
 
 
 def _read_arcs(filename, directed):
     if not isinstance(directed, bool):
         raise TypeError('directed must be a boolean')
-    graph = nx.read_edgelist(graph_dir + filename, create_using=nx.DiGraph())
+    graph = nx.read_edgelist(os.path.join(graph_dir, filename), create_using=nx.DiGraph())
     return graph if directed else graph.to_undirected()
 
 
@@ -503,7 +514,7 @@ def ca_grqc():
     :return: undirected NetworkX graph
     """
 
-    return nx.read_edgelist(graph_dir + "ca-GrQc.txt")
+    return nx.read_edgelist(os.path.join(graph_dir, "ca-GrQc.txt"))
 
 
 def cit_hep_th(directed=False):
@@ -554,7 +565,7 @@ def dblp():
     :return: undirected NetworkX graph
     """
 
-    return nx.read_edgelist(graph_dir + "dblp.txt")
+    return nx.read_edgelist(os.path.join(graph_dir, "dblp.txt"))
 
 
 # def gitub():
@@ -578,7 +589,7 @@ def ca_astro_ph():
     :return: undirected NetworkX graph
     """
 
-    return nx.read_edgelist(graph_dir + "ca-AstroPh.txt")
+    return nx.read_edgelist(os.path.join(graph_dir, "ca-AstroPh.txt"))
 
 
 def ca_hep_th():
@@ -590,7 +601,7 @@ def ca_hep_th():
     :return: undirected NetworkX graph
     """
 
-    return nx.read_edgelist(graph_dir + "ca-HepTh.txt")
+    return nx.read_edgelist(os.path.join(graph_dir, "ca-HepTh.txt"))
 
 
 def enron_email():
@@ -602,7 +613,7 @@ def enron_email():
     :return: undirected NetworkX graph
     """
 
-    return nx.read_edgelist(graph_dir + "email-enron.txt")
+    return nx.read_edgelist(os.path.join(graph_dir, "email-enron.txt"))
 
 
 def karate():
@@ -627,7 +638,7 @@ def oregeon_1():
     :return: undirected NetworkX graph
     """
 
-    return nx.read_edgelist(graph_dir + "as-oregon1.txt")
+    return nx.read_edgelist(os.path.join(graph_dir, "as-oregon1.txt"))
 
 
 def electrical():
@@ -639,7 +650,7 @@ def electrical():
     :return: undirected NetworkX graph
     """
 
-    return nx.read_gml(graph_dir + "power.gml", label='id')
+    return nx.read_gml(os.path.join(graph_dir, "power.gml"), label='id')
 
 
 # def roadnet_ca():

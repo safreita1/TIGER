@@ -1,7 +1,10 @@
 import importlib.util
+import re
 import shutil
 import subprocess
+import sys
 import warnings
+from contextlib import suppress
 from functools import lru_cache
 
 import numpy as np
@@ -66,12 +69,14 @@ def automatic_gpu_threshold(operation, exact=False):
 def system_gpu_status():
     """Detect NVIDIA hardware through ``nvidia-smi`` without importing CuPy.
 
-    :return: dictionary of device availability and diagnostic information
+    :return: availability, device details including compute capability, the driver's
+        CUDA version if known, and a diagnostic message
     """
 
     status = {
         'available': False,
         'devices': [],
+        'cuda_version': None,
         'reason': 'nvidia-smi was not found'
     }
     command = shutil.which('nvidia-smi')
@@ -80,7 +85,7 @@ def system_gpu_status():
 
     try:
         result = subprocess.run(
-            [command, '--query-gpu=name,driver_version,memory.total',
+            [command, '--query-gpu=name,driver_version,memory.total,compute_cap',
              '--format=csv,noheader,nounits'],
             capture_output=True, text=True, timeout=5, check=False
         )
@@ -90,16 +95,25 @@ def system_gpu_status():
 
         for line in result.stdout.splitlines():
             fields = [field.strip() for field in line.split(',')]
-            if len(fields) != 3:
+            if len(fields) not in (3, 4):
                 continue
+            capability = fields[3] if len(fields) == 4 else ''
             status['devices'].append({
                 'name': fields[0],
                 'driver_version': fields[1],
-                'memory_mib': int(float(fields[2]))
+                'memory_mib': int(float(fields[2])),
+                'compute_capability': float(capability) if re.fullmatch(r'\d+\.\d+', capability) else None
             })
         if status['devices']:
             status['available'] = True
             status['reason'] = 'NVIDIA driver and GPU detected'
+            # The driver reports its CUDA limit even without a system toolkit.
+            version = subprocess.run(
+                [command, '--version'], capture_output=True, text=True, timeout=5, check=False
+            )
+            match = re.search(r'CUDA(?: UMD)? version\s*:\s*(\d+\.\d+)', version.stdout, re.I)
+            if version.returncode == 0 and match:
+                status['cuda_version'] = match.group(1)
         else:
             status['reason'] = 'nvidia-smi found no NVIDIA GPUs'
     except (OSError, subprocess.SubprocessError, ValueError) as error:
@@ -127,7 +141,17 @@ def gpu_status():
         return status
 
     try:
-        import cupy as cp
+        with warnings.catch_warnings():
+            # CUDA 12 wheels split the toolkit across directories. CuPy's Windows
+            # root check is obsolete (cupy/cupy#10235). Verify execution below.
+            if sys.platform == 'win32':
+                from importlib.metadata import PackageNotFoundError, distribution
+
+                with suppress(PackageNotFoundError):
+                    distribution('nvidia-cuda-nvrtc-cu12')
+                    warnings.filterwarnings('ignore', r'CUDA path could not be detected\. Set CUDA_PATH ',
+                                            UserWarning, r'cupy\._environment$')
+            import cupy as cp
 
         device_count = cp.cuda.runtime.getDeviceCount()
         if device_count < 1:
@@ -141,7 +165,7 @@ def gpu_status():
             name = name.decode(errors='replace')
         free_memory, total_memory = cp.cuda.runtime.memGetInfo()
 
-        cp.asarray([0.0])
+        cp.add(cp.asarray([0.0]), 1.0)
         cp.cuda.Stream.null.synchronize()
         status.update({
             'available': True,

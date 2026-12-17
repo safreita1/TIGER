@@ -5,8 +5,8 @@ A network drawing shows which links connect each node to the rest of the
 graph. Keeping each node in the same position across drawings makes it
 easier to see which links a failure removes.
 
-The two views of the :doc:`four-station line <first-analysis>` use the
-same positions before and after station 1 closes.
+The drawings below show a line of four stations before and after
+station 1 closes.
 
 .. figure:: _static/lessons/stations.svg
    :alt: Four stations in order. After station 1 closes, station 0 is isolated and 2 and 3 remain linked.

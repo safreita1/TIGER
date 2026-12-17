@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 import symtable
+from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
@@ -35,12 +36,20 @@ def python_examples(readme, pages):
     for code in re.findall(r'```python\n(.*?)\n```', readme, re.S):
         yield 'README.md', code
     for name, page in pages.items():
+        # Run a page's linked examples in reading order, keeping other examples independent.
+        sequence = []
         for block in page.select('pre'):
             if block.find_parent(class_=['source-code', 'highlight-console']):
                 continue
             code = block.get_text().strip()
-            if not code.startswith(('python ', 'pip install ', 'tiger-gpu-status')):
+            if code.startswith(('python ', 'pip install ', 'tiger-gpu-status')):
+                continue
+            if block.find_parent(class_='example-sequence'):
+                sequence.append(code)
+            else:
                 yield name, code
+        if sequence:
+            yield name, '\n\n'.join(sequence)
 
 
 def check_navigation(pages, entries):
@@ -61,8 +70,11 @@ def check_navigation(pages, entries):
     assert all(a.parent.find('ul') for a in menu)
     for link in pages['index.html'].select('.wy-menu-vertical li > a'):
         assert not re.match(r'^(?:[IVX]+|\d+)\. ', link.get_text(strip=True)), link
-    start = pages['index.html'].select_one('#getting-started')
-    assert start.select_one('a[href="installation.html"]') and not start.select('ul, ol')
+    intro = pages['index.html'].select_one('#introduction')
+    assert intro.select_one('#core-features') and not intro.select('pre, section#getting-started')
+    networks = pages['fundamentals.html'].select('[itemprop="articleBody"] li a.reference.internal')
+    assert [a['href'] for a in networks] == ['network-inputs.html', 'generating-networks.html']
+    assert pages['figures.html'].select_one('.toctree-wrapper a[href="drawing-networks.html"]')
     overview = pages['processes.html'].select_one('[itemprop="articleBody"]')
     for topic in ('simulations', 'epidemics', 'influence', 'cascades', 'lateral', 'attacks', 'defenses', 'timelines'):
         assert overview.select_one(f'a[href="{topic}.html"]'), topic
@@ -291,6 +303,11 @@ def check_api(root, pages):
         loader = graphs.datasets[key]
         assert row.a and row.a['href'] in loader.__doc__, key
         assert entries['api-graphs-' + loader.__name__].find('a', href=row.a['href']), key
+        counts = tuple(int(cell.text.replace(',', '')) for cell in row.find_all('td')[3:6])
+        with patch.object(graphs, 'graph_dir', str(root / 'datasets') + '/'):
+            graph = graphs.graph_loader(key)
+        assert not graph.is_directed() and not nx.number_of_selfloops(graph), key
+        assert counts == (len(graph), graph.size(), nx.number_connected_components(graph)), key
     inputs = ' '.join(pages[name + '.html'].get_text(' ', strip=True)
                       for name in ['network-inputs', 'catalog', 'generating-networks'])
     for group in json.loads(graphs.get_graph_options()).values():

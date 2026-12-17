@@ -1,6 +1,7 @@
 import networkx as nx
 
 from graph_tiger.evaluation import evaluate
+from graph_tiger.influence import Influence
 from graph_tiger.optimization import optimize
 
 
@@ -17,6 +18,32 @@ def test_epidemic_clock_and_intervention():
                           scenarios={'timeline': events}, trials=3, trace=True, seed=29)
         assert result['scores'] == {'infected_count': 2, 'peak_infected': 2}
         assert len(result['cases'][0]['trials']) == 3
+
+
+def test_influence_trial_seed_replays_the_whole_curve():
+    graph = nx.DiGraph([(0, 1), (2, 1), (1, 3), (3, 4), (0, 4)])
+    nx.set_edge_attributes(graph, .6, 'chance')
+    for model, options in [('independent_cascade', dict(seeds=[0, 2])),
+                           ('competitive_cascade', dict(message_seeds={1: [0], 2: [2]}))]:
+        events = [dict(start=model, **options), {'advance': 1}, {'advance': 3}]
+        fields = {'probability': 'chance'}
+        report = evaluate(graph, metrics='active_count', scenarios={'timeline': events}, edge_fields=fields,
+                          trials=8, seed=13, trace=True)
+        for trial in report['cases'][0]['trials']:
+            direct = Influence(graph, model, runs=1, steps=4, seed=trial['seed'], edge_fields=fields,
+                               _prepare_plots=False, **options)
+            assert [row['outcomes']['active_count'] for row in trial['trace']] == direct.run_single_sim()
+
+
+def test_influence_after_node_repair():
+    graph = nx.path_graph(4)
+    for start in [dict(start='independent_cascade', seeds=[0]),
+                  dict(start='competitive_cascade', message_seeds={1: [0], 2: [3]})]:
+        events = [dict(start, probability=1), {'remove_nodes': [2]}, {'advance': 1},
+                  {'actions': [{'repaired_nodes': [2]}]}, {'advance': 1}, {'remove_nodes': list(graph)},
+                  {'advance': 1}]
+        report = evaluate(graph, metrics='active_count', scenarios={'timeline': events}, trace=True)
+        assert [r['outcomes']['active_count'] for r in report['cases'][0]['trace']] == [1, 1, 2, 2, 3, 0, 0]
 
 
 def test_influence_timelines():
@@ -151,6 +178,8 @@ def test_split_process_around_timed_block_and_detection():
 
 
 def main():
+    test_influence_trial_seed_replays_the_whole_curve()
+    test_influence_after_node_repair()
     test_sequential_repairs_protection_and_response()
     test_process_boundaries_after_site_failures()
     test_split_process_around_timed_block_and_detection()

@@ -24,11 +24,11 @@ def test_observed_club_split():
     assert abs(correct[0] - correct[1]) <= result['tied']
 
 
-def offline_graph(name, largest_component=False):
+def offline_graph(name, **kwargs):
     folder = Path(__file__).resolve().parents[2] / 'datasets'
     with patch('graph_tiger.graphs.graph_dir', str(folder) + '/'), \
             patch('urllib.request.urlretrieve', side_effect=AssertionError('offline fixture is missing')):
-        return graph_loader(name, largest_component=largest_component)
+        return graph_loader(name, **kwargs)
 
 
 def test_full_gnutella():
@@ -126,7 +126,10 @@ def test_empirical_outages():
 
 def test_empirical_processes():
     graph = offline_graph('as_733')
-    graph.remove_edges_from(list(nx.selfloop_edges(graph)))
+    raw = offline_graph('as_733', remove_self_loops=False)
+    assert len(graph) == len(raw) == 3015
+    assert (graph.size(), raw.size(), nx.number_of_selfloops(raw)) == (5156, 5539, 383)
+    assert set(graph.edges) == {(u, v) for u, v in raw.edges if u != v}
     source = max(graph, key=graph.degree)
     case = {'timeline': [dict(start='SIR', infected=[source], b=1, d=1), {'advance': 1}]}
     result = evaluate(graph, metrics=['infected_count', 'recovered_count'], scenarios=case, seed=17)

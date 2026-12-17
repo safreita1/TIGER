@@ -6,7 +6,7 @@ from numbers import Real
 
 from graph_tiger._parallel import simulation_batches
 from graph_tiger.simulations import Simulation
-from graph_tiger.graphs import as_733
+from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import spectral_radius
 from graph_tiger.attacks import run_attack_method, get_attack_category
 from graph_tiger.defenses import run_defense_method, get_defense_category
@@ -344,7 +344,7 @@ class Diffusion(Simulation):
         return self._count_series(history)
 
 def main():
-    graph = as_733()
+    graph = graph_loader('as_733')
 
     sis_params = {
         'model': 'SIS',

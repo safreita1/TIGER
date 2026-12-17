@@ -21,34 +21,100 @@ options for each operation.
 Install GPU support
 -------------------
 
-Follow the :ref:`GPU installation steps <install-gpu>` to check your driver
-and select the CUDA 12 or CUDA 13 extra. Use the same environment for
-installation and for the timing comparison.
+Start with :ref:`tiger-gpu-status <install-gpu>` in the environment you
+use for TIGER. It checks the NVIDIA driver, GPU model, operating system
+and Python version before recommending a package. If CuPy can already
+run a calculation, you can go straight to :ref:`choosing a backend <choose-backend>`.
 
-Install only one CuPy variant per environment. If you use nx-cugraph,
-check the Python and operating system requirements in the installation
-guide. On Python 3.11, pip may select an older compatible release.
+How TIGER selects a package
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-NVIDIA has `deprecated nx-cugraph
-<https://github.com/rapidsai/nx-cugraph/blob/main/README.md>`_ and identifies
-RAPIDS 26.12 as its final release. TIGER still supports this backend. Record
-your Python, NetworkX and RAPIDS versions when reproducing GPU results.
-The CPU and CuPy implementations work independently of nx-cugraph.
+CUDA is NVIDIA's software platform for running calculations on a GPU.
+The driver determines which CUDA versions you can run. The GPU's
+**compute capability** identifies the hardware features it supports.
+TIGER checks both, so a new driver on an older GPU can still lead to a
+CUDA 12 recommendation. With several GPUs, TIGER looks for a package
+that supports all the devices reported by ``nvidia-smi``.
 
-Confirm current requirements in the `CuPy installation guide
-<https://docs.cupy.dev/en/stable/install.html>`_,
-`nx-cugraph installation guide <https://docs.nvidia.com/cugraph/latest/nx_cugraph/installation/>`_
-and `RAPIDS requirements <https://docs.rapids.ai/install/>`_. TIGER declares
-the optional packages but never installs them dynamically at import or runtime.
+.. list-table::
+   :header-rows: 1
+   :widths: 26 18 56
+
+   * - System
+     - Python
+     - What pip installs
+   * - Windows
+     - 3.10–3.14
+     - CuPy
+   * - Linux or WSL2
+     - 3.10
+     - CuPy
+   * - Linux or WSL2
+     - 3.11–3.14
+     - CuPy and ``nx-cugraph`` for NetworkX algorithms
+
+TIGER uses `CuPy's installation extras <https://docs.cupy.dev/en/stable/install.html>`_
+to install the CUDA libraries with pip. You need a working NVIDIA
+driver, but you can skip the separate CUDA Toolkit download.
+
+For NetworkX acceleration on Windows, install TIGER inside WSL2 and run
+the check there. NVIDIA lists the supported Linux distributions and
+Python versions in its `RAPIDS platform requirements
+<https://docs.rapids.ai/platform-support/>`_. Python 3.11 uses an earlier
+compatible release of ``nx-cugraph``.
+
+Manual installation
+~~~~~~~~~~~~~~~~~~~
+
+Install one GPU package per environment. To check compatibility by
+hand, run ``nvidia-smi --version`` for the driver's CUDA limit and
+``nvidia-smi --query-gpu=name,compute_cap --format=csv`` for the compute
+capability of each GPU. See `NVIDIA's compatibility table
+<https://docs.nvidia.com/datacenter/tesla/drivers/latest/cuda-toolkit-driver-and-architecture-matrix.html>`_.
+
+**CUDA 13** requires a driver that supports CUDA 13 and a GPU with
+compute capability 7.5 or higher.
+
+.. code-block:: console
+
+   pip install "graph-tiger[gpu-cu13]"
+
+**CUDA 12** requires a driver that supports at least CUDA 12.0 and
+compute capability 5.0 or higher. For ``nx-cugraph``, the minimums are
+CUDA 12.2 and compute capability 7.0. Windows on ARM64 requires CUDA 13.
+
+.. code-block:: console
+
+   pip install "graph-tiger[gpu-cu12]"
+
+On Linux or WSL2 with Python 3.11 or later, append
+``--extra-index-url https://pypi.nvidia.com`` to the command for
+``nx-cugraph``. The recommendation from ``tiger-gpu-status`` already
+includes this option when needed.
 
 Check the device
 ----------------
 
-``tiger-gpu-status`` reports three independent layers: NVIDIA hardware and
-driver visibility through ``nvidia-smi``, CuPy execution readiness, and
-nx-cugraph registration with NetworkX. ``gpu_status`` verifies more than
-package installation: it reads available device memory, completes a small
-allocation, synchronizes the default stream, and reports why any check failed.
+Run ``tiger-gpu-status`` again after installation. TIGER runs a small
+calculation with CuPy and waits for it to finish. The command exits
+with code 0 on success and 1 otherwise. You can keep using the CPU
+if the check fails.
+
+- **No GPU detected.** Run ``nvidia-smi`` in the same terminal. If it
+  cannot see your device, check the driver before installing packages.
+- **CuPy is installed but the check fails.** Restart Python after any
+  changes. Check ``pip list`` for conflicting CuPy packages. If several
+  are present, install a single GPU extra in a clean environment.
+- **CuPy works but NetworkX acceleration is unavailable.** CuPy operations
+  are ready to use. Check the platform table above if you need ``nx-cugraph``.
+
+NVIDIA has `deprecated nx-cugraph
+<https://github.com/rapidsai/nx-cugraph/blob/main/README.md>`_ and identifies
+RAPIDS 26.12 as its final release. Record the Python, NetworkX and RAPIDS
+versions when reproducing results with this backend.
+
+Use ``tiger-gpu-status --json`` to capture the report or check each
+part from Python.
 
 .. code-block:: python
 
@@ -58,10 +124,7 @@ allocation, synchronizes the default stream, and reports why any check failed.
    print(gpu_status())
    print(networkx_gpu_status())
 
-The ``cupy`` layer of a ready report has ``available=True`` and includes the
-device name and memory. The ``networkx`` layer can still be unavailable when
-CuPy works but nx-cugraph is not installed. Restart Python after changing a
-CUDA or CuPy installation.
+.. _choose-backend:
 
 Choose a backend
 ----------------
@@ -335,7 +398,9 @@ not imply that the entire simulation ran on the device.
 * Supported selection operations include PageRank, eigenvector,
   betweenness and NetShield calculations. See the
   `policy table <parallelism.html#policy-devices>`_ for the exact keys.
-* Motter–Lai can accelerate unweighted load recomputation.
+* Motter–Lai uses ``nx-cugraph`` for unweighted load on the GPU.
+  With distance weights, it computes paths on the CPU. CuPy can still
+  accelerate the robustness measure.
 * Direct SIS, SIR, independent cascade, linear threshold and competitive
   cascade simulations can accelerate synchronous transitions. The
   corresponding timed epidemic and influence steps run on the CPU.

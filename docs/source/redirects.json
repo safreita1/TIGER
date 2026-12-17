@@ -200,10 +200,19 @@
     "running-experiments-from-the-command-line": "research.html#running-experiments-from-the-command-line",
     "testing-an-installed-package": "testing.html#testing-an-installed-package"
   },
+  "first-analysis": {
+    "": "tutorial-explore.html#exploring-a-network"
+  },
   "fragmentation": {
     "": "measures.html#cuts-and-fragmentation",
     "cuts-and-fragmentation": "measures.html#cuts-and-fragmentation",
     "which-cut-causes-the-most-damage": "api-plans.html#measuring-the-damage-from-a-cut"
+  },
+  "index": {
+    "getting-started": "installation.html#installing-tiger",
+    "index-section-3": "installation.html#installing-tiger",
+    "section-3": "installation.html#installing-tiger",
+    "where-to-go-next": "installation.html#installing-tiger"
   },
   "laplacian": {
     "changing-every-conductance": "api-measures.html#api-measures-algebraic_connectivity",

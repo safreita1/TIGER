@@ -51,7 +51,7 @@ Then use ``nx.path_graph(5)`` and close station 2. Expect two reachable
 pairs in two components. Update the assertion and label again.
 Widen the x-axis to ``(-.4, 4.4)`` so the fifth station is visible.
 
-**In the guide**  :doc:`installation` · :doc:`first-analysis` · :doc:`network-inputs` · :doc:`drawing-networks`
+**In the guide**  :doc:`installation` · :doc:`network-inputs` · :doc:`drawing-networks`
 
 **Applications**  :doc:`study-roads`
 

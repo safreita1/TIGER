@@ -133,14 +133,20 @@ def write_search(app, exception):
             entries.append({'title': heading.get_text(' ', strip=True) + ' — ' + title,
                             'url': path.name + '#' + heading['id'],
                             'text': heading.parent.get_text(' ', strip=True)})
+        # Extract children first, then keep reading order for equally ranked search results.
+        sections = []
         for section in reversed(body.select('section[id]')):
             heading = section.find(['h2', 'h3', 'h4', 'h5', 'h6'], recursive=False)
             if heading is None:
                 continue
-            entries.append({'title': heading.extract().get_text(' ', strip=True) + ' — ' + title,
-                            'url': path.name + '#' + section['id'],
-                            'text': section.get_text(' ', strip=True)})
+            sections.append({'title': heading.extract().get_text(' ', strip=True) + ' — ' + title,
+                             'url': path.name + '#' + section['id'],
+                             'text': section.get_text(' ', strip=True)})
+            alias = section.select_one(':scope > span[id^="search-alias-"]')
+            if alias:
+                sections[-1]['alias'] = alias['id'][len('search-alias-'):]
             section.decompose()
+        entries.extend(reversed(sections))
         entries.append({'title': title, 'url': path.name, 'text': body.get_text(' ', strip=True)})
     target = folder / '_static' / 'search-index.js'
     target.write_text('window.DOC_SEARCH=' + json.dumps(entries) + ';\n', encoding='utf8')

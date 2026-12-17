@@ -8,10 +8,10 @@ backend TIGER will select for a calculation. The :ref:`support table
 GPU readiness and backend selection
 -----------------------------------
 
-``system_gpu_status`` detects NVIDIA hardware through ``nvidia-smi`` without
-requiring CuPy. ``gpu_status`` then verifies that CuPy can see a device,
-allocate memory, and synchronize work. ``networkx_gpu_status`` additionally
-checks that nx-cugraph is registered with NetworkX.
+``system_gpu_status`` reads device names, compute capabilities and the
+driver's CUDA version from ``nvidia-smi``. ``gpu_status`` checks that CuPy
+can run a calculation. ``networkx_gpu_status`` also checks whether
+NetworkX recognizes the ``nx-cugraph`` backend.
 
 With ``backend='auto'``, the default ``min_gpu_nodes=None`` uses TIGER’s
 measured threshold for each operation. Supply a nonnegative integer to
@@ -57,7 +57,11 @@ backend selectors explain the choice of device for each operation.
 GPU diagnostic command
 ----------------------
 
-Use ``tiger-gpu-status`` in a terminal to check the environment. The functions below let Python code read or print the same report.
+``tiger-gpu-status --json`` and ``gpu_report()`` return the same
+diagnostics. The ``system`` record includes ``guidance`` and an
+``install_command`` when TIGER can recommend a compatible GPU package.
+Otherwise ``install_command`` is ``None`` in Python and ``null`` in JSON.
+See :doc:`gpu` for setup and troubleshooting.
 
 .. py:module:: graph_tiger.gpu
 

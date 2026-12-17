@@ -63,7 +63,7 @@ Use the same measure names in `run_measure`, `evaluate` and `optimize`.
 The [measure API](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#measure-options)
 shows how to reuse options across plans and simulations.
 
-[See the network before and after the closure](https://graph-tiger.readthedocs.io/en/latest/first-analysis.html) or [follow the first two rounds of an outbreak](https://graph-tiger.readthedocs.io/en/latest/simulations.html).
+[See the network before and after the closure](https://graph-tiger.readthedocs.io/en/latest/drawing-networks.html) or [follow the first two rounds of an outbreak](https://graph-tiger.readthedocs.io/en/latest/simulations.html).
 
 ## Guides and examples
 

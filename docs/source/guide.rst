@@ -1,34 +1,19 @@
 User guide
 ==========
 
-A network’s structure shapes how a failure affects service and how changes
-spread from one site to another. The guide shows how to measure those
-effects, simulate how they unfold and compare ways to reduce the damage.
+This guide covers how to build and analyze network models, simulate
+their behavior, and evaluate interventions. It also explains how to
+design experiments and visualize the results.
 
-Start with :doc:`a four-station line <first-analysis>` or use the questions
-below to choose a topic. Each chapter links to :doc:`tutorials <plans>`
-with scripts you can adapt to your own network.
+* :doc:`fundamentals` — Load, generate, and prepare networks for analysis.
+* :doc:`robustness` — Assess how network structure affects performance and resilience.
+* :doc:`processes` — Model how network interactions drive changes over time.
+* :doc:`failure-models` — Study how random failures and targeted attacks can trigger wider disruptions.
+* :doc:`network-design` — Compare defenses and optimize network design within a budget.
+* :doc:`figures` — Draw networks and plot simulation results over time.
+* :doc:`experiment-design` — Choose what to measure and compare results across scenarios.
 
-:doc:`fundamentals`
-   How do I represent stations, tracks and travel times?
-
-:doc:`robustness`
-   Which trips are still possible after a closure, and how much longer do they take?
-
-:doc:`processes`
-   How quickly can a service alert spread among passengers?
-
-:doc:`failure-models`
-   Can the passengers diverted from one station overload another?
-
-:doc:`network-design`
-   If we can protect one station, which choice keeps the most trips possible?
-
-:doc:`figures`
-   How can a map show which stations lost service and when?
-
-:doc:`experiment-design`
-   Does the same plan work when different stations close?
+The :doc:`tutorials <plans>` include scripts you can adapt to your own network.
 
 .. toctree::
    :maxdepth: 1

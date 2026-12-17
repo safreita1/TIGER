@@ -370,6 +370,9 @@ class Influence(Simulation):
         targets = []
         edges = []
         for source in self.node_order:
+            # A timeline can take a node offline and restore it at its original index.
+            if source not in self.graph:
+                continue
             for target in self._targets(source):
                 sources.append(self.node_index[source])
                 targets.append(self.node_index[target])

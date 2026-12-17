@@ -1,11 +1,25 @@
 """Ordered, bounded CPU work shared by the experiment entry points."""
 
 import os
+from copy import deepcopy
 from functools import partial
 from itertools import islice
 from multiprocessing import current_process
 from numbers import Integral
 from sys import maxsize
+
+
+def trace_labels(nodes):
+    """Keep a node-order key for labels that may change identity in a worker."""
+    return [v for v in nodes if type(v) not in (int, str, bytes, float)]
+
+
+def restore_labels(result, labels, originals):
+    """Use the caller's node objects in histories returned by a worker."""
+    if not labels:
+        return result
+    memo = {id(v): original for v, original in zip(labels, originals)}
+    return deepcopy(result, memo)
 
 
 def init_worker():

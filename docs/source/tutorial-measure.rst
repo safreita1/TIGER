@@ -49,7 +49,7 @@ run this variation, then restore the original closure.
 
 **Try it.** Add an isolated station 4 before closing station 1. The four survivors have six possible pairs, so the average inverse distance becomes 1/6. Update the first assertion to match. The isolated site never had a route, so the initial six reachable pairs and their 1/6 retention stay unchanged.
 
-**In the guide**  :doc:`first-analysis` · `Connectivity and reachability <measures.html#connectivity-and-reachability>`__ · `Service between node pairs <service.html#pair-service>`__
+**In the guide**  `Connectivity and reachability <measures.html#connectivity-and-reachability>`__ · `Service between node pairs <service.html#pair-service>`__
 
 **Applications**  :doc:`study-roads` · :doc:`study-water`
 

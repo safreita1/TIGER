@@ -1,7 +1,9 @@
 .. _ii-measuring-vulnerability-and-robustness:
 
-Vulnerability and robustness
-============================
+.. _vulnerability-and-robustness:
+
+Robustness measures
+===================
 
 **Robustness** is the ability of a network to maintain its function
 when nodes or links fail. **Vulnerability** describes the loss of

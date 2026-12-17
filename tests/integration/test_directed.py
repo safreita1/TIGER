@@ -312,16 +312,24 @@ def test_dataset_direction():
     with tempfile.TemporaryDirectory() as temp, patch.object(graphs, 'graph_dir', temp + '/'), patch.object(graphs, 'download_dataset'):
         for key, filename in [('p2p_gnuetella08', 'p2p-Gnutella08'), ('cit_hep_th', 'cit-HepTh'),
                               ('wiki_vote', 'wiki-Vote'), ('email_eu_all', 'email-EuAll')]:
-            Path(temp, filename + '.txt').write_text('a b\nb a\nb c\nc c\n')
-            assert not graphs.graph_loader(key).is_directed()
-            graph = graphs.graph_loader(key, directed=True)
-            assert graph.is_directed() and graph.size() == 4 and not graph.has_edge('c', 'b')
-            simple = graphs.graph_loader(key, directed=True, remove_self_loops=True)
-            assert len(simple) == 3 and simple.size() == 3
+            Path(temp, filename + '.txt').write_text('a b\nb a\nb c\nc c\nd d\n')
+            for directed in (False, True):
+                graph = graphs.graph_loader(key, directed=directed)
+                assert graph.is_directed() == directed
+                assert graph.has_edge('c', 'b') == (not directed)
+                assert graph.degree('d') == 0
+                assert evaluate(graph)['scores']['largest_connected_component'] == 3
+                plan = optimize(graph, 'add_edge', 1, 'largest_connected_component', 'maximize')
+                assert evaluate(graph, plan)['scores']['largest_connected_component'] == 4
+                raw = graphs.graph_loader(key, directed=directed, remove_self_loops=False)
+                assert set(nx.selfloop_edges(raw)) == {('c', 'c'), ('d', 'd')}
+                assert raw.size() == graph.size() + 2
             largest = graphs.graph_loader(key, directed=True, largest_component=True, connectivity_kind='strong')
             assert set(largest) == {'a', 'b'}
     with pytest.raises(ValueError, match='directed'):
         graphs.graph_loader('karate', directed=True)
+    with pytest.raises(TypeError, match='remove_self_loops'):
+        graphs.graph_loader('karate', remove_self_loops='False')
 
 
 def test_directional_rankings():

@@ -5,10 +5,14 @@ Graphs and datasets API
 
 ``graph_tiger.graphs``
 
+``graph_loader`` removes self-loops and keeps all nodes by default. Set
+``remove_self_loops=False`` to keep the loops. The individual dataset
+readers, such as ``as_733()``, retain the loops in the source data.
+``evaluate`` and ``optimize`` require graphs without self-loops.
+
 Use ``directed=True`` with the four :doc:`directed datasets <catalog>` to
-retain arc directions. Set ``remove_self_loops=True`` to drop loops before
-component selection. With ``largest_component=True``, directed graphs use
-weak components unless you specify ``connectivity_kind="strong"``.
+retain arc directions. With ``largest_component=True``, directed graphs
+use weak components unless you specify ``connectivity_kind="strong"``.
 
 Each loader key identifies a dataset, a toy network or a rule for
 generating a network. Print ``get_graph_options()`` to see the keys by category.
@@ -19,8 +23,7 @@ is spelled ``oregeon_1()``. The :doc:`dataset catalog <catalog>` lists
 the keys, sources and preprocessing for each network.
 
 For synthetic networks, :ref:`choose a generator <choosing-a-generator>`
-and try its example arguments. Use :ref:`the file readers <network-file>`
-for your own data.
+and try its example arguments. See :ref:`network-file` for a CSV example.
 
 .. raw:: html
 

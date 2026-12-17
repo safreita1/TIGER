@@ -14,7 +14,7 @@ import networkx as nx
 
 from graph_tiger._direction import COMPONENT_SCORES, components, largest_component
 from graph_tiger._edge_fields import attribute_source, native_number, validate_data, validated_graph
-from graph_tiger._parallel import ordered, workers
+from graph_tiger._parallel import ordered, restore_labels, trace_labels, workers
 from graph_tiger.attacks import get_attack_category, run_attack_method
 from graph_tiger.defenses import get_defense_category, run_defense_method
 from graph_tiger.edge_manipulation import _apply_edge_edit
@@ -67,14 +67,13 @@ def _callback_copy(value, graph):
     return deepcopy(value, {id(node): node for node in graph})
 
 
-def _fingerprint(graph, edge_fields=None):
-    """Identify the reference topology and the tie-breaking node order."""
+def _fingerprint(graph, edge_fields=None, legacy=False):
+    """Include the traversal order used by seeded edge draws and tie breaks."""
 
     order = {v: i for i, v in enumerate(graph)}
-    if graph.is_directed():
-        edges = sorted((order[u], order[v]) for u, v in graph.edges)
-    else:
-        edges = sorted((min(order[u], order[v]), max(order[u], order[v])) for u, v in graph.edges)
+    edges = [(order[u], order[v]) for u, v in graph.edges]
+    if legacy:
+        edges.sort()
     fields = edge_fields or {}
     keys = sorted(set(fields.values()) | {fields.get('capacity', 'capacity')})
     nodes = list(graph)
@@ -82,18 +81,19 @@ def _fingerprint(graph, edge_fields=None):
     topology = (tuple(graph), edges)
     if graph.is_directed():
         topology = ('directed', topology)
-    return sha256(repr(topology).encode('utf8')).hexdigest()
+    return ('' if legacy else 'v2:') + sha256(repr(topology).encode('utf8')).hexdigest()
 
 
-def _validate_graph(graph, edge_fields, scenarios, connectivity_kind):
+def _validate_graph(graph, edge_fields, scenarios, connectivity_kind, measure_options, streams):
     if graph.is_multigraph() or nx.number_of_selfloops(graph):
         raise ValueError('plans require a simple graph without loops')
     components(graph, connectivity_kind)
-    if scenarios is not None and not isinstance(scenarios, dict):
+    if scenarios is not None and not isinstance(scenarios, (dict, Iterator)):
         scenarios = list(scenarios)
-    scenarios = _snapshot(scenarios)
+    # A process and its measures can share a single stream of trips.
+    scenarios, measure_options = _snapshot((scenarios, measure_options), streams)
     graph, fields = validated_graph(graph, edge_fields)
-    return graph, fields, scenarios
+    return graph, fields, scenarios, measure_options
 
 
 def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=None, state=None, connectivity_kind='weak'):
@@ -397,14 +397,18 @@ def _advance(current, process):
             process._run_array_simulation('cpu')
             process.vaccinated.update(immune)
         process.peak_infected = max(process.peak_infected, len(process.infected))
+    elif model == 'independent_cascade':
+        process.frontier.intersection_update(current)
+        process._run_progressive_array('cpu')
+    elif model == 'competitive_cascade':
+        for frontier in process.frontiers.values():
+            frontier.intersection_update(current)
+        process._run_competitive_array('cpu')
     else:
         process.node_order = tuple(current)
-        if model in ['independent_cascade', 'linear_threshold']:
+        if model == 'linear_threshold':
             process.frontier.intersection_update(current)
             process.active.intersection_update(current)
-        elif model == 'competitive_cascade':
-            for frontier in process.frontiers.values():
-                frontier.intersection_update(current)
         getattr(process, 'run_' + model + '_step')()
     return set()
 
@@ -530,7 +534,9 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
             if state['monitors'].intersection(current, active or set()):
                 detected = clock
         if trace:
-            history.append({'time': clock, 'event': event, 'failed': list(failed),
+            # A repeated advance contains only a step count. Other events can carry mutable attributes.
+            saved = dict(event) if 'advance' in event else _callback_copy(event, state['reference'])
+            history.append({'time': clock, 'event': saved, 'failed': list(failed),
                             'blocked': list(blocked), 'nodes': len(current),
                             'edges': current.number_of_edges(), 'outcomes': process_outcomes()})
             if failed_edges:
@@ -760,6 +766,23 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
     return current, history, outcomes, termination, period
 
 
+def _mean(values, weights):
+    """Average observations with nonnegative weights scaled to at most one."""
+    if None in values or (math.inf in values and -math.inf in values):
+        return None
+    if math.inf in values or -math.inf in values:
+        return math.inf if math.inf in values else -math.inf
+    if min(values) == max(values):
+        return float(values[0])
+    total = math.fsum(weights)
+    try:
+        return math.fsum(v * (w / total) for v, w in zip(values, weights))
+    except OverflowError:
+        # Rounded shares can sum to just over one near the largest finite float.
+        scale = max(map(abs, values))
+        return math.fsum((v / scale) * w for v, w in zip(values, weights)) / total * scale
+
+
 def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=None,
              connectivity=None, disconnected=None, measure_options=None,
              seed=None, backend=None, trace=False, trials=None, reducers=None,
@@ -769,7 +792,8 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     :param graph: simple Graph or DiGraph. Each selected metric and policy must support the graph.
     :param plan: result of optimize, or a dictionary with an actions list
     :param metrics: scalar names or graph callbacks. Defaults to largest component, or reached for directed lateral movement.
-    :param scenarios: fixed outages or ordered timelines, optionally weighted
+    :param scenarios: fixed outages or ordered timelines, optionally weighted. Use plan['scenarios']
+        to repeat selection scenarios that contained single-use iterators.
     :param aggregate: mean (weighted), min or max, required for multiple cases
     :param at: name of the decision slot, inferred for a single slot
     :param connectivity_kind: weak (default) or strong for directed components, constraints and observations
@@ -801,13 +825,20 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     fields = metadata.get('edge_fields') if edge_fields is None else edge_fields
     if connectivity_kind is None:
         connectivity_kind = metadata.get('connectivity_kind', 'weak')
-    graph, fields, scenarios = _validate_graph(graph, fields, scenarios, connectivity_kind)
+    streams = {}
+    graph, fields, scenarios, measure_options = _validate_graph(
+        graph, fields, scenarios, connectivity_kind, measure_options, streams)
+    if 'reference' in metadata and any(not items for _, items in streams.values()):
+        raise ValueError("empty iterator during replay. Use plan['scenarios'] for streamed scenarios "
+                         "or an explicit empty list for an intentional empty input")
     if edge_attributes is None:
         edge_attributes = metadata.get('edge_attributes')
     if 'edge_fields' in metadata and fields != metadata['edge_fields']:
         raise ValueError('replay requires the original edge_fields')
-    if 'reference' in metadata and metadata['reference'] != _fingerprint(graph, fields):
-        raise ValueError('the plan was selected for a different reference graph or node order')
+    if 'reference' in metadata:
+        reference = metadata['reference']
+        if reference != _fingerprint(graph, fields, legacy=not str(reference).startswith('v2:')):
+            raise ValueError('the plan was selected for a different reference graph, node order or edge order')
     at = metadata.get('at') if at is None else at
     seed = metadata.get('seed') if seed is None else seed
     if aggregate is None:
@@ -816,8 +847,6 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         trials = metadata.get('trials', 1)
     if measure_options is None:
         measure_options = metadata.get('measure_options', {})
-    else:
-        measure_options = _snapshot(measure_options)
     cases = [{}] if scenarios is None else scenarios
     cases = [cases] if isinstance(cases, dict) else cases
     if metrics is None:
@@ -885,6 +914,14 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     if len(cases) == trials == 1 and jobs > 1 and 'alternative_betweenness' in metrics:
         prepared['alternative_betweenness'][1]['n_jobs'] = jobs
 
+    labels = None
+    if jobs > 1 and trace:
+        labels = trace_labels(graph)
+        events = (event for case in cases for event in case.get('timeline', []))
+        for event in chain([plan], events):
+            for action in event.get('actions', []):
+                labels.extend(trace_labels(action.get('relays', [])))
+
     def trial(item):
         case, child = item
         current, history, outcomes, termination, period = _run(
@@ -898,36 +935,32 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
                                               prepared, child, backend, outcomes, fields, connectivity_kind)
         return {'scores': values, 'status': status, 'seed': child,
                 'observed_nodes': count, 'reference_nodes': len(graph), 'trace': history if trace else [],
-                'termination': termination, 'period': period}
+                'termination': termination, 'period': period}, labels
 
     # Draw the same seeds in case-major order regardless of worker scheduling.
     rng = Random(seed)
     tasks = ((case, rng.randrange(2**31)) for case in cases for _ in range(trials))
-    results = ordered(trial, tasks, jobs)
+    results = (restore_labels(run, keys, labels) for _, (run, keys) in ordered(trial, tasks, jobs))
     records = []
     for case in cases:
         case_weight = case.get('weight', 1)
-        runs = [next(results)[1] for _ in range(trials)]
+        runs = [next(results) for _ in range(trials)]
         if trials == 1:
             records.append(dict(runs[0], weight=case_weight))
         else:
             means, errors = {}, {}
             for name in runs[0]['scores']:
                 samples = [run['scores'][name] for run in runs]
-                if None in samples:
-                    means[name] = None
-                    continue
-                means[name] = sum(v / trials for v in samples)
-                if math.isfinite(means[name]):
+                means[name] = _mean(samples, [1.] * trials)
+                if means[name] is not None and math.isfinite(means[name]):
                     scale = math.sqrt(trials * (trials - 1))
-                    errors[name] = math.hypot(*((v - means[name]) / scale for v in samples))
+                    errors[name] = math.hypot(*(v / scale - means[name] / scale for v in samples))
             records.append({'scores': means, 'standard_error': errors, 'trials': runs, 'weight': case_weight})
 
     scores = {}
     # Normalize before multiplication so a common weight scale cannot overflow.
     scale = max(record['weight'] for record in records)
     weights = [record['weight'] / scale for record in records]
-    total = sum(weights)
     for name in records[0]['scores']:
         values = [record['scores'][name] for record in records]
         if None in values:
@@ -936,13 +969,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
             scores[name] = (min if aggregate == 'min' else max)(values)
         elif len(records) == 1:
             scores[name] = values[0]
-        elif any(math.isinf(v) for v in values):
-            # A positive weight can round to zero and turn 0 * infinity into NaN.
-            if math.inf in values and -math.inf in values:
-                scores[name] = None
-            else:
-                scores[name] = math.inf if math.inf in values else -math.inf
         else:
-            scores[name] = sum((w / total) * value for w, value in zip(weights, values))
+            scores[name] = _mean(values, weights)
 
     return {'scores': scores, 'cases': records, 'edge_fields': fields}

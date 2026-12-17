@@ -8,7 +8,7 @@ from graph_tiger._direction import degree_view
 from graph_tiger._edge_fields import validated_graph
 from graph_tiger.service import _trips
 from graph_tiger.simulations import Simulation
-from graph_tiger.graphs import electrical
+from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import _betweenness_samples
 from graph_tiger.attacks import run_attack_method, get_attack_category
 from graph_tiger.defenses import run_defense_method, get_defense_category
@@ -752,7 +752,7 @@ class Cascading(Simulation):
 
 
 def main():
-    graph = electrical()
+    graph = graph_loader('electrical')
 
     params = {
         'model': 'motter_lai',

@@ -73,6 +73,25 @@ def test_unusable_routes():
     assert len(drawn_edges(sim, 1)) == 0
 
 
+def test_infection_frame_states():
+    graph = nx.path_graph(['a', 'b', 'c'])
+    nx.set_node_attributes(graph, {v: (i, 0) for i, v in enumerate(graph)}, 'pos')
+    sim = Diffusion(graph, model='SIR', c=0, b=1, d=1, steps=3, _prepare_plots=False)
+    sim.infected = {'a'}
+    assert sim.run_single_sim() == [0, 1, 2, 3]
+    for step, states in enumerate([[1, 0, 0], [.5, 1, 0], [.5, .5, 1], [.5, .5, .5]]):
+        fig, ax = plt.subplots()
+        try:
+            nodes = sim.draw_graph(step)
+            fig.canvas.draw()
+            assert np.array_equal(nodes.get_offsets(), [[0, 0], [1, 0], [2, 0]])
+            assert np.allclose(nodes.get_facecolors(), nodes.to_rgba(np.array(states)))
+            labels = [text.get_text() for text in ax.get_legend().get_texts()]
+            assert labels == ['Susceptible', 'Immune', 'Infected']
+        finally:
+            plt.close(fig)
+
+
 def test_summary_units():
     for model in ['SIS', 'SIR']:
         sim = Diffusion(nx.path_graph(4), model=model, _prepare_plots=False)
@@ -142,6 +161,7 @@ def test_timeline_plot():
 
 
 def main():
+    test_infection_frame_states()
     test_changed_links()
     test_load_color_and_failures()
     test_unusable_routes()

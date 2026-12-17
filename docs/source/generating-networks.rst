@@ -1,5 +1,7 @@
-Generating networks
-===================
+.. _generating-networks:
+
+Synthetic networks
+==================
 
 A **generative model** specifies how nodes and links form. Generating
 many networks under the same rules lets us test which patterns those
@@ -111,9 +113,6 @@ The ``SWAP`` example uses ``graph`` from above.
 For ``ENT``, ``largest_component=True`` keeps the largest weakly
 connected component. TIGER ignores direction when finding that
 component and preserves the directions of its links.
-
-To see which nodes share neighbors and where hubs appear,
-:doc:`draw the network <drawing-networks>`.
 
 .. rst-class:: practice
 

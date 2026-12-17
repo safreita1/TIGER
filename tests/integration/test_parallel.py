@@ -141,6 +141,45 @@ def test_ordered_candidates_and_search_limits():
     assert nx.utils.graphs_equal(graph, original)
 
 
+def test_independent_trace_events():
+    graph = nx.path_graph(4)
+    positions = np.array([.1, .2])
+    case = {'timeline': [{'remove_nodes': [1]}, {'set_nodes': [(0, {'pos': positions})]},
+                         {'start': 'SIS', 'infected': [0]}, {'advance': 2}]}
+    for jobs in (1, 2):
+        report = evaluate(graph, scenarios=case, trials=8, n_jobs=jobs, trace=True)
+        histories = [run['trace'] for run in report['cases'][0]['trials']]
+        histories[0][0]['event']['remove_nodes'].clear()
+        histories[0][1]['event']['set_nodes'][0][1]['pos'][0] = 7
+        histories[0][-1]['event']['advance'] = 42
+        assert positions[0] == .1
+        assert all(h[1]['event']['set_nodes'][0][1]['pos'][0] == .1 for h in histories[1:])
+        assert all(history[0]['event']['remove_nodes'] == [1] for history in histories[1:])
+        assert histories[0][-2]['event']['advance'] == 2
+        assert case['timeline'][0]['remove_nodes'] == [1]
+
+
+def test_parallel_traces_keep_node_labels():
+    nodes = [object() for _ in range(4)]
+    graph = nx.path_graph(nodes)
+    report = evaluate(graph, scenarios={'remove_nodes': [nodes[0]]}, trials=2, n_jobs=2, trace='graph')
+    for trial in report['cases'][0]['trials']:
+        point = trial['trace'][-1]
+        assert point['failed'] == [nodes[0]]
+        assert list(point['graph']) == nodes[1:]
+
+    relay = object()
+    add = {'actions': [dict(relays=[relay], added=[(nodes[0], relay)])]}
+    for plan, case in [(add, None), (None, {'timeline': [add]})]:
+        report = evaluate(graph, plan, scenarios=case, trials=2, n_jobs=2, trace='graph')
+        for trial in report['cases'][0]['trials']:
+            assert trial['trace'][-1]['graph'].has_edge(nodes[0], relay)
+
+    sim = Attack(graph, runs=2, steps=1, attack='id_edge', _prepare_plots=False)
+    sim.run_simulation(n_jobs=2)
+    assert graph.has_edge(*sim.sim_info[1]['failed_edges'][0])
+
+
 def test_parallel_alternative_paths():
     graph = nx.disjoint_union(nx.cycle_graph(7), nx.path_graph(3))
     graph = nx.relabel_nodes(graph, {1: 'A', 3: (3, 4)})
@@ -297,6 +336,8 @@ def test_recovery_after_worker_error():
 
 
 def main():
+    test_independent_trace_events()
+    test_parallel_traces_keep_node_labels()
     test_timeline_does_not_need_a_plot_directory()
     test_recovery_after_worker_error()
     test_worker_initialization_limits_loaded_and_late_libraries()

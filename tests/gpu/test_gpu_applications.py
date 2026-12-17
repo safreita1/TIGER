@@ -235,6 +235,11 @@ def test_edge_field_device_parity():
                       robust_measure='spectral_radius', normalized=True, weight_bound=2, raw=True)
         if cls is not Attack:
             params['k_a'] = 1
+        if cls is Cascading and not networkx_gpu_status()['available']:
+            # Unweighted load needs nx-cugraph. Weighted load can use CPU paths with a CuPy score.
+            with pytest.raises(RuntimeError, match='GPU requested but unavailable'):
+                cls(graph, backend='gpu', **params)
+            params['edge_fields'] = dict(fields, distance='flow')
         cpu = cls(graph, backend='cpu', **params).run_single_sim()
         gpu = cls(graph, backend='gpu', **params).run_single_sim()
         assert gpu == pytest.approx(cpu, rel=1e-6)

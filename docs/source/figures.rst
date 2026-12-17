@@ -11,6 +11,7 @@ observations alongside the figures.
 .. toctree::
    :maxdepth: 1
 
+   drawing-networks
    visualization
    snapshots
    process-plots

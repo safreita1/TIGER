@@ -72,20 +72,77 @@ def test_dense_device_eigenvectors():
 
 def test_readiness_command_formats(capsys, monkeypatch):
     import json
+    from types import SimpleNamespace
     from graph_tiger import gpu
 
     report = gpu.gpu_report()
     assert set(report) == {'system', 'cupy', 'networkx'}
     assert gpu.main(['--json']) == int(not report['cupy']['available'])
     assert json.loads(capsys.readouterr().out)['cupy']['available'] == report['cupy']['available']
-    missing = dict(available=False, reason='unavailable')
-    device = dict(name='Test', driver_version='1', memory_mib=2048)
-    monkeypatch.setattr(gpu, 'gpu_report', lambda: dict(system=dict(available=True, devices=[device],
-                                                                   reason='found'),
-                                                       cupy=missing, networkx=missing))
+
+    missing = dict(available=False, reason='CuPy is not installed')
+    device = dict(name='Test', driver_version='610.88', memory_mib=2048, compute_capability=12.0)
+    monkeypatch.setattr(gpu, 'system_gpu_status', lambda: dict(available=True, devices=[device],
+                                                              cuda_version='13.3', reason='found'))
+    monkeypatch.setattr(gpu, 'gpu_status', lambda: missing)
+    monkeypatch.setattr(gpu, 'networkx_gpu_status', lambda: missing)
+    monkeypatch.setattr(gpu, 'platform', SimpleNamespace(system=lambda: 'Windows', machine=lambda: 'AMD64'))
+    monkeypatch.setattr(gpu, 'find_spec', lambda name: None)
+    monkeypatch.setattr(gpu, 'sys', SimpleNamespace(version_info=(3, 12)))
     assert gpu.main([]) == 1
     output = capsys.readouterr().out
-    assert '2048 MiB' in output and 'gpu-cu12' in output
+    command = 'pip install "graph-tiger[gpu-cu13]"'
+    assert '2048 MiB' in output and command in output and 'gpu-cu12' not in output
+    assert gpu.main(['--json']) == 1
+    assert json.loads(capsys.readouterr().out)['system']['install_command'] == command
+    monkeypatch.setattr(gpu, 'find_spec', lambda name: True)
+    for ready in [False, True]:
+        monkeypatch.setattr(gpu, 'gpu_status', lambda: dict(available=ready, reason='runtime check'))
+        assert gpu.main([]) == int(not ready)
+        output = capsys.readouterr().out
+        assert 'pip install' not in output
+        assert ('GPU acceleration is ready' in output) == ready
+
+
+def test_gpu_installation_choices():
+    from graph_tiger.gpu import _installation
+
+    def recommend(cuda, capabilities, system='Linux', machine='x86_64', python=(3, 12)):
+        devices = [dict(compute_capability=cap) for cap in capabilities]
+        status = dict(cuda_version=cuda, devices=devices)
+        return _installation(status, system, machine, python)[0]
+
+    index = ' --extra-index-url https://pypi.nvidia.com'
+    cu12 = 'pip install "graph-tiger[gpu-cu12]"'
+    cu13 = 'pip install "graph-tiger[gpu-cu13]"'
+    assert recommend('13.3', [12.0], 'Windows', 'AMD64') == cu13
+    assert recommend('12.9', [8.6], 'Windows', 'AMD64') == cu12
+    assert recommend('13.0', [7.5]) == cu13 + index
+    assert recommend('12.2', [8.6], machine='aarch64') == cu12 + index
+    assert recommend('13.1', [7.0, 8.6]) == cu12 + index
+    assert recommend('12.0', [6.1], python=(3, 10)) == cu12
+    for cuda, devices in [(None, [8.0]), ('11.8', [7.5]), ('13.0', []), ('13.0', [None]),
+                          ('13.0', [3.5]), ('12.1', [8.0]), ('12.9', [6.1])]:
+        assert recommend(cuda, devices) is None
+    assert recommend('13.0', [7.5], python=(3, 9)) is None
+    assert recommend('13.0', [7.5], system='Darwin') is None
+    assert recommend('13.0', [7.5], machine='i686') is None
+    assert recommend('12.9', [8.6], 'Windows', 'ARM64') is None
+
+
+def test_driver_cuda_and_compute_capability():
+    from unittest.mock import patch
+
+    device = subprocess.CompletedProcess([], 0, stdout='Test, 610.88, 24576, 12.0\n', stderr='')
+    for text, version in [('CUDA Version  : 12.8', '12.8'),
+                          ('CUDA version : Deprecated\nCUDA UMD version : 13.3', '13.3'),
+                          ('CUDA version : N/A', None)]:
+        info = subprocess.CompletedProcess([], 0, stdout=text, stderr='')
+        with patch.object(utils.shutil, 'which', return_value='nvidia-smi'), \
+                patch.object(utils.subprocess, 'run', side_effect=[device, info]):
+            status = utils.system_gpu_status()
+        assert status['available'] and status['cuda_version'] == version
+        assert status['devices'][0]['compute_capability'] == 12.0
 
 
 def test_cpu_work_does_not_probe_gpu():
@@ -112,9 +169,48 @@ def test_cuda_runtime_failures_and_device_names():
         runtime.memGetInfo.return_value = (100, 200)
         status = utils.gpu_status.__wrapped__()
         assert status['available'] and status['device_name'] == 'Test device'
+        cp.add.side_effect = RuntimeError('kernel failed')
+        status = utils.gpu_status.__wrapped__()
+        assert not status['available'] and 'kernel failed' in status['reason']
         cp.asarray.side_effect = RuntimeError('device allocation failed')
         status = utils.gpu_status.__wrapped__()
         assert not status['available'] and 'allocation failed' in status['reason']
+
+
+def test_windows_cuda_wheel_warning():
+    import sys
+    import warnings
+    from importlib.metadata import PackageNotFoundError
+    from unittest.mock import Mock, patch
+
+    message = 'CUDA path could not be detected. Set CUDA_PATH environment variable if CuPy fails to load.'
+    cp = Mock()
+    cp.cuda.runtime.getDeviceCount.return_value = 1
+    cp.cuda.runtime.getDeviceProperties.return_value = {'name': 'Test device'}
+    cp.cuda.runtime.memGetInfo.return_value = (100, 200)
+    original = __import__
+
+    def load(name, *args, **kwargs):
+        if name == 'cupy':
+            warnings.warn_explicit(message, UserWarning, '_environment.py', 1, module='cupy._environment')
+            warnings.warn('Other CuPy warning')
+            return cp
+        return original(name, *args, **kwargs)
+
+    with patch.object(sys, 'platform', 'win32'), patch('builtins.__import__', load), \
+            patch.object(utils.importlib.util, 'find_spec', return_value=True), \
+            patch('importlib.metadata.distribution') as package, warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter('always')
+        warnings.filterwarnings('error', 'CUDA path')
+        assert utils.gpu_status.__wrapped__()['available']
+        package.assert_called_once_with('nvidia-cuda-nvrtc-cu12')
+        assert [str(item.message) for item in seen] == ['Other CuPy warning']
+        with pytest.raises(UserWarning, match='CUDA path'):
+            load('cupy')
+        cp.add.side_effect = RuntimeError('kernel failed')
+        assert 'kernel failed' in utils.gpu_status.__wrapped__()['reason']
+        package.side_effect = PackageNotFoundError
+        assert message in utils.gpu_status.__wrapped__()['reason']
 
 
 def test_optional_dispatch_missing_and_disabled():

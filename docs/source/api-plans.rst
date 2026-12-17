@@ -48,7 +48,10 @@ Two settings determine what happens when a change splits the graph.
   restrict it. For example, the largest component can have a finite
   diameter even when the full graph’s diameter is undefined.
 
-Replay the plan on the same reference graph in the same node order.
+Replay the plan on the same reference graph with the same node and
+edge order. A seeded attack can select a different link if the links
+were loaded in a different order. New plans check both orders. Older
+plans can only check the topology and node order.
 A plan from ``optimize`` supplies its edge mapping, measurement options, seed, trial
 count, aggregation rule, connectivity rule, observation scope and
 backend. Pass ``metrics`` and ``scenarios`` again.
@@ -94,7 +97,9 @@ Read the result from the aggregate down to the individual trial.
   unless requested. Use ``trace='graph'`` to keep a graph at each event.
 
 An undefined value or timeout prevents aggregation of that
-metric. The service metrics ``reachable_pair_retention`` and
+metric. A mean that includes both positive and negative infinity is
+undefined (``None``). Only finite trial means have a standard error.
+The service metrics ``reachable_pair_retention`` and
 ``retained_efficiency`` divide by the reference graph's reachable pairs and
 inverse-distance sum respectively. A zero denominator yields an undefined
 score. Other outcomes include ``operating_fraction``, ``component_count``
@@ -121,8 +126,11 @@ provides a separate evaluation.
 
 Finite iterators in timelines, outages, infection seeds and trip tables are
 read once per call. All trials and candidate plans use the same inputs.
-For a separate replay call, keep the original data in lists or supply fresh
-iterators. The returned plan and trace retain their own input containers.
+If the selection scenarios contain an iterator, ``optimize`` saves the
+materialized scenarios in ``plan['scenarios']``. Pass them to ``evaluate``
+to repeat the same disruptions. An empty iterator during replay raises
+an error because a consumed outage list could otherwise look like an
+intact network. Use ``[]`` for a deliberately empty list of failures.
 
 Choose the process in ``start`` and request a score that reads its
 state. For example, two outages can remove the same number of sites

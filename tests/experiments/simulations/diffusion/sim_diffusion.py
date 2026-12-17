@@ -3,7 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from collections import defaultdict
 
-from graph_tiger.graphs import as_733
+from graph_tiger.graphs import graph_loader
 from graph_tiger.diffusion import Diffusion
 
 
@@ -33,7 +33,7 @@ def plot_results(graph, params, results):
 
 
 def run_epidemic_experiment(params):
-    graph = as_733().copy()
+    graph = graph_loader('as_733')
     results = defaultdict(list)
 
     b_list = np.arange(0, 0.005, 0.001)  # transmission probability

@@ -108,6 +108,32 @@ def test_large_trial_scores():
     assert math.isclose(case['standard_error']['spectral_radius'] / 1e200, expected)
 
 
+def test_extreme_aggregates():
+    graph = nx.path_graph(2)
+    largest = float.fromhex('0x1.fffffffffffffp+1023')
+
+    def constant(g):
+        return largest
+
+    def signed(g):
+        return math.inf if 0 in g else -math.inf
+
+    result = evaluate(graph, metrics=constant, trials=3)
+    assert result['scores']['constant'] == largest
+    assert result['cases'][0]['standard_error']['constant'] == 0
+    result = evaluate(graph, metrics=constant, scenarios=[{}] * 7, aggregate='mean')
+    assert result['scores']['constant'] == largest
+    cases = [{'remove_nodes': [0], 'weight': 3}, {'remove_nodes': [1], 'weight': 1}]
+    result = evaluate(nx.path_graph(4), metrics='reachable_pairs', scenarios=cases, aggregate='mean')
+    assert result['scores']['reachable_pairs'] == 2.5
+    result = evaluate(graph, metrics=signed, trials=10, seed=5,
+                      scenarios={'timeline': [{'attack': 'rnd_node'}]})
+    case = result['cases'][0]
+    assert {run['scores']['signed'] for run in case['trials']} == {-math.inf, math.inf}
+    assert case['scores']['signed'] is None and result['scores']['signed'] is None
+    assert 'signed' not in case['standard_error']
+
+
 def test_unrepresentable_attribute():
     graph = nx.path_graph(2)
     graph[0][1]['minutes'] = 10 ** 500
@@ -116,6 +142,7 @@ def test_unrepresentable_attribute():
 
 
 def main():
+    test_extreme_aggregates()
     test_disconnected_response()
     test_degree_products()
     test_equal_strength_products()

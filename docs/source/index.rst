@@ -4,7 +4,6 @@ Introduction
 .. raw:: html
 
    <p class="lead">TIGER is a Python toolkit for network analysis and simulation. Use it to measure network vulnerability and robustness, compare attacks and defenses, optimize network design, and simulate epidemics, information diffusion, cascading failures and lateral movement.</p>
-   <p><span aria-hidden="true">💡</span> Check <a href="graph-support.html">which operations support directed, weighted or disconnected graphs</a> and <a href="network-inputs.html#graph-weights">how to specify edge weights</a>.</p>
 
 .. _index-section-1:
 
@@ -18,8 +17,6 @@ Introduction
 
 Core features
 -------------
-
-Start with a question about your network, or :doc:`follow the user guide <guide>` in order.
 
 .. raw:: html
 
@@ -37,23 +34,6 @@ Start with a question about your network, or :doc:`follow the user guide <guide>
      <div class="card"><p class="card-title"><a href="cascades.html">Simulate cascading failures</a></p>
      <p>Trace how the load from a failed component spreads through the network and test ways to prevent further failures.</p></div>
    </div>
-
-.. _section-3:
-
-.. _index-section-3:
-
-.. _where-to-go-next:
-
-Getting started
----------------
-
-.. code-block:: console
-
-   pip install graph-tiger
-   python -m graph_tiger.tests
-
-Look for ``passed`` in the summary. TIGER 0.9.0 and later include this check.
-See :doc:`installation` for other options.
 
 .. toctree::
    :maxdepth: 1

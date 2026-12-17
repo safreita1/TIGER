@@ -1,7 +1,11 @@
 from functools import partial
 
 import networkx as nx
+import pytest
 
+from graph_tiger.attacks import Attack
+from graph_tiger.cascading import Cascading
+from graph_tiger.defenses import Defense
 from graph_tiger.diffusion import Diffusion
 from graph_tiger.evaluation import evaluate
 from graph_tiger.optimization import optimize
@@ -58,6 +62,52 @@ def test_repeat_iterated_outages():
     plan = optimize(graph, 'protect_node', 1, 'reachable_pairs', 'maximize', scenarios=case, trials=2)
     assert plan['before'] == 1 and plan['after'] == 6
     assert plan['actions'][0]['protected_nodes'] == [1]
+
+
+def test_streamed_plan_replay():
+    graph = nx.path_graph(5)
+    for case in [{'remove_nodes': iter([2])}, iter([{'remove_nodes': [2]}]),
+                 {'timeline': iter([{'decision': 'edit'}, {'remove_nodes': iter([2])}])}]:
+        plan = optimize(graph, 'add_edge', 1, 'reachable_pairs', 'maximize', scenarios=case, seed=1)
+        assert plan['after'] == 6
+        with pytest.raises(ValueError, match='empty iterator'):
+            evaluate(graph, plan, metrics='reachable_pairs', scenarios=case)
+        for _ in range(2):
+            replay = evaluate(graph, plan, metrics='reachable_pairs', scenarios=plan['scenarios'])
+            assert replay['scores']['reachable_pairs'] == 6
+        intact = evaluate(graph, plan, metrics='reachable_pairs', scenarios={'remove_nodes': []})
+        assert intact['scores']['reachable_pairs'] == 10
+
+
+def test_plan_edge_order():
+    graph = nx.Graph()
+    graph.add_nodes_from(range(7))
+    graph.add_edges_from([(0, 1), (0, 2), (0, 3), (0, 4), (1, 5), (4, 6)])
+    other = nx.create_empty_copy(graph)
+    other.add_edges_from(reversed(list(graph.edges)))
+    for event, metric in [([dict(attack='rnd_edge')], 'reachable_pairs'),
+                          ([dict(start='voter', initial_state={v: v % 2 for v in graph}),
+                            dict(advance=4)], 'active_count')]:
+        case = {'timeline': [dict(decision='edit')] + event}
+        plan = optimize(graph, 'add_edge', 1, metric, 'maximize', candidates=[(1, 3), (1, 4)],
+                        spend='exact', scenarios=case, seed=0)
+        replay = evaluate(graph.copy(), plan, metrics=metric, scenarios=case)
+        assert replay['scores'][metric] == plan['after']
+        with pytest.raises(ValueError, match='edge order'):
+            evaluate(other, plan, metrics=metric, scenarios=case)
+
+
+def test_previous_plan_format():
+    graph = nx.Graph()
+    graph.add_nodes_from(range(4))
+    graph.add_edges_from([(0, 2), (0, 1), (1, 3)])
+    # A saved reference from before plans recorded edge order.
+    plan = {'actions': [{'added': [[0, 3]], 'cost': 1}],
+            'metadata': {'reference': '187cfa9d0f33721d8704f28fe332b542b920b5bbe3fc41d221c47127f7ebdd99'}}
+    assert evaluate(graph, plan, metrics='diameter')['scores']['diameter'] == 2
+    graph.remove_edge(0, 2)
+    with pytest.raises(ValueError, match='reference graph'):
+        evaluate(graph, plan)
 
 
 def test_repeat_infected_seeds():
@@ -136,6 +186,41 @@ def test_shared_trip_iterator():
     assert result['scores'] == {'delivered': 5, 'delivery_fraction': 1}
 
 
+def test_measure_inputs_survive_steps_and_repeated_runs():
+    graph = nx.cycle_graph(5)
+    for model in (Attack, Defense):
+        for jobs in (1, 2):
+            options = {'requested': {'trips': iter([(0, 2, 5)])}}
+            sim = model(graph, runs=2, steps=2, attack='id_edge', robust_measure='requested',
+                        measure_options=options, _prepare_plots=False)
+            assert sim.run_simulation(n_jobs=jobs) == [5, 5, 5]
+    for name, options in [('boundary_size', {'group': [0, 1]}),
+                          ('specified_pair_reachability', {'pairs': [(0, 1), (1, 2)]}),
+                          ('modularity', {'communities': [{0, 1}, {2, 3, 4}]})]:
+        def curve(settings):
+            return Attack(graph, runs=1, steps=2, attack='id_edge', robust_measure=name,
+                          measure_options={name: settings}, _prepare_plots=False).run_single_sim()
+        assert curve({k: iter(v) for k, v in options.items()}) == curve(options)
+
+
+def test_cascade_and_measure_share_one_trip_stream():
+    graph = nx.path_graph(4)
+    for mode in ('evaluate', 'optimize', 'simulation'):
+        rows = iter([(0, 3, 7)])
+        options = {'requested': {'trips': rows}}
+        case = {'timeline': [{'start': 'motter_lai', 'trips': rows}, {'decision': 'edit'}, {'advance': 1}]}
+        if mode == 'evaluate':
+            report = evaluate(graph, scenarios=case, metrics='requested', measure_options=options)
+            assert report['scores']['requested'] == 7
+        elif mode == 'optimize':
+            plan = optimize(graph, 'add_edge', 1, 'requested', 'maximize', scenarios=case, measure_options=options)
+            assert plan['before'] == plan['after'] == 7
+        else:
+            sim = Cascading(graph, model='motter_lai', trips=rows, runs=1, steps=2, attack=None, k_a=0,
+                            robust_measure='requested', measure_options=options, _prepare_plots=False)
+            assert sim.run_single_sim() == [7, 7, 7]
+
+
 def test_recovery_history_is_a_snapshot():
     sim = Diffusion(nx.path_graph(4), model='SIR', runs=1, steps=2, seed=1)
     sim.track_simulation(0)
@@ -144,6 +229,9 @@ def test_recovery_history_is_a_snapshot():
 
 
 def main():
+    test_previous_plan_format()
+    test_streamed_plan_replay()
+    test_plan_edge_order()
     test_cascade_uses_links_available_at_transfer()
     test_cascade_can_use_new_link()
     test_outage_during_pending_transfer()
@@ -156,6 +244,8 @@ def main():
     test_bound_objective_and_floor()
     test_observed_node_identity()
     test_shared_trip_iterator()
+    test_measure_inputs_survive_steps_and_repeated_runs()
+    test_cascade_and_measure_share_one_trip_stream()
     test_recovery_history_is_a_snapshot()
 
 

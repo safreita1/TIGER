@@ -12,7 +12,8 @@ Use a coauthorship link as a possible route for a message. Place the same number
 Comparison
 ----------
 
-Restrict CA-GrQc to the largest component and remove self-loops.
+We use the largest connected component of CA-GrQc. The loader removes
+self-loops so that each link represents two distinct coauthors.
 Of the 4,158 authors, give the message to the five with the most
 coauthors or to five chosen uniformly at random. These starting
 authors are the seeds. Redraw only the random group in each of

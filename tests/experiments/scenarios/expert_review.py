@@ -115,8 +115,9 @@ def check_objective(graph, action, metric, direction, k, method):
     key = 'added' if action == 'add_edge' else 'removed'
     pairs = list(nx.non_edges(graph) if key == 'added' else graph.edges)
     candidates = [{key: [pair]} for pair in pairs]
-    options = dict(seed=52, method=method, connectivity='require', spend='exact',
-                   measure_options={metric: {'k': k}}, candidates=pairs)
+    options = dict(seed=52, method=method, connectivity='require', spend='exact', candidates=pairs)
+    if math.isfinite(k):
+        options['measure_options'] = {metric: {'k': k}}
     result = optimize(graph, action, 2, metric, direction, **options)
     replay = evaluate(graph, result, metrics=metric)['scores'][metric]
     edited = independent(graph, result['actions'], metric, k)
