@@ -11,7 +11,7 @@ below before comparing results with 0.8.0.
 
 * Add package functions for graph loading, full-precision measures, simulations, timeline events and plan replay. The existing module imports and defaults remain available.
 * Add descriptive simulation options, labeled scores, `maximize` and `minimize`, and independent error handling in `run_measure`. Reject Boolean values in numeric settings.
-* Warn and skip candidate scoring when edge monotonicity proves that the unchanged graph is optimal. Exact budgets still require a search.
+* Check constraints before using monotonicity to keep a graph unchanged. Report whether a plan is feasible, proved impossible or still unresolved. Use connectivity bounds and direct constructions for simple edge searches.
 
 ### Directed graph and timeline fixes
 

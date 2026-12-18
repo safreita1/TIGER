@@ -8,6 +8,7 @@ from random import Random
 import networkx as nx
 import numpy as np
 
+from graph_tiger._direction import COMPONENT_SCORES
 from graph_tiger._edge_fields import attribute_source, edge_changes, validate_data
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.evaluation import evaluate, _apply, _fingerprint, _Infeasible, _metric_name, _snapshot, _validate_graph
@@ -38,6 +39,63 @@ def _monotonicity(action, name, direction, options):
         return (f"{edit} edges cannot {change} {name.replace('_', ' ')}. "
                 "Keeping the original graph is optimal with spend='up_to'. "
                 "Use spend='exact' to require the full budget.")
+
+
+def _connectivity_plan(graph, action, budget, exact, connected, kind, name, options):
+    """Prove impossibility or construct an optimum for unrestricted unit-cost edits."""
+    if action not in ('add_edge', 'remove_edge', 'protect_node', 'protect_edge'):
+        return
+    n, m = len(graph), graph.number_of_edges()
+    if not n or (not connected and action != 'add_edge'):
+        return 'infeasible', []
+    if exact:
+        # A connected graph needs a spanning tree, even for weak connectivity.
+        minimum = n if kind == 'strong' and n > 1 else n - 1
+        limits = dict(protect_node=n, protect_edge=m, remove_edge=m - minimum,
+                      add_edge=(n * (n - 1) if graph.is_directed() else n * (n - 1) // 2) - m)
+        if budget > limits[action]:
+            return 'infeasible', []
+    added = []
+    if not connected:
+        if kind == 'strong':
+            # Each source component needs an incoming arc and each sink an outgoing arc.
+            dag = nx.condensation(graph)
+            if budget < max(sum(d == 0 for _, d in degrees) for degrees in (dag.in_degree, dag.out_degree)):
+                return 'infeasible', []
+            return
+        # Join one representative per component in input order. Each link
+        # can reduce the number of components by at most one.
+        undirected = graph.to_undirected(as_view=True) if graph.is_directed() else graph
+        seen = set()
+        first = next(iter(graph))
+        for node in graph:
+            if node not in seen:
+                if seen:
+                    if len(added) == budget:
+                        return 'infeasible', []
+                    added.append((first, node))
+                seen.update(nx.node_connected_component(undirected, node))
+
+    # For a fixed population these scores are constant on connected graphs.
+    # Weak connectivity alone does not guarantee directed reachability.
+    if name == 'reachable_pairs':
+        if graph.is_directed() and kind != 'strong':
+            return
+    elif name not in COMPONENT_SCORES or options.get('connectivity_kind', kind) != kind:
+        return
+    if connected and (not exact or not budget):
+        return 'no_improvement', []
+    if action == 'add_edge':
+        if exact and len(added) < budget:
+            bridges = set(added)
+            remaining = (move['added'][0] for move in _pool(graph, action, None, None)
+                         if move['added'][0] not in bridges)
+            added.extend(islice(remaining, budget - len(added)))
+        return 'budget' if len(added) == budget else 'no_improvement', [{'added': added}]
+    if action == 'remove_edge' and not graph.is_directed():
+        tree = {frozenset(edge) for edge in nx.dfs_edges(graph)}
+        extra = (edge for edge in graph.edges if frozenset(edge) not in tree)
+        return 'budget', [{'removed': list(islice(extra, budget))}]
 
 
 def _pool(graph, action, mode, candidates):
@@ -307,7 +365,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     :param numerics: optional first_order or probes screen, low_rank update, or both with direct verification
     :param trials: matched trials per scenario
     :param n_jobs: CPU workers for independent candidate scores, 1 for serial or -1 for all available CPUs
-    :return: plan dictionary with actions, spent, remaining, before, after, stop_reason and
+    :return: plan dictionary with actions, spent, remaining, before, after, feasible, stop_reason and
         metadata. For streamed scenarios, pass the saved plan['scenarios'] to evaluate.
     """
 
@@ -446,13 +504,20 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             report = evaluate(graph, {'actions': actions}, **options)
         except _Infeasible:
             return None, False, False
-        feasible = all(case['scores'][key] is not None and case['scores'][key] >= floor
-                       for case in report['cases'] for key, floor in (floors or {}).items())
+        feasible = True
+        if not actions and connectivity == 'require':
+            feasible = all(run['decision_feasible'] for case in report['cases'] for run in case.get('trials', [case]))
+        value = report['scores'][name]
+        for key, floor in (floors or {}).items():
+            values = [case['scores'][key] for case in report['cases']]
+            if None in values:
+                return (value if not actions else None), False, True
+            if min(values) < floor:
+                feasible = False
         if actions and not feasible:
             return None, False, False
-        value = report['scores'][name]
         skipped = value is None or not math.isfinite(value)
-        return None if skipped else value, feasible, skipped
+        return None if skipped else value, feasible, skipped and feasible
 
     def counted(items):
         for key, actions in items:
@@ -465,7 +530,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     def scores(items, count=jobs):
         # Only the parent owns the search counters and breaks ties.
         for (key, actions), (value, feasible, skipped) in ordered(assess, counted(items), count):
-            if floors and actions == []:
+            if actions == []:
                 metadata['baseline_feasible'] = feasible
             if skipped:
                 metadata['skipped'] += 1
@@ -526,9 +591,10 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         # The verified initial eigenpair also supplies the first ranking.
         matrix = get_laplacian(graph, fields)
         before, q = _fiedler(matrix)
+        metadata['baseline_feasible'] = True
     else:
         before = score([])
-    if before is None:
+    if before is None and metadata['baseline_feasible']:
         raise ValueError('baseline objective must be finite and defined')
 
     # A log determinant near zero can lose a few ulps per term to cancellation.
@@ -541,14 +607,18 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
 
     best, selected, spent = before, [], 0
     reason = 'budget'
-    if floors and not metadata['baseline_feasible']:
+    if not metadata['baseline_feasible']:
         best = -sign * math.inf
 
     # Only a fixed graph and a feasible baseline admit this proof. A timeline
     # can change the population, the failure process or the edge attributes.
-    explanation = None
-    if (budget and spend == 'up_to' and scenarios is None and not floors and not reducers
-            and disconnected == 'by_measure' and not numerics and method != 'miobi'):
+    direct = (scenarios is None and not floors and not reducers and not priced and
+              disconnected == 'by_measure' and not numerics and method not in ('miobi', 'edgerewire'))
+    explanation = shortcut = None
+    if direct and 'measure' in objective_options:
+        # A result label must not change the proof for the underlying score.
+        kernel, objective_options = resolve_measure(objective_options['measure'], objective_options)
+    if direct and budget and spend == 'up_to' and metadata['baseline_feasible']:
         explanation = _monotonicity(action, kernel, direction, objective_options)
     if explanation:
         # A fixed set of attributes can be validated on a single proposed edge.
@@ -559,10 +629,22 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             pool_for(graph)
         elif action == 'add_edge' and resolve is not None:
             check_bounds(resolve(*first['added'][0]))
+    if (direct and not explanation and connectivity == 'require' and candidates is None and isinstance(kernel, str)
+            and (action != 'add_edge' or resolve is None)):
+        shortcut = _connectivity_plan(graph, action, budget, spend == 'exact', metadata['baseline_feasible'],
+                                      connectivity_kind, kernel, objective_options)
     if explanation:
         metadata.update(optimal=True, explanation=explanation)
         reason = 'no_improvement'
         warnings.warn(explanation, OptimizationWarning, stacklevel=2)
+    elif shortcut:
+        reason, selected = shortcut
+        if selected:
+            move = selected[0]
+            spent = len(move.get('added', move.get('removed')))
+            move['cost'] = spent
+            best = score(selected)
+        metadata['optimal'] = reason != 'infeasible'
     elif method == 'edgerewire':
         current = graph.copy()
         metadata['gains'] = []
@@ -740,13 +822,19 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 # Scenario constraints were already checked at the decision time.
                 _apply(current, [chosen], 'allow', (set(), set()), {}, fields)
 
-    if not math.isfinite(best):
+    feasible = True
+    if reason == 'infeasible' or best is None or not math.isfinite(best) or (spend == 'exact' and spent < budget):
         best = None
         metadata['optimal'] = False
-        reason = 'incomplete' if solver == 'beam' or metadata['skipped'] else 'infeasible'
+        exhaustive = not budget or (method == 'joint' and solver != 'beam')
+        proven = reason == 'infeasible' or (exhaustive and not metadata['skipped'])
+        feasible = False if proven else None
+        reason = 'infeasible' if proven else 'incomplete'
+    elif reason == 'budget' and spent < budget:
+        reason = 'no_feasible_move'
     for move in selected:
         move['cost'] = spent if method == 'joint' else move.get('cost', cost)
-    plan = {'actions': selected, 'before': before, 'after': best, 'spent': spent,
+    plan = {'actions': selected, 'before': before, 'after': best, 'feasible': feasible, 'spent': spent,
             'remaining': budget - spent, 'stop_reason': reason, 'metadata': metadata}
     if scenarios is not None:
         plan['scenarios'] = scenarios

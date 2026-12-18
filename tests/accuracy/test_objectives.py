@@ -123,7 +123,12 @@ def test_objective_matrix():
                 assert plan['spent'] == cost, case
                 assert same(plan['before'], baseline[metric]), case
                 assert same(plan['after'], expected), (case, plan['after'], expected)
-                assert plan['metadata']['evaluations'] == len(targets), case
+                if metric == 'largest_connected_component' and action in ('add_edge', 'remove_edge'):
+                    # Every connected result has all eight nodes. Verify one construction.
+                    assert plan['metadata']['optimal'] and plan['metadata']['evaluations'] == 1, case
+                    assert plan['after'] == len(graph), case
+                else:
+                    assert plan['metadata']['evaluations'] == len(targets), case
                 report = evaluate(graph, plan, metrics=metric)
                 assert same(report['scores'][metric], expected), case
                 count += 1

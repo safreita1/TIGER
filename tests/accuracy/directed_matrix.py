@@ -383,15 +383,22 @@ def check_search(g, graphs, action, budget, methods, **options):
         settings = {} if mode == 'components' else {name: dict(node=1, kind='strength', direction=mode)}
         scores = [objective(h, mode, options['connectivity_kind'], options['edge_fields']) for h in graphs]
         for sense, best in [('maximize', max), ('minimize', min)]:
-            expected = best(x for x in scores if x is not None)
+            expected = best((x for x in scores if x is not None), default=None)
             for method in methods:
                 plan = optimize(g, action, budget, name, sense, method=method, measure_options=settings,
                                 edge_attributes=attributes, seed=52, **options)
-                value = evaluate(g, plan, metrics=name)['scores'][name]
                 context = action, mode, sense, method, options, list(g.edges)
+                count += 1
+                if expected is None:
+                    assert plan['after'] is None and not plan['metadata']['optimal'], context
+                    # Deletion cannot join components, even for a heuristic.
+                    proven = not graphs and (method == 'joint' or action == 'remove_edge')
+                    assert plan['feasible'] is (False if proven else None), context
+                    continue
+                value = evaluate(g, plan, metrics=name)['scores'][name]
+                assert plan['feasible'], context
                 assert same(plan['after'], expected), (context, plan['after'], expected)
                 assert same(value, expected), (context, value, expected)
-                count += 1
     return count
 
 
@@ -411,8 +418,7 @@ def test_single_edits():
                 options['budget_unit'] = 'swaps'
             action = 'rewire_edge'
         for kind, rule in product(KINDS, ['preserve', 'allow', 'require']):
-            # With an up-to budget the unedited graph is also a possible result.
-            graphs = [g] + [h for h in candidates if feasible(g, h, kind, rule)]
+            graphs = [h for h in [g, *candidates] if feasible(g, h, kind, rule)]
             searches += check_search(g, graphs, action, 1, ['joint', 'greedy', 'ranked'],
                                      connectivity_kind=kind, connectivity=rule, **options)
     assert searches >= 2592

@@ -89,18 +89,52 @@ how many of those pairs TIGER needs to score.
   trials you ran.
 
 Use ``spend='exact'`` to require the full budget, even if gains plateau.
-The default ``up_to`` permits an early stop. Check ``spent``, ``remaining`` and
-``stop_reason`` before comparing results. Infeasible or incomplete spending
-can change a comparison. Supply ``candidates`` to bound large searches.
+The default ``up_to`` permits an early stop. Supply ``candidates`` to limit
+the search to a list of possible changes.
+
+Connectivity constraints
+------------------------
+
+Constraints determine which plans are eligible. The objective ranks
+those plans. With ``connectivity="require"``, the network must be connected
+at the decision, even when the budget allows doing nothing.
+
+Connecting two separate groups requires at least one link. Once they
+are connected, every pair of nodes in an undirected network can reach
+each other. If the objective is ``reachable_pairs``, every link between
+the groups gives the same score.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.Graph([(0, 1), (2, 3)])
+   plan = tiger.optimize(graph, "add_edge", 1, maximize="reachable_pairs",
+                         connectivity="require")
+   assert plan["feasible"] and plan["spent"] == 1
+   assert plan["before"] == 2 and plan["after"] == 6
+
+Even if we minimize the number of reachable pairs, the answer is still
+six. Leaving the two groups separate would violate the constraint.
+For this unrestricted search TIGER connects the groups directly and
+checks the result. A distance objective would still require comparing
+routes.
+
+Check ``plan["feasible"]`` before using a result. ``True`` means the plan
+meets the constraints. ``False`` means TIGER proved that no plan fits.
+``None`` means the search ended without finding a plan or ruling one out.
+See :ref:`optimization-entry` for the search limits and return values.
 
 .. _edge-monotonicity:
 
 Monotonicity and budget constraints
 -----------------------------------
 
-An optional budget lets the optimizer keep the network unchanged. For
-some scores, the direction of an edge edit alone tells us that no edit
-can improve the score. This property is called **monotonicity**.
+When the original network meets the constraints, an optional budget
+lets the optimizer keep it unchanged. For some scores, the direction of
+an edge edit alone tells us that no edit can improve the score. This
+property is called **monotonicity**.
 
 For example, adding an edge of positive conductance increases or preserves
 the ordinary Laplacian’s second eigenvalue, **algebraic connectivity**.

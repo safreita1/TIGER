@@ -21,6 +21,7 @@ from graph_tiger.edge_manipulation import _apply_edge_edit
 from graph_tiger.measures import _run_score
 from graph_tiger._metrics import DEMAND, ROUTES, names, prepare, selections
 from graph_tiger.service import _positive, _trips
+from graph_tiger.structure import _binary_connectivity
 from graph_tiger.utils import _items
 from graph_tiger._validation import check_seed, integer, probability
 
@@ -463,6 +464,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
     coupling = None
     rng = Random(seed)
     actions = plan.get('actions', [])
+    decision_feasible = True
     capacity = fields.get('capacity', 'capacity')
     resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     edge_key = tuple if graph.is_directed() else frozenset
@@ -599,6 +601,10 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
             _items(value, key, key == 'remove_edges')
         if key == 'decision':
             edit(actions)
+            # An empty decision still has a measurable baseline. Later outages
+            # must not change whether it satisfied the constraint at this slot.
+            if not actions and connectivity == 'require':
+                decision_feasible = bool(_binary_connectivity(current, connectivity_kind))
         elif key == 'actions':
             edit(value)
         elif key in ['set_nodes', 'set_edges']:
@@ -775,7 +781,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
         n = len(graph)
         outcomes['original_pair_efficiency'] = (outcomes['network_efficiency'] * len(current) *
                                                 (len(current) - 1) / (n * (n - 1))) if n > 1 else None
-    return current, history, outcomes, termination, period
+    return current, history, outcomes, termination, period, decision_feasible
 
 
 def _mean(values, weights):
@@ -952,7 +958,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
 
     def trial(item):
         case, child = item
-        current, history, outcomes, termination, period = _run(
+        current, history, outcomes, termination, period, decision_feasible = _run(
             graph, plan, case, at, child, connectivity, backend, trace or bool(reducers), fields, edge_attributes,
             connectivity_kind)
         for name, reducer in (reducers or {}).items():
@@ -963,7 +969,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
                                               prepared, child, backend, outcomes, fields, connectivity_kind)
         return {'scores': values, 'status': status, 'seed': child,
                 'observed_nodes': count, 'reference_nodes': len(graph), 'trace': history if trace else [],
-                'termination': termination, 'period': period}, labels
+                'termination': termination, 'period': period, 'decision_feasible': decision_feasible}, labels
 
     # Draw the same seeds in case-major order regardless of worker scheduling.
     rng = Random(seed)

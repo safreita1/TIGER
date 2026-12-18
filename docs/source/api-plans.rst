@@ -53,7 +53,10 @@ Two settings determine what happens when a change splits the graph.
 
 * ``connectivity`` constrains edits. The default ``'allow'`` permits
   splits. Use ``'preserve'`` to keep previously connected survivors
-  connected or ``'require'`` to require one component.
+  connected or ``'require'`` to require one component. This check applies
+  at the decision in each trial. A later outage can disconnect the graph.
+  A trial's ``decision_feasible`` records whether the decision met the
+  connectivity rule, including when the plan made no edits.
 * ``disconnected`` controls measurement. The default ``'by_measure'``
   applies each measure’s rule to the full graph. Use ``'raise'`` to
   reject a disconnected observation or ``'largest_component'`` to
@@ -214,8 +217,8 @@ Optimization
 ------------
 
 Supply ``maximize``, ``minimize`` or the pair ``objective`` and
-``direction``. Combining these forms raises an error. When
-:ref:`edge-monotonicity` rules out an improvement, the default
+``direction``. Combining these forms raises an error. When the unchanged
+graph is feasible and :ref:`edge-monotonicity` rules out an improvement, the default
 ``spend="up_to"`` returns ``stop_reason="no_improvement"`` with
 ``plan["metadata"]["optimal"]`` set to true. The warning text is
 available in ``plan["metadata"]["explanation"]``. Use ``spend="exact"``
@@ -260,11 +263,35 @@ name for a partial. A callable instance defaults to its class name.
 
 * ``actions`` gives the selected edits in replay order. ``spent`` and
   ``remaining`` are in the requested budget units.
-* ``before`` and ``after`` are objective scores. An infeasible result can
-  have ``after=None``. Check ``stop_reason`` before using the plan.
+* ``feasible=True`` means the returned plan satisfies the constraints,
+  including any exact spending requirement. ``feasible=False`` and
+  ``stop_reason="infeasible"`` mean a bound or exhaustive search ruled
+  out every plan. ``feasible=None`` and ``stop_reason="incomplete"`` mean
+  feasibility remains unknown, for example after a heuristic falls
+  short of an exact budget. These results apply to the supplied candidates,
+  scenarios and trials.
+* ``before`` is the baseline score. It can be undefined if the original
+  network fails the connectivity requirement. ``after`` is the selected
+  score, or ``None`` without a feasible result. A partial sequence of edits
+  can still be present after an incomplete search.
 * ``metadata`` records the search method, seed, restrictions, number of
   evaluations and numerical options. Interpret ``optimal`` only within
   the candidate pool and constraints actually searched.
+
+For unrestricted unit-cost edits with ``connectivity="require"``, joining
+:math:`c` undirected or weakly connected components needs at least :math:`c-1` new
+links. A connected undirected graph with :math:`n` nodes and :math:`m` edges can lose
+at most :math:`m-n+1` edges. Removing links or protecting assets cannot join
+separate components. For strong connectivity, each source component
+needs an incoming arc and each sink component needs an outgoing arc.
+
+When connectivity fixes the objective, TIGER can construct a plan
+directly and verify its score. This applies to component counts, largest
+component size and binary connectivity with matching connectivity rules.
+It also applies to reachable pairs when every pair can communicate.
+Weak connectivity alone does not guarantee directed reachability.
+Priced budgets, scenarios, timelines and performance floors use the
+regular search.
 
 The default bound is 100,000 evaluations. Lower the bound or supply an
 explicit candidate list to manage time and memory.
@@ -308,10 +335,10 @@ When interventions have different prices, compare the demand they deliver for a 
 Use ``action='portfolio'`` with a fixed list of dictionaries. One dictionary
 is an atomic action. A positive integer ``cost`` defaults to one. Ranked and
 greedy searches compare absolute objective changes among affordable moves.
-Joint enumeration evaluates sets in the supplied pool. A beam bounds the
-number of retained partial sets with ``beam_width`` and never certifies
-optimality. Joint ``floors`` are lower bounds on each case's trial mean.
-Check ``after`` and ``stop_reason`` before replaying an infeasible result.
+Joint enumeration evaluates sets in the supplied pool. Beam search keeps
+up to ``beam_width`` partial sets per step. Pruning these sets can miss a
+feasible plan. Joint ``floors`` are lower bounds on each case's trial mean.
+Check ``plan["feasible"]`` before replaying the selected edits.
 
 Building and repairing links
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
