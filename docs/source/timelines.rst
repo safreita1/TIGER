@@ -84,6 +84,21 @@ To compare several plans at the same point in time, use a named
 ``decision`` event there. This marks when to apply the plan supplied
 to ``evaluate`` or tested by ``optimize``.
 
+For example, suppose we can protect one station before the middle
+station closes. The plan must take effect before the closure.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(3)
+   events = [tiger.decision("protect"), {"remove_nodes": [1]}]
+   plan = tiger.optimize(graph, "protect_node", 1, maximize="reachable_pairs",
+                         timeline=events)
+   assert plan["before"] == 0
+   assert tiger.evaluate(graph, plan).scores["reachable_pairs"] == 3
+
 When the location of a failure is unknown, use ``observe`` to report the
 damage and ``policy`` to choose a repair based on that report. The
 :ref:`repair exercise <plan-11>` shows how the two functions work
@@ -99,9 +114,9 @@ simulation.
    * - Event key
      - Inputs and effects
    * - ``decision``
-     - Name the slot for the selected plan. Each case with a nonempty
-       plan needs one slot. Match ``at`` if supplied. Use at most one slot
-       per timeline.
+     - Mark when to apply the plan. Optimization and plan replay require
+       one slot per timeline, even if no edit is selected. Match ``at``
+       if supplied. A timeline without a plan can omit the slot.
    * - ``actions``
      - Apply a list of fixed edits here. Use several such events for a
        prescribed sequence before or after the search decision.
@@ -113,7 +128,8 @@ simulation.
    * - ``attack``, ``defense``
      - Choose an :doc:`attack <api-attacks>` or :doc:`defense <api-defenses>`
        by name and set an optional ``budget``
-       (default one). An attack counts attempts by default. Set
+       (default one). For betweenness attacks, ``attack_samples`` sets
+       the number of sampled sources. An attack counts attempts by default. Set
        ``budget_rule='successes'`` to continue past protected targets where
        the ranking permits. A node defense protects future targets.
        An edge defense edits the current graph.
@@ -163,18 +179,18 @@ load can give different answers.
    * - ``SIS``, ``SIR``
      - Supply ``infected`` or a fraction ``c``, transmission ``b`` and
        recovery ``d``. One advance round is synchronous.
-     - ``infected_count``, ``peak_infected``, ``recovered_count``,
-       ``prevalence``
+     - ``infected_count``, ``infected_fraction``, ``peak_infected``,
+       ``recovered_count``, ``recovered_fraction``
    * - ``independent_cascade``, ``linear_threshold``
      - Supply ``seeds`` and probabilities or weights and thresholds.
        Keep required edge fields on newly added links.
-     - ``active_count`` for the tracked state
+     - ``active_count`` or ``active_fraction`` for the tracked state
    * - ``competitive_cascade``, ``voter``
      - Supply ``message_seeds`` or ``initial_state`` respectively.
        A voter step is one asynchronous update.
-     - ``active_count`` for ``tracked_state``
-   * - :ref:`lateral_movement <lateral-timeline>`
-     - Specify a source, targets and access sets or use the defaults.
+     - ``active_count`` or ``active_fraction`` for ``tracked_state``
+   * - ``lateral_movement``
+     - Specify a source, targets and access sets or use the :ref:`defaults <lateral-timeline>`.
        Each step visits at most one new site on the current graph.
      - ``reached``, ``compromised_count``, ``caught``
    * - ``motter_lai``
@@ -194,6 +210,10 @@ load can give different answers.
      - Supply ``dependencies`` or a ``solver``. Both options can also
        accompany a built-in process on CPU.
      - Structural measures and named ``solver_`` outputs
+
+These fractions use the nodes operating at the observation time.
+If no nodes remain, the fraction is undefined (``None``).
+``prevalence`` is another name for ``infected_fraction``.
 
 A ``monitors`` action records the first observed infection, activation
 or compromise. An observation is separate from the random event

@@ -5,7 +5,8 @@ from itertools import combinations
 import numpy as np
 from scipy.sparse.linalg import eigsh
 
-from graph_tiger._direction import check_policy, components, degree_view, oriented, policy_keys, policy_method
+from graph_tiger._direction import (BETWEENNESS_POLICIES, check_policy, components, degree_view,
+                                    oriented, policy_keys, policy_method)
 from graph_tiger._edge_fields import require_undirected, degree_factors, normalized_strength, validated_graph
 from graph_tiger.simulations import Simulation, _simulation_options
 from graph_tiger._validation import check_backend, check_k, check_seed
@@ -51,7 +52,7 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
     check_backend(backend, min_gpu_nodes)
     seed = check_seed(seed)
     check_k(k)
-    if approx is not None and method not in ('ib_node', 'rb_node', 'ib_edge', 'rb_edge'):
+    if approx is not None and method not in BETWEENNESS_POLICIES:
         raise ValueError('approx requires a betweenness attack')
     graph, fields = validated_graph(graph, edge_fields)
     if unweighted:
@@ -82,7 +83,7 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
         if backend == 'gpu':
             raise ValueError('weighted centrality ranking requires the CPU')
         backend = 'cpu'
-    if method in ['ib_node', 'rb_node', 'ib_edge', 'rb_edge']:
+    if method in BETWEENNESS_POLICIES:
         approx = np.inf if approx is None else approx
         return methods[method](graph, k, approx=approx, seed=seed, edge_fields=fields,
                                backend=backend, min_gpu_nodes=min_gpu_nodes)
@@ -796,7 +797,7 @@ class Attack(Simulation):
                     self.graph_.remove_node(v)
 
             else:
-                print("Ending attack simulation early, ran of {}s".format(get_attack_category(self.prm['attack'])))
+                self._logger.info('No more targets for %s', self.prm['attack'])
 
             self.track_simulation(step + 1)
 

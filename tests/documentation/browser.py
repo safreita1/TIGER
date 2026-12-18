@@ -25,6 +25,7 @@ class Handler(SimpleHTTPRequestHandler):
 def check_search(page, url):
     topics = {
         'fundamentals': ['getting started'],
+        'capability-discovery': ['capability discovery'],
         'robustness': ['robustness measures'],
         'processes': ['network simulations'],
         'network-design': ['network defense'],
@@ -144,8 +145,8 @@ def check_navigation(page, url):
     guide.focus()
     page.keyboard.press('Enter')
     menu.get_by_role('button', name='Toggle Getting started').click()
-    assert menu.get_by_role('link', name='Real-world networks', exact=True).is_visible()
-    assert menu.get_by_role('link', name='Synthetic networks', exact=True).is_visible()
+    for title in ['Capability discovery', 'Real-world networks', 'Synthetic networks']:
+        assert menu.get_by_role('link', name=title, exact=True).is_visible()
     menu.get_by_role('button', name='Toggle Robustness measures', exact=True).click()
     assert menu.locator('.tree-toggle:visible').evaluate_all("""buttons => buttons.every(button => {
         const control = button.getBoundingClientRect(), link = button.nextElementSibling.getBoundingClientRect();

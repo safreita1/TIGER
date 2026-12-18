@@ -28,6 +28,7 @@ POLICIES = {
     'add_edge_eigenvector': 'add_edge_eig', 'add_edge_degree': 'add_edge_deg'
 }
 RECALCULATED = {'id_node': 'rd_node', 'ib_node': 'rb_node', 'id_edge': 'rd_edge', 'ib_edge': 'rb_edge'}
+BETWEENNESS_POLICIES = {'ib_node', 'rb_node', 'ib_edge', 'rb_edge'}
 
 
 def policy_method(name, recalculate=False):
@@ -39,6 +40,18 @@ def policy_method(name, recalculate=False):
             raise ValueError('recalculate requires an initial degree or betweenness policy')
         return RECALCULATED[method]
     return method
+
+
+def policy_details(name):
+    method = policy_method(name)
+    roles = ()
+    if method in BETWEENNESS_POLICIES:
+        roles = ('distance',)
+    elif (method in DEGREE_POLICIES | RANK_POLICIES | PERRON_POLICIES | {'ns_node'}
+          and name not in ('degree', 'edge_degree_product') and not method.endswith('_line_edge')):
+        roles = ('strength',)
+    return dict(target='node' if method.endswith('_node') else 'edge', edge_roles=roles,
+                directed=method not in UNDIRECTED_POLICIES, recalculate=method in RECALCULATED)
 
 
 def check_direction(graph, direction, total=True):

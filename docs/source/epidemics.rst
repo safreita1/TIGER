@@ -92,7 +92,9 @@ the count in the second round.
   in SIS. In SIR that person is immune. The other two recover in
   both models, leaving **one infection in SIS and none in SIR**.
 
-Use ``c=1/3`` to start with one of three people infected. Set
+Use ``c=1/3`` to select one of three people at random. To start every
+trial with the same person, replace ``c`` with ``infected=[0]`` for node 0.
+Both options work in standalone simulations and on timelines. Set
 the transmission probability ``b`` and recovery probability ``d``
 to one. The SIS curve counts current infections. The SIR curve
 counts people who have recovered or were already immune. Read

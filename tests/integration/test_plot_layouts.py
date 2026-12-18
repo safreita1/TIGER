@@ -147,6 +147,17 @@ def test_summary_cleanup():
             assert plt.get_fignums() == figures
 
 
+def test_save_directory_created_on_first_write():
+    with tempfile.TemporaryDirectory() as folder:
+        sim = Diffusion(nx.path_graph(3), runs=1, steps=1)
+        output = Path(folder) / 'plots'
+        sim.save_dir = str(output)
+        curve = sim.run_simulation()
+        assert not output.exists()
+        sim.plot_results(curve)
+        assert len(list(output.glob('*.pdf'))) == 1
+
+
 def test_single_observation():
     sim = Diffusion(nx.path_graph(3), steps=0, _prepare_plots=False)
     axes = []
@@ -201,6 +212,7 @@ def main():
     test_small_frame_markers()
     test_timeline_panels()
     test_summary_cleanup()
+    test_save_directory_created_on_first_write()
     test_single_observation()
     test_experiment_axes()
     test_approximation_plot()

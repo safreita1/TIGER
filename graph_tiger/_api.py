@@ -1,9 +1,11 @@
 """Convenience functions over the existing graph, measure and simulation APIs."""
 
-from graph_tiger._metrics import selections
+from inspect import Parameter, signature
+
+from graph_tiger._direction import policy_details
+from graph_tiger._metrics import measure_details, selections
 from graph_tiger._validation import integer
 from graph_tiger.measures import run_measure
-from graph_tiger.utils import _items
 
 
 def measure(graph, name, *, errors='raise', **options):
@@ -18,53 +20,66 @@ def measure(graph, name, *, errors='raise', **options):
     return run_measure(graph, name, raw=True, errors=errors, **options)
 
 
-def get_measures(graph=None, target='all', **options):
+def _discover(keys, details, describe):
+    if not isinstance(details, bool):
+        raise TypeError('details must be a boolean')
+    return {key: describe(key) for key in keys} if details else list(keys)
+
+
+def get_measures(graph=None, target='all', *, details=False, **options):
     """List named graph, node or edge measures supported by the given graph."""
     from graph_tiger.measures import get_measures
-    return get_measures(graph=graph, target=target, **options)
+    keys = get_measures(graph=graph, target=target, **options)
+    directed = graph.is_directed() if graph is not None else options.get('directed', False)
+    fields = options.get('edge_fields')
+    return _discover(keys, details, lambda key: measure_details(key, directed, fields))
 
 
-def get_attacks(graph=None, target='all', **options):
+def get_attacks(graph=None, target='all', *, details=False, **options):
     """List attack policies for nodes, edges or both."""
     from graph_tiger.attacks import get_attack_methods
-    return list(get_attack_methods(graph=graph, target=target, **options))
+    return _discover(get_attack_methods(graph=graph, target=target, **options), details, policy_details)
 
 
-def get_defenses(graph=None, target='all', **options):
+def get_defenses(graph=None, target='all', *, details=False, **options):
     """List defense policies for nodes, edges or both."""
     from graph_tiger.defenses import get_defense_methods
-    return list(get_defense_methods(graph=graph, target=target, **options))
+    return _discover(get_defense_methods(graph=graph, target=target, **options), details, policy_details)
 
 
-def get_generators():
+def get_generators(*, details=False):
     """List the synthetic network keys used by load_graph."""
     from graph_tiger.graphs import models
-    return list(models)
+
+    def describe(key):
+        parameters = signature(models[key]).parameters
+        required = tuple(name for name, arg in parameters.items() if arg.default is Parameter.empty)
+        return dict(required=required, directed='directed' in parameters or key in ('ENT', 'SWAP'))
+
+    return _discover(models, details, describe)
 
 
-def get_datasets():
+def get_datasets(*, details=False):
     """List the empirical network keys used by load_graph."""
-    from graph_tiger.graphs import datasets
-    return list(datasets)
+    from graph_tiger.graphs import datasets, _DIRECTED_DATASETS
+    return _discover(datasets, details, lambda key: dict(directed=key in _DIRECTED_DATASETS))
 
 
-def _models():
-    from graph_tiger.attacks import Attack
-    from graph_tiger.cascading import Cascading
-    from graph_tiger.defenses import Defense
-    from graph_tiger.diffusion import Diffusion
-    from graph_tiger.influence import Influence
-    from graph_tiger.lateral import LateralMovement
+def get_simulations(graph=None, *, timeline=False, details=False):
+    """List models for simulate or, with timeline=True, processes for start."""
+    import networkx as nx
+    from graph_tiger.simulations import _models, _simulation_details
 
-    models = dict(attack=Attack, defense=Defense, lateral_movement=LateralMovement)
-    for cls in (Diffusion, Influence, Cascading):
-        models.update(dict.fromkeys(cls.models, cls))
-    return models
-
-
-def get_simulations():
-    """List the models accepted by simulate."""
-    return sorted(_models())
+    if not isinstance(timeline, bool):
+        raise TypeError('timeline must be a boolean')
+    models = _models(timeline)
+    if graph is not None:
+        if graph.is_multigraph() or nx.number_of_selfloops(graph):
+            raise ValueError('simulation lookup requires a simple graph without loops')
+        if not graph:
+            models.pop('lateral_movement')
+            models.pop('voter')
+    return _discover(sorted(models), details, lambda key: _simulation_details(key, graph))
 
 
 def attack(method, budget=1, **options):
@@ -85,6 +100,11 @@ def start(model, **options):
 def advance(steps):
     """Build a timeline event that advances a running process."""
     return {'advance': steps}
+
+
+def decision(name='initial'):
+    """Mark the point where the selected plan takes effect."""
+    return {'decision': name}
 
 
 class Result(dict):
@@ -163,7 +183,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=..., *, timeline=None, **
     if timeline is not None:
         if scenarios is not ...:
             raise ValueError('supply timeline or scenarios only once')
-        scenarios = {'timeline': _items(timeline, 'timeline')}
+        scenarios = None
     metadata = {}
     if isinstance(plan, dict):
         metadata = plan.get('metadata', {})
@@ -175,13 +195,15 @@ def evaluate(graph, plan=None, metrics=None, scenarios=..., *, timeline=None, **
             options.setdefault('reducers', metadata['reducers'])
     if scenarios is ...:
         scenarios = None
-    if scenarios is not None and not metadata.get('aggregate'):
+    if (scenarios is not None or timeline is not None) and not metadata.get('aggregate'):
         options.setdefault('aggregate', 'mean')
-    return Result(evaluate(graph, plan, metrics=metrics, scenarios=scenarios, **options))
+    return Result(evaluate(graph, plan, metrics=metrics, scenarios=scenarios, timeline=timeline, **options))
 
 
 def simulate(graph, model, **options):
     """Run a model with its native defaults. Return the mean curve including time zero."""
+    from graph_tiger.simulations import _models, _population_name
+
     cls = _models().get(model)
     if cls is None:
         raise ValueError(f'unknown simulation model {model!r}')
@@ -196,6 +218,5 @@ def simulate(graph, model, **options):
         if model == 'lateral_movement':
             name = 'reached'
         else:
-            quantity = {'SIS': 'infected', 'SIR': 'recovered'}.get(model, 'active')
-            name = quantity + ('_fraction' if sim.normalized else '_count')
+            name = _population_name(model, sim.normalized)
     return Result(scores={name: curve[-1]}, curve=curve)

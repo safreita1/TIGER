@@ -5,7 +5,7 @@ This guide covers how to build and analyze network models, simulate
 their behavior, and evaluate interventions. It also explains how to
 design experiments and visualize the results.
 
-* :doc:`fundamentals` — Load, generate, and prepare networks for analysis.
+* :doc:`fundamentals` — Explore TIGER’s capabilities and prepare networks for analysis.
 * :doc:`robustness` — Assess how network structure affects performance and resilience.
 * :doc:`processes` — Model how network interactions drive changes over time.
 * :doc:`failure-models` — Study how random failures and targeted attacks can trigger wider disruptions.

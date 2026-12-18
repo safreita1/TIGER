@@ -21,14 +21,17 @@ from graph_tiger.edge_manipulation import _apply_edge_edit
 from graph_tiger.measures import _run_score
 from graph_tiger._metrics import DEMAND, ROUTES, names, prepare, selections
 from graph_tiger.service import _positive, _trips
+from graph_tiger.simulations import _models, _parameters, _POPULATIONS
 from graph_tiger.structure import _binary_connectivity
 from graph_tiger.utils import _items
 from graph_tiger._validation import check_seed, integer, probability
 
 
-_PROCESS_OUTPUTS = {'infected_count', 'peak_infected', 'prevalence', 'recovered_count', 'lost_load',
+_PROCESS_OUTPUTS = {'peak_infected', 'prevalence', 'lost_load',
                     'served_load', 'pending_load', 'network_efficiency', 'original_pair_efficiency',
-                    'active_count', 'detected_at', 'reached', 'compromised_count', 'caught'}
+                    'detected_at', 'reached', 'compromised_count', 'caught'}
+_PROCESS_OUTPUTS.update(name + suffix for name in set(_POPULATIONS.values()) | {'active'}
+                        for suffix in ('_count', '_fraction'))
 
 
 class _Infeasible(ValueError):
@@ -252,6 +255,14 @@ def _observations(graph, reference, metrics, disconnected, prepared, seed, backe
     return scores, status, len(graph)
 
 
+def _scenarios(scenarios, timeline):
+    if timeline is None:
+        return scenarios
+    if scenarios is not None:
+        raise ValueError('supply timeline or scenarios only once')
+    return {'timeline': _items(timeline, 'timeline')}
+
+
 def _timeline(case, at, has_plan):
     if 'timeline' in case:
         if set(case) - {'timeline', 'weight'}:
@@ -328,14 +339,15 @@ def _start_process(graph, event, seed, backend, fields, reference):
     from graph_tiger.cascading import Cascading
     from graph_tiger.diffusion import Diffusion
     from graph_tiger.influence import Influence
-    from graph_tiger.simulations import _parameters
+    from graph_tiger.lateral import LateralMovement
 
     model = event['start']
+    cls = _models(timeline=True).get(model)
     options = dict(event)
     options.pop('start')
     common = dict(model=model, runs=1, steps=1, seed=seed, backend=backend,
                   _prepare_plots=False, edge_fields=fields)
-    if model in ['motter_lai', 'crucitti', 'local_load_sharing']:
+    if cls is Cascading:
         if model == 'local_load_sharing' and 'direction' in options:
             common['direction'] = options.pop('direction')
         if set(options) - {'r', 'initial_load', 'capacities', 'allocation', 'beta', 'overload_tolerance', 'trips'}:
@@ -343,9 +355,7 @@ def _start_process(graph, event, seed, backend, fields, reference):
         return Cascading(graph, attack=None, k_a=0, **common, **options)
     if backend == 'gpu':
         raise ValueError('timed epidemic, influence and lateral movement steps require the CPU')
-    if model == 'lateral_movement':
-        from graph_tiger.lateral import LateralMovement
-
+    if cls is LateralMovement:
         if set(options) - {'method', 'hygiene', 'credentials', 'source', 'targets', 'steal', 'detection'}:
             raise ValueError('unknown lateral movement option')
         # Keep the initial draw fixed across plans, even if a site failed before start.
@@ -356,22 +366,18 @@ def _start_process(graph, event, seed, backend, fields, reference):
             process.compromised.clear()
             process.outcome = 'unavailable'
         return process
-    if model in Diffusion.models:
+    if cls is Diffusion:
         _parameters(options, Diffusion._aliases)
         if set(options) - {'infected', 'b', 'c', 'd'}:
             raise ValueError('unknown epidemic option')
-        infected = options.pop('infected', None)
-        if infected is not None and 'c' in options:
-            raise ValueError('supply infected nodes or a starting fraction')
-        process = Diffusion(graph, **common, **options)
-        if infected is not None:
-            infected = set(_items(infected, 'infected'))
-            if not infected <= set(graph):
+        if options.get('infected') is not None:
+            options['infected'] = set(_items(options['infected'], 'infected'))
+            if not options['infected'] <= set(graph):
                 raise _Infeasible('initial infection requires operating nodes')
-            process.infected = infected
+        process = Diffusion(graph, **common, **options)
         process.peak_infected = len(process.infected)
         return process
-    if model in Influence.models:
+    if cls is Influence:
         if set(options) - {'seeds', 'probability', 'threshold', 'initial_state',
                            'message_seeds', 'tracked_state', 'tie_break', 'priority'}:
             raise ValueError('unknown influence option')
@@ -421,15 +427,24 @@ def _advance(current, process):
     return set()
 
 
+def _population(graph, **counts):
+    """Use the operating population at the time of observation."""
+    values = {}
+    for name, count in counts.items():
+        values[name + '_count'] = count
+        values[name + '_fraction'] = count / len(graph) if graph else None
+    return values
+
+
 def _outcomes(process, graph):
     if process is None:
         return {}
     model = process.prm['model']
     if model in ['SIS', 'SIR']:
-        infected = len(process.infected.intersection(graph))
-        return {'infected_count': infected, 'peak_infected': process.peak_infected,
-                'prevalence': infected / len(graph) if graph else None,
-                'recovered_count': len(process.vaccinated.intersection(graph))}
+        values = _population(graph, infected=len(process.infected.intersection(graph)),
+                             recovered=len(process.vaccinated.intersection(graph)))
+        values.update(prevalence=values['infected_fraction'], peak_infected=process.peak_infected)
+        return values
     if model == 'lateral_movement':
         return {'reached': int(process.outcome == 'reached'), 'compromised_count': len(process.compromised),
                 'caught': int(process.outcome == 'caught')}
@@ -442,7 +457,7 @@ def _outcomes(process, graph):
         return {'network_efficiency': process.get_efficiency(graph)}
     if model == 'motter_lai':
         return {}
-    return {'active_count': sum(process.state[v] == process.prm['tracked_state'] for v in graph)}
+    return _population(graph, active=sum(process.state[v] == process.prm['tracked_state'] for v in graph))
 
 
 def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge_attributes, connectivity_kind):
@@ -553,7 +568,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
             if trace == 'graph':
                 history[-1]['graph'] = _callback_copy(current, current)
 
-    for event in _timeline(case, at, bool(actions)):
+    for event in _timeline(case, at, bool(actions) or 'feasible' in plan):
         if 'advance' not in event:
             seen.clear()
             period = None
@@ -583,10 +598,12 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                 local_routes = process.graph
             record(event)
             continue
-        keys = set(event) - {'budget', 'budget_rule', 'direction', 'recalculate'}
+        keys = set(event) - {'budget', 'budget_rule', 'direction', 'recalculate', 'attack_samples'}
         if len(keys) != 1:
             raise ValueError('each event must specify exactly one operation')
         key = keys.pop()
+        if 'attack_samples' in event and key != 'attack':
+            raise ValueError('attack_samples requires an attack')
         if 'direction' in event and key not in ('attack', 'defense'):
             raise ValueError('direction requires an attack or defense')
         if 'recalculate' in event and key not in ('attack', 'defense'):
@@ -710,6 +727,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                     attempts = min(len(current) if nodes else current.size(),
                                    attempts + len(protected[0 if nodes else 1]))
                 value = run_attack_method(current, value, k=attempts, edge_fields=fields,
+                                          approx=event.get('attack_samples'),
                                           direction=event.get('direction'), recalculate=event.get('recalculate', False),
                                           seed=rng.randrange(2**31) if attempts else None, backend=backend)
             failed, blocked = [], []
@@ -804,16 +822,17 @@ def _mean(values, weights):
 def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=None,
              connectivity=None, disconnected=None, measure_options=None,
              seed=None, backend=None, trace=False, trials=None, reducers=None,
-             edge_fields=None, edge_attributes=None, n_jobs=1, connectivity_kind=None):
+             edge_fields=None, edge_attributes=None, n_jobs=1, connectivity_kind=None, *, timeline=None):
     """Replay an ordered plan on independent copies and measure final outcomes.
 
     :param graph: simple Graph or DiGraph. Each selected metric and policy must support the graph.
-    :param plan: result of optimize, or a dictionary with an actions list
+    :param plan: feasible result of optimize, or a dictionary with an actions list
     :param metrics: scalar names, graph callbacks or a mapping of names to options.
         Defaults to largest component, or reached for directed lateral movement.
     :param scenarios: fixed outages or ordered timelines, optionally weighted. Use plan['scenarios']
         to repeat selection scenarios that contained single-use iterators.
     :param aggregate: mean (weighted), min or max, required for multiple cases
+    :param timeline: ordered events for a single scenario. Omit scenarios when using this option.
     :param at: name of the decision slot, inferred for a single slot
     :param connectivity_kind: weak (default) or strong for directed components, constraints and observations
     :param connectivity: allow, preserve or require at each complete decision
@@ -833,6 +852,9 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     plan = {'actions': []} if plan is None else _snapshot(plan)
     if not isinstance(plan, dict) or 'actions' not in plan:
         raise ValueError('plan must contain actions')
+    if plan.get('feasible', True) is not True:
+        raise ValueError("replay requires a feasible plan. To inspect partial edits, pass {'actions': plan['actions']}")
+    scenarios = _scenarios(scenarios, timeline)
     metadata = plan.get('metadata', {})
     metrics, measure_options = selections(metrics, measure_options, inherited=metadata.get('measure_options'))
     if connectivity is None:
@@ -991,6 +1013,11 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
                     errors[name] = math.hypot(*(v / scale - means[name] / scale for v in samples))
             records.append({'scores': means, 'standard_error': errors, 'trials': runs, 'weight': case_weight})
 
+    return {'scores': _aggregate(records, aggregate), 'cases': records, 'edge_fields': fields}
+
+
+def _aggregate(records, aggregate):
+    """Combine scenario means after all trials have finished."""
     scores = {}
     # Normalize before multiplication so a common weight scale cannot overflow.
     scale = max(record['weight'] for record in records)
@@ -1006,4 +1033,4 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         else:
             scores[name] = _mean(values, weights)
 
-    return {'scores': scores, 'cases': records, 'edge_fields': fields}
+    return scores

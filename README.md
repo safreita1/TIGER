@@ -74,6 +74,13 @@ to `tiger.evaluate`. Find other measures with `tiger.get_measures(target='node')
 The [measure API](https://graph-tiger.readthedocs.io/en/latest/api-measures.html#measure-options)
 shows how to reuse options across plans and simulations.
 
+All six [discovery functions](https://graph-tiger.readthedocs.io/en/latest/capability-discovery.html) accept
+`details=True`. For example, `tiger.get_measures(rail, details=True)["delivered"]["required"]`
+lists the inputs for a delivery calculation. Use `tiger.get_simulations(rail, timeline=True)`
+to see which processes can run on a timeline. Pass `timeline=events` to
+`tiger.evaluate` or `tiger.optimize`. When optimizing, include one
+`tiger.decision()` event to mark when the plan takes effect.
+
 [See the network before and after the closure](https://graph-tiger.readthedocs.io/en/latest/drawing-networks.html) or [follow the first two rounds of an outbreak](https://graph-tiger.readthedocs.io/en/latest/simulations.html).
 
 ## Guides and examples

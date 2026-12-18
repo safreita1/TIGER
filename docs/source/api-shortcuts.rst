@@ -16,6 +16,15 @@ Networks and measures
   ``tiger.get_defenses(graph)`` list names supported by a graph. Omit the
   graph for the default undirected list. Use ``target="node"`` or
   ``target="edge"`` to narrow the results.
+* All six :doc:`discovery functions <capability-discovery>` accept
+  ``details=True``. The result maps names to descriptions. ``directed``
+  indicates support for directed graphs. Generators, measures and models
+  list their required arguments in ``required``. Measures and policies give
+  their ``target`` and ``edge_roles``. For policies, ``recalculate`` indicates
+  whether you can update the ranking after each removal. Pass the same
+  ``edge_fields`` you will use in the calculation. For instance, with
+  conductances mapped, ``relative_conductance`` requires a common
+  ``weight_bound`` for all links.
 * ``tiger.measure(graph, name, **options)`` returns a full-precision
   score. A node or edge measure returns a dictionary unless you specify
   a single ``node`` or ``edge``. By default, computation errors propagate.
@@ -73,9 +82,15 @@ Setting ``scenarios=None`` evaluates the same plan with all four nodes present.
    assert tiger.evaluate(path, plan).scores["reachable_pairs"] == plan["after"] == 3
    assert tiger.evaluate(path, plan, scenarios=None).scores["reachable_pairs"] == 6
 
-With ``maximize`` or ``minimize`` the default across scenarios is the
-weighted mean. Pass ``aggregate="min"`` or ``aggregate="max"`` to select
+Both objective formats default to the weighted mean across scenarios.
+Pass ``aggregate="min"`` or ``aggregate="max"`` to select
 an extreme. See :ref:`optimization-entry` for all search options.
+
+Check ``plan["feasible"]`` before replay. A value of ``False`` means
+TIGER ruled out every admissible plan. A value of ``None`` means the
+search was inconclusive. Both cause ``evaluate`` to raise ``ValueError``.
+To examine just the partial edits, pass ``{"actions": plan["actions"]}``
+and supply the metrics and scenarios explicitly.
 
 Replay uses the saved objective, scenarios, seed, trials and measurement
 settings. Preserve node and edge order when reloading a graph. Supply a
@@ -89,8 +104,18 @@ Simulations and timelines
 -------------------------
 
 ``tiger.simulate(graph, model, **options)`` runs one model and returns
-the mean curve, including step zero. Use ``tiger.get_simulations()`` to
-list model names. Each model accepts the same settings as its class.
+the mean curve, including step zero. Use ``tiger.get_simulations(graph)``
+for standalone models and ``tiger.get_simulations(graph, timeline=True)``
+for processes accepted by ``tiger.start``. Omit the graph to list all names.
+With ``details=True``, ``standalone`` and ``timeline`` give both options for each model.
+``edge_roles`` describes the dynamics. Attacks, defenses and the recorded
+measure can read additional weights. For ``coupled``, supply at least
+one of the arguments in ``one_of`` (``dependencies`` or ``solver``).
+For ``linear_threshold``, pass ``threshold`` if the nodes lack that attribute.
+
+.. simulation-table::
+
+Each model accepts the same settings as its class.
 You can use either spelling below. Supplying both for one option raises
 an error. Use integers for counts and seeds, and numbers for probabilities.
 Boolean values are valid only for flags.
@@ -126,12 +151,19 @@ Boolean values are valid only for flags.
      - ``attack_approx``
      - Sample size for attack rankings that support sampling.
 
-Use ``tiger.evaluate(graph, timeline=events, ...)`` when an intervention
-or observation must happen at a particular time. Each helper returns
+In SIS and SIR, use ``infected`` to supply the starting nodes instead of
+``initial_fraction``. Each trial starts from the same nodes.
+
+Pass ``timeline=events`` to ``tiger.evaluate`` or ``tiger.optimize`` when an
+intervention or observation must happen at a particular time. Each helper returns
 one event dictionary. List events in execution order.
 
 * ``tiger.attack(method, budget=1, **options)`` and
   ``tiger.defend(method, budget=1, **options)`` apply a named policy.
+  Use ``attack_samples`` for sampled node or edge betweenness attacks.
+* ``tiger.decision(name="initial")`` marks where to apply a plan.
+  Include exactly one slot when optimizing, even with a zero budget.
+  A timeline evaluated without a plan can omit the slot.
 * ``tiger.start(model, **options)`` initializes a process.
   ``tiger.advance(steps)`` moves the process forward by that many steps.
 

@@ -133,11 +133,19 @@ def test_simulation_registry_and_plots():
     settings = dict(independent_cascade=dict(seeds=[0]), linear_threshold=dict(seeds=[0], threshold=.4),
                     competitive_cascade=dict(message_seeds={1: [0], 2: [1]}),
                     voter=dict(initial_state={v: v % 2 for v in graph}),
+                    coupled=dict(dependencies=[dict(target=0, providers=[4, 5])]),
                     defense=dict(attack_budget=1, defense='degree', defense_budget=1))
     for name in tiger.get_simulations():
         report = tiger.simulate(graph, name, trials=2, steps=2, seed=4, **settings.get(name, {}))
         assert len(report.history()) == 3
         assert list(report.scores.values()) == [report.history()[-1]]
+    for name in tiger.get_simulations(graph, timeline=True):
+        events = [tiger.start(name, **settings.get(name, {})), tiger.advance(1), tiger.defend('degree'),
+                  tiger.decision(), tiger.attack('edge_betweenness', attack_samples=4), tiger.advance(1)]
+        plan = tiger.optimize(graph, 'protect_edge', 1, maximize='reachable_pairs', timeline=events, seed=7)
+        baseline = tiger.evaluate(graph, scenarios={'timeline': events}, metrics='reachable_pairs', seed=7)
+        assert baseline.scores['reachable_pairs'] == plan['before'], name
+        assert tiger.evaluate(graph, plan).scores['reachable_pairs'] == plan['after'], name
     figure, ax = plt.subplots()
     try:
         assert report.plot(ax=ax) is ax
@@ -184,6 +192,148 @@ def test_stochastic_replay():
     assert result['cases'] == tiger.evaluate(graph, plan, trace=True, n_jobs=2)['cases']
 
 
+def test_decision_and_replay_contract():
+    graph = nx.Graph([(0, 1), (2, 3)])
+    events = [tiger.start('SIS', infected=[0]), tiger.advance(1)]
+    options = dict(minimize='reachable_pairs', connectivity='require', method='joint')
+    for budget, candidates in [(0, None), (1, []), (1, None)]:
+        with np.testing.assert_raises_regex(ValueError, 'decision'):
+            tiger.optimize(graph, 'add_edge', budget, scenarios={'timeline': events},
+                           candidates=candidates, **options)
+    assert tiger.evaluate(graph, timeline=events, metrics='reachable_pairs').scores['reachable_pairs'] == 2
+    failed = tiger.optimize(graph, 'add_edge', 0, **options)
+    partial = tiger.optimize(graph, 'remove_edge', 2, minimize='reachable_pairs',
+                             candidates=[(0, 1)], spend='exact')
+    assert failed['feasible'] is False and partial['feasible'] is None and partial['spent'] == 1
+    for replay in (tiger.evaluate, evaluate):
+        for plan in (failed, partial):
+            with np.testing.assert_raises_regex(ValueError, 'feasible'):
+                replay(graph, plan)
+        result = replay(graph, {'actions': partial['actions']}, metrics='reachable_pairs')
+        assert result['scores']['reachable_pairs'] == 1
+    assert tiger.decision('design') == {'decision': 'design'}
+    plan = tiger.optimize(graph, 'add_edge', 1, timeline=[tiger.decision('design')] + events, **options)
+    assert plan['after'] == tiger.evaluate(graph, plan).scores['reachable_pairs'] == 6
+    with np.testing.assert_raises(ValueError):
+        tiger.optimize(graph, 'add_edge', 1, timeline=[], scenarios={}, **options)
+    for slots in [[tiger.decision('other')], [tiger.decision(), tiger.decision()]]:
+        with np.testing.assert_raises_regex(ValueError, 'decision'):
+            tiger.optimize(graph, 'add_edge', 0, timeline=slots, at='initial', **options)
+
+
+def test_scenario_options():
+    graph = nx.path_graph(4)
+    scenarios = [dict(weight=1), dict(weight=3, remove_nodes=[1])]
+    for options in [dict(maximize='reachable_pairs'), dict(objective='reachable_pairs', direction='maximize')]:
+        for aggregate, expected in [(None, 2.25), ('min', 1), ('max', 6)]:
+            plan = tiger.optimize(graph, 'add_edge', 0, scenarios=scenarios, aggregate=aggregate, **options)
+            assert plan['after'] == tiger.evaluate(graph, plan).scores['reachable_pairs'] == expected
+    for method in ('betweenness', 'edge_betweenness'):
+        event = tiger.attack(method, attack_samples=2)
+        report = evaluate(graph, timeline=[event], seed=9, trace='graph')
+        target = report['cases'][0]['trace'][-1]['failed']
+        assert len(target) == 1
+        assert target == evaluate(graph, timeline=[event], seed=9, trace=True)['cases'][0]['trace'][-1]['failed']
+    for event in (tiger.attack('degree', attack_samples=1), tiger.defend('betweenness', attack_samples=2)):
+        with np.testing.assert_raises(ValueError):
+            tiger.evaluate(graph, timeline=[event])
+
+
+def test_shared_process_outputs():
+    graph = nx.path_graph(['a', 'b', 'c', 'd'], create_using=nx.DiGraph)
+    for model, output, options, expected in [
+            ('SIS', 'infected_fraction', dict(infected=['a'], transmission=1, recovery=0), [.25, .5, .75]),
+            ('SIR', 'recovered_fraction', dict(infected=['a'], transmission=1, recovery=1), [0, .25, .5]),
+            ('independent_cascade', 'active_fraction', dict(seeds=['a'], probability=1), [.25, .5, .75])]:
+        events = [tiger.start(model, **options), tiger.advance(2)]
+        for jobs in (1, 2):
+            simulation = tiger.simulate(graph, model, normalized=True, trials=4, steps=2, n_jobs=jobs, **options)
+            assert simulation.history() == expected and simulation.scores[output] == expected[-1]
+            result = tiger.evaluate(graph, timeline=events, metrics=output, trials=2, n_jobs=jobs, trace=True)
+            assert result.scores == simulation.scores
+            assert result.history(trial=0)[-1]['outcomes'][output] == expected[-1]
+        plan = tiger.optimize(graph, 'remove_edge', 1, minimize=output, timeline=[tiger.decision()] + events)
+        assert tiger.evaluate(graph, plan).scores[output] == plan['after'] == .25
+    sim = Diffusion(graph, infected=iter(['a']), runs=2, steps=1, b=1, d=0)
+    assert sim.run_simulation() == sim.run_simulation() == [1, 2]
+    for options in [dict(infected=['missing']), dict(infected=['a'], initial_fraction=.25),
+                    dict(infected='a'), dict(infected=[], c=1)]:
+        with np.testing.assert_raises(ValueError):
+            Diffusion(graph, **options)
+    events = [tiger.start('SIS', infected=['a']), {'remove_nodes': ['d']}]
+    for remaining, expected in [([], 1 / 3), (['a', 'b', 'c'], None)]:
+        result = tiger.evaluate(graph, timeline=events + [{'remove_nodes': remaining}],
+                                metrics=['prevalence', 'infected_fraction'])
+        assert result.scores['infected_fraction'] == result.scores['prevalence'] == expected
+
+
+def test_discovery_details():
+    graph = nx.path_graph(4)
+    directed = nx.DiGraph([(0, 1), (1, 2)])
+    for getter in (tiger.get_measures, tiger.get_attacks, tiger.get_defenses, tiger.get_generators,
+                   tiger.get_datasets, tiger.get_simulations):
+        assert list(getter(details=True)) == getter()
+        with np.testing.assert_raises(TypeError):
+            getter(details=1)
+    scores = tiger.get_measures(graph, details=True)
+    assert scores['degree']['required'] == () and scores['degree']['target'] == 'node'
+    assert scores['weighted_degree']['edge_roles'] == ('strength',)
+    assert scores['delivered']['required'] == ('trips',)
+    assert scores['pair_resistance']['required'] == ('source', 'target')
+    assert scores['operating_fraction']['required'] == ('reference',)
+    assert scores['relative_conductance']['required'] == ()
+    assert tiger.get_measures(details=True)['available_capacity_fraction']['required'] == ('reference', 'edge_fields')
+    assert tiger.get_measures(directed, details=True)['number_spanning_trees']['required'] == ('root',)
+    assert tiger.get_generators(details=True)['BA']['required'] == ('n',)
+    assert tiger.get_datasets(details=True)['wiki_vote']['directed']
+    for getter in (tiger.get_attacks, tiger.get_defenses):
+        choices = getter(directed, target='node', details=True)
+        assert 'netshield' not in choices and choices['pagerank']['target'] == 'node'
+    models = tiger.get_simulations(graph, details=True)
+    timed = tiger.get_simulations(graph, timeline=True)
+    assert models['SIR']['timeline'] and 'SIR' in timed and 'attack' not in timed
+    assert 'legacy_redistribution' not in timed and 'coupled' in timed
+    assert not {'lateral_movement', 'voter'}.intersection(tiger.get_simulations(nx.Graph()))
+    assert models['linear_threshold']['required'] == ('threshold',)
+    nx.set_node_attributes(graph, .5, 'threshold')
+    processes = tiger.get_simulations(graph, timeline=True, details=True)
+    assert processes['linear_threshold']['required'] == ()
+    assert processes['coupled']['one_of'] == ('dependencies', 'solver')
+    assert processes['SIS']['edge_roles'] == ('probability',)
+    with np.testing.assert_raises(TypeError):
+        tiger.get_simulations(timeline=1)
+    with np.testing.assert_raises(ValueError):
+        tiger.get_simulations(nx.MultiGraph())
+
+
+def test_discovered_inputs():
+    for graph in (nx.cycle_graph(6), nx.cycle_graph(6).to_directed()):
+        nx.set_edge_attributes(graph, 3, 'cap')
+        fields = dict.fromkeys(('distance', 'strength', 'capacity', 'conductance'), 'cap')
+        values = dict(k=3, hops=3, failures=1, pairs=[(0, 1)], group=[0, 1],
+                      communities=[{0, 1}, {2, 3, 4, 5}], trips=[(0, 2, 2)],
+                      reference=graph.copy(), root=0, source=0, target=2, weight_bound=3)
+        for name, info in tiger.get_measures(graph, edge_fields=fields, details=True).items():
+            options = {key: values[key] for key in info['required']}
+            score = tiger.measure(graph, name, edge_fields=fields, **options)
+            assert isinstance(score, dict) == (info['target'] != 'graph'), name
+            for key in options:
+                missing = {k: v for k, v in options.items() if k != key}
+                with np.testing.assert_raises((TypeError, ValueError)):
+                    tiger.measure(graph, name, edge_fields=fields, **missing)
+
+
+def test_no_implicit_output():
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from unittest.mock import patch
+
+    stream = StringIO()
+    with patch('os.makedirs', side_effect=AssertionError('unexpected directory')), redirect_stdout(stream):
+        tiger.simulate(nx.path_graph(4), 'SIS', trials=1, steps=1)
+    assert not stream.getvalue()
+
+
 def main():
     test_numeric_inputs()
     test_measure_and_discovery()
@@ -193,6 +343,12 @@ def main():
     test_simulation_registry_and_plots()
     test_simulation_units_and_precision()
     test_stochastic_replay()
+    test_decision_and_replay_contract()
+    test_scenario_options()
+    test_shared_process_outputs()
+    test_discovery_details()
+    test_discovered_inputs()
+    test_no_implicit_output()
 
 
 if __name__ == '__main__':

@@ -1,3 +1,4 @@
+import logging
 import os
 import random
 from copy import copy, deepcopy
@@ -12,12 +13,59 @@ from matplotlib.lines import Line2D
 from matplotlib import animation
 from matplotlib.colors import LinearSegmentedColormap
 
-from graph_tiger._direction import COMPONENT_SCORES, DEGREE_POLICIES, RANK_POLICIES, check_direction, policy_method
+from graph_tiger._direction import (BETWEENNESS_POLICIES, COMPONENT_SCORES, DEGREE_POLICIES, RANK_POLICIES,
+                                    check_direction, policy_method)
 from graph_tiger._edge_fields import require_undirected, validated_graph
 from graph_tiger._parallel import restore_labels, simulation_batches, simulation_workers, trace_labels
 from graph_tiger._validation import check_backend, check_seed, integer
 from graph_tiger.measures import _run_score, _positive_reference, _validate_references
 from graph_tiger.utils import get_sparse_graph
+
+
+_STANDALONE_ONLY = {'attack', 'defense', 'legacy_redistribution'}
+_POPULATIONS = {'SIS': 'infected', 'SIR': 'recovered'}
+_MODEL_ROLES = {
+    'SIS': ('probability',), 'SIR': ('probability',),
+    'independent_cascade': ('probability',), 'competitive_cascade': ('probability',),
+    'linear_threshold': ('strength',), 'voter': ('strength',),
+    'motter_lai': ('distance',), 'legacy_redistribution': ('distance',),
+    'crucitti': ('efficiency',), 'local_load_sharing': ('strength', 'capacity')
+}
+
+
+def _models(timeline=False):
+    """Resolve model classes lazily because each class imports Simulation."""
+    from graph_tiger.attacks import Attack
+    from graph_tiger.cascading import Cascading
+    from graph_tiger.defenses import Defense
+    from graph_tiger.diffusion import Diffusion
+    from graph_tiger.influence import Influence
+    from graph_tiger.lateral import LateralMovement
+
+    models = dict(attack=Attack, defense=Defense, lateral_movement=LateralMovement)
+    for cls in (Diffusion, Influence, Cascading):
+        models.update(dict.fromkeys(cls.models, cls))
+    if timeline:
+        from graph_tiger.evaluation import _Coupling
+        for key in _STANDALONE_ONLY:
+            del models[key]
+        models['coupled'] = _Coupling
+    return models
+
+
+def _simulation_details(model, graph):
+    required = {'voter': ('initial_state',), 'competitive_cascade': ('message_seeds',)}
+    if model == 'linear_threshold' and graph is not None and any('threshold' not in graph.nodes[v] for v in graph):
+        required[model] = ('threshold',)
+    info = dict(standalone=model != 'coupled', timeline=model not in _STANDALONE_ONLY,
+                required=required.get(model, ()), directed=True, edge_roles=_MODEL_ROLES.get(model, ()))
+    if model == 'coupled':
+        info['one_of'] = ('dependencies', 'solver')
+    return info
+
+
+def _population_name(model, normalized):
+    return _POPULATIONS.get(model, 'active') + ('_fraction' if normalized else '_count')
 
 
 def _parameters(options, aliases):
@@ -204,6 +252,7 @@ class Simulation:
     :param kwargs: optional parameters to change visualization settings
     """
     _aliases = dict(trials='runs')
+    _logger = logging.getLogger(__name__)
     _policy_aliases = dict(_aliases, attack_budget='k_a', defense_budget='k_d',
                            metric='robust_measure', attack_samples='attack_approx')
     _allows_directed = False
@@ -296,8 +345,7 @@ class Simulation:
             check_direction(self.graph_og, options['direction'], not methods.intersection(RANK_POLICIES))
         if 'connectivity_kind' in options and self.prm.get('robust_measure') not in COMPONENT_SCORES:
             raise ValueError('connectivity_kind requires a component measure')
-        if self.prm.get('attack_approx') is not None and policy_method(self.prm.get('attack')) not in (
-                'ib_node', 'rb_node', 'ib_edge', 'rb_edge'):
+        if self.prm.get('attack_approx') is not None and policy_method(self.prm.get('attack')) not in BETWEENNESS_POLICIES:
             raise ValueError('attack_approx requires a betweenness attack')
 
     def _policy_direction(self, key):
@@ -370,7 +418,13 @@ class Simulation:
         self.save_dir = os.path.join('plots', self.get_plot_title(self.prm['steps']))
         if self.prm.get('_prepare_plots', True):
             self.save_dir = os.path.abspath(self.save_dir)
-            os.makedirs(self.save_dir, exist_ok=True)
+
+    def _plot_path(self, *parts):
+        """Create a directory only when a figure is about to be written."""
+        path = os.path.join(self.save_dir, *parts)
+        if self.prm.get('_prepare_plots', True):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+        return path
 
     @staticmethod
     def prepare_graph(graph):
@@ -491,7 +545,7 @@ class Simulation:
             plt.ylabel(label)
             plt.title(_model_name(self.prm.get('model', self.child_class())))
             fig.tight_layout()
-            plt.savefig(os.path.join(self.save_dir, self.get_plot_title(self.prm['steps']) + '_results.pdf'))
+            plt.savefig(self._plot_path(self.get_plot_title(self.prm['steps']) + '_results.pdf'))
         finally:
             plt.close(fig)
 
@@ -721,7 +775,7 @@ class Simulation:
         try:
             self.draw_graph(step)
             title = self.get_plot_title(step)
-            plt.savefig(os.path.join(self.save_dir, title + '.pdf'))
+            plt.savefig(self._plot_path(title + '.pdf'))
         finally:
             plt.close(fig)
 
@@ -737,9 +791,7 @@ class Simulation:
             fig.clear()
             self.draw_graph(step)
             if self.prm['gif_snaps']:
-                snap_dir = os.path.join(self.save_dir, 'gif_snaps')
-                os.makedirs(snap_dir, exist_ok=True)
-                fig.savefig(os.path.join(snap_dir, 'step_{}.pdf'.format(step)))
+                fig.savefig(self._plot_path('gif_snaps', 'step_{}.pdf'.format(step)))
 
         if self.child_class() == 'Diffusion':
             frames = list(range(0, self.prm['steps'] + 1, 10))
@@ -763,12 +815,12 @@ class Simulation:
                     if self.prm['gif_snaps']:
                         for step in frames:
                             update(step)
-                    print('MP4 export requires FFmpeg. Use gif_snaps=True for PDF snapshots.')
+                    self._logger.warning('MP4 export requires FFmpeg. Use gif_snaps=True for PDF snapshots.')
                     return
             with plt.rc_context({'animation.ffmpeg_path': binary} if binary else {}):
                 writer = animation.FFMpegWriter(fps=fps, codec='libx264')
                 title = self.get_plot_title(self.prm['steps'])
-                with writer.saving(fig, os.path.join(self.save_dir, title + '.mp4'), fig.dpi):
+                with writer.saving(fig, self._plot_path(title + '.mp4'), fig.dpi):
                     for step in frames:
                         update(step)
                         writer.grab_frame()
@@ -865,7 +917,7 @@ class Simulation:
         :return: list of steps + 1 means including time zero. A step with any undefined observation
             gives None.
         """
-        print('Running simulation {} times'.format(self.prm['runs']))
+        self._logger.info('Running %s trials of %s', self.prm['runs'], self.child_class())
 
         runs = int(self.prm['runs'])
         jobs = simulation_workers(

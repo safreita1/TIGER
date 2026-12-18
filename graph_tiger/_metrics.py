@@ -121,6 +121,46 @@ def names():
     return set(measures) | set(structural_scores) | set(_OPTIONS) | COMPARISONS | set(ALIASES)
 
 
+_EDGE_ROLES = dict.fromkeys({
+    'average_distance', 'average_inverse_distance', 'diameter', 'eccentricity', 'radius',
+    'average_vertex_betweenness', 'average_edge_betweenness', 'alternative_betweenness',
+    'betweenness', 'edge_betweenness', 'harmonic', 'reference_efficiency_ratio'
+} | ROUTES, ('distance',))
+_EDGE_ROLES.update(dict.fromkeys({
+    'average_clustering_coefficient', 'weighted_transitivity', 'modularity', 'boundary_size',
+    'conductance', 'edge_expansion', 'spectral_radius', 'spectral_gap', 'natural_connectivity',
+    'spectral_scaling', 'generalized_robustness_index', 'pagerank', 'eigenvector', 'katz'
+} | {name for name in _DEGREES if name.startswith('weighted_')}, ('strength',)))
+_EDGE_ROLES.update(dict.fromkeys({
+    'algebraic_connectivity', 'effective_resistance', 'number_spanning_trees',
+    'relative_conductance', 'resistance_decrease'
+}, ('conductance',)))
+_EDGE_ROLES.update(dict.fromkeys(DEMAND, ('distance', 'capacity')))
+_EDGE_ROLES.update(available_capacity_fraction=('capacity',), core_number=(), vertex_score=('distance', 'strength'),
+                   edge_score=('distance', 'strength'))
+
+
+def measure_details(label, directed=False, fields=None):
+    """Describe the inputs to measure(), including vector defaults and named variants."""
+    name, defaults = ALIASES.get(label, (label, {}))
+    target = TARGETS.get(label)
+    required = [key[1:] for key in _OPTIONS.get(name, '').split()
+                if key.startswith('*') and key[1:] != target and key[1:] not in defaults]
+    if name in COMPARISONS:
+        required.append('reference')
+    if label == 'pair_resistance':
+        required.extend(('source', 'target'))
+    if directed and name == 'number_spanning_trees':
+        required.append('root')
+    if name == 'relative_conductance' and fields and 'conductance' in fields:
+        required.append('weight_bound')
+    if name == 'available_capacity_fraction' and not fields:
+        required.append('edge_fields')
+    roles = _EDGE_ROLES.get(label, _EDGE_ROLES.get(name, ()))
+    return dict(target=target or SELECTORS.get(label, 'graph'), required=tuple(required),
+                directed=label in DIRECTED, edge_roles=roles)
+
+
 def selections(metrics, options, single=False, inherited=None):
     """Expand inline settings before snapshotting shared iterators or replaying a plan."""
     if not isinstance(metrics, Mapping):

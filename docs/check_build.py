@@ -72,8 +72,11 @@ def check_navigation(pages, entries):
         assert not re.match(r'^(?:[IVX]+|\d+)\. ', link.get_text(strip=True)), link
     intro = pages['index.html'].select_one('#introduction')
     assert intro.select_one('#core-features') and not intro.select('pre, section#getting-started')
-    networks = pages['fundamentals.html'].select('[itemprop="articleBody"] li a.reference.internal')
-    assert [a['href'] for a in networks] == ['network-inputs.html', 'generating-networks.html']
+    topics = ['capability-discovery.html', 'network-inputs.html', 'generating-networks.html']
+    overview = pages['fundamentals.html'].select('[itemprop="articleBody"] li a.reference.internal')
+    sidebar = menu[1].parent.select_one('a[href="fundamentals.html"]').parent
+    assert [a['href'] for a in overview] == topics
+    assert [a['href'] for a in sidebar.select('li.toctree-l3 > a')] == topics
     assert pages['figures.html'].select_one('.toctree-wrapper a[href="drawing-networks.html"]')
     overview = pages['processes.html'].select_one('[itemprop="articleBody"]')
     for topic in ('simulations', 'epidemics', 'influence', 'cascades', 'lateral', 'attacks', 'defenses', 'timelines'):
@@ -168,7 +171,6 @@ def check_api(root, pages):
     from graph_tiger._metrics import EDGE_MONOTONICITY
     from graph_tiger._direction import policy_method
     from graph_tiger._edge_fields import _ROLES
-    from graph_tiger.influence import Influence
 
     shortcuts = pages['api-shortcuts.html'].select_one('[role=main]').get_text()
     for name in graph_tiger.__all__:
@@ -213,6 +215,8 @@ def check_api(root, pages):
             defaults.update(zip(args.kwonlyargs, args.kw_defaults))
             literals = {arg.arg: repr(value.value) for arg, value in defaults.items()
                         if isinstance(value, ast.Constant) and value.value is not Ellipsis}
+            if name == 'Diffusion':
+                literals.update(b='0.00208', c='1')
             for row in entry.select('.api-parameters tbody tr'):
                 cells = [cell.get_text(strip=True) for cell in row.select('td')]
                 assert len(cells) == 4 and all(cells), key
@@ -248,6 +252,9 @@ def check_api(root, pages):
 
     def column(table, number):
         return {c.get_text(strip=True) for c in table.select('tbody tr td:nth-child({}) code'.format(number))}
+
+    catalog = pages['api-shortcuts.html'].select_one('#simulation-models')
+    assert column(catalog, 2) == set(graph_tiger.get_simulations()) | set(graph_tiger.get_simulations(timeline=True))
 
     for module, registry in [('measures', measures.measures), ('attacks', attacks.methods),
                              ('defenses', defenses.methods)]:
@@ -311,8 +318,8 @@ def check_api(root, pages):
     assert column(policies, 3) == set(defenses.get_defense_methods())
     assert column(pages['api-structure.html'].select_one('#structural-keys'), 1) == set(structure.structural_scores)
     assert column(pages['network-inputs.html'].select_one('#using-edge-weights #edge-weight-roles'), 1) == _ROLES
-    models = column(pages['timelines.html'].select_one('#timeline-models'), 1)
-    assert models == set(Influence.models) | {'SIS', 'SIR', 'motter_lai', 'crucitti', 'local_load_sharing', 'coupled'}
+    models = pages['timelines.html'].select_one('#timeline-models')
+    assert column(models, 1) == set(graph_tiger.get_simulations(timeline=True))
     datasets = pages['catalog.html'].select_one('#dataset-sources')
     assert column(datasets, 1) == set(graphs.datasets)
     for row in datasets.select('tbody tr'):

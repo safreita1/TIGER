@@ -11,7 +11,7 @@ from graph_tiger.measures import spectral_radius
 from graph_tiger.attacks import run_attack_method, get_attack_category
 from graph_tiger.defenses import run_defense_method, get_defense_category
 from graph_tiger.edge_manipulation import _apply_defense_step
-from graph_tiger.utils import counter_random, select_backend
+from graph_tiger.utils import _items, counter_random, select_backend
 
 
 def _diffusion_steps(xp, sources, targets, infected, vaccinated, seed, model, steps, b, d, offset=0):
@@ -31,7 +31,7 @@ def _diffusion_steps(xp, sources, targets, infected, vaccinated, seed, model, st
         yield infected, vaccinated
 
 
-def _diffusion_batch(sources, targets, initial, model, steps, b, d, c, batch):
+def _diffusion_batch(sources, targets, initial, model, steps, b, d, c, batch, fixed=None):
     """Return counts only. Each realization has its own seed and state arrays."""
 
     start, seeds = batch
@@ -40,6 +40,8 @@ def _diffusion_batch(sources, targets, initial, model, steps, b, d, c, batch):
     for index, seed in enumerate(seeds, start):
         if index == 0:
             infected, vaccinated = initial
+        elif fixed is not None:
+            infected, vaccinated = fixed, np.zeros(size, dtype=bool)
         else:
             infected = np.zeros(size, dtype=bool)
             selected = np.random.RandomState(seed).choice(size, size=int(c * size), replace=False)
@@ -64,6 +66,7 @@ class Diffusion(Simulation):
     :param b: per-contact probability in [0, 1]. Omit with mapped edge probabilities.
     :param d: probability in [0, 1] that an infected node recovers in one round
     :param c: initial infected fraction in [0, 1]. Select floor(c × n) sites before vaccination.
+    :param infected: nodes infected at the start of every trial. Omit c and initial_fraction when supplied.
     :param backend: cpu, gpu, or auto for synchronous state transitions
     :param kwargs: see parent class Simulation for additional options
     """
@@ -74,16 +77,23 @@ class Diffusion(Simulation):
     _batch_history = 'none'
 
     @_simulation_options
-    def __init__(self, graph, model='SIS', runs=10, steps=5000, b=..., d=0.01, c=1, **kwargs):
+    def __init__(self, graph, model='SIS', runs=10, steps=5000, b=..., d=0.01, c=..., infected=None, **kwargs):
         super().__init__(graph, runs, steps, **kwargs)
 
         if b is not ... and 'probability' in self.edge_fields:
             raise ValueError('choose b or an edge probability')
+        if infected is not None:
+            if c is not ...:
+                raise ValueError('supply infected nodes or a starting fraction')
+            infected = set(_items(infected, 'infected'))
+            if not infected <= set(self.graph_og):
+                raise ValueError('infected must name nodes in the graph')
+        self.initial_infected = infected
         self.prm.update({
             'model': model,
             'b': 0.00208 if b is ... else b,
             'd': d,
-            'c': c,
+            'c': 1 if c is ... else c,
 
             'diffusion': None,
             'method': None,
@@ -137,9 +147,12 @@ class Diffusion(Simulation):
         self.vaccinated = set()
         self.sim_info = defaultdict()
 
-        nodes = list(self.graph)
-        selected = self.rng.choice(len(nodes), size=int(self.prm['c'] * len(nodes)), replace=False)
-        self.infected = {nodes[i] for i in selected}
+        if self.initial_infected is None:
+            nodes = list(self.graph)
+            selected = self.rng.choice(len(nodes), size=int(self.prm['c'] * len(nodes)), replace=False)
+            self.infected = {nodes[i] for i in selected}
+        else:
+            self.infected = self.initial_infected.copy()
 
         # decrease network diffusion
         if self.prm['diffusion'] == 'min' and self.prm['k'] > 0:
@@ -184,7 +197,7 @@ class Diffusion(Simulation):
                 raise ValueError('max diffusion requires an edge defense')
 
         elif self.prm['diffusion'] is not None:
-            print(self.prm['diffusion'], "not available or k <= 0")
+            self._logger.info('Skipping diffusion intervention %s', self.prm['diffusion'])
 
         self.track_simulation(step=0)
 
@@ -276,8 +289,11 @@ class Diffusion(Simulation):
         jobs = min(jobs, count)
         batches = [(i * count // jobs, seeds[i * count // jobs:(i + 1) * count // jobs])
                    for i in range(jobs)]
+        fixed = None
+        if self.initial_infected is not None:
+            fixed = np.asarray([n in self.initial_infected for n in nodes], dtype=bool)
         run = partial(_diffusion_batch, sources, targets, initial, prm['model'],
-                      prm['steps'], self._transmission(nodes, sources, targets), prm['d'], prm['c'])
+                      prm['steps'], self._transmission(nodes, sources, targets), prm['d'], prm['c'], fixed=fixed)
         results = [self._count_series(curve) for curves in simulation_batches(run, batches) for curve in curves]
         self._reset_rng.set_state(rng.get_state())
         return results

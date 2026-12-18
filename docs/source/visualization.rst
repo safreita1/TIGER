@@ -24,6 +24,10 @@ Layouts and visual comparisons
 Plot settings
 -------------
 
+Simulations create the output directory only when saving a figure or
+animation. To see progress messages, enable Python logging at level
+``INFO`` for ``graph_tiger.simulations``.
+
 Decide what the reader needs to follow. To locate a particular failure,
 save snapshots with ``plot_transition``. To follow the order of a long
 sequence, use ``gif_animation``. The layout and edge settings change how

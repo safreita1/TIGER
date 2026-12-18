@@ -85,7 +85,7 @@ TYPES = {
                 'positions reducers report sim_info plan kwargs options'),
     'iterable': ('args blocked_edges blocked_nodes candidates centers communities edges excluded group groups '
                  'initial_failures order pairs polygon priority regimes results seeds sizes theta trips weights '
-                 'demand served durations targets'),
+                 'demand served durations targets timeline infected'),
     'node label': 'source target node root',
     'array': 'lam u',
     'callable': 'fragility hazard',
@@ -287,7 +287,7 @@ def parameters(module, name, signature, fields):
         elif param.default is param.empty:
             defaults[key] = 'required'
         elif param.default is Ellipsis:
-            defaults[key] = '0.1' if name == 'Influence' else '0.00208'
+            defaults[key] = {'probability': '0.1', 'b': '0.00208', 'c': '1'}[key]
         else:
             defaults[key] = repr(param.default)
     if 'kwargs' in defaults:

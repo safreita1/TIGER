@@ -9,6 +9,9 @@ below before comparing results with 0.8.0.
 
 ### Experiment API
 
+* List required arguments and graph support with `details=True` on all six discovery functions. Use `get_simulations(graph, timeline=True)` for timeline processes.
+* Accept `timeline` on both evaluation and optimization. Add `tiger.decision()`, validate plan slots before search and reject replay of infeasible or incomplete results. Both objective formats default to a weighted mean across scenarios.
+* Accept fixed starting infections in standalone trials, report population fractions on timelines and support sampled betweenness attacks in events. Log simulation progress and create plot directories only when saving output.
 * Add package functions for graph loading, full-precision measures, simulations, timeline events and plan replay. The existing module imports and defaults remain available.
 * Add descriptive simulation options, labeled scores, `maximize` and `minimize`, and independent error handling in `run_measure`. Reject Boolean values in numeric settings.
 * Check constraints before using monotonicity to keep a graph unchanged. Report whether a plan is feasible, proved impossible or still unresolved. Use connectivity bounds and direct constructions for simple edge searches.

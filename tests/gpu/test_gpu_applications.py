@@ -27,6 +27,13 @@ def test_diffusion_cpu_gpu_parity(model):
     assert gpu.infected == cpu.infected
     assert gpu.vaccinated == cpu.vaccinated
 
+    # Fixed starting nodes must also survive resets and the CPU batch path.
+    params.pop('c')
+    params.update(infected=[0, 4, 12], runs=3, normalized=True)
+    cpu = Diffusion(graph, backend='cpu', **params)
+    gpu = Diffusion(graph, backend='gpu', **params)
+    assert gpu.run_simulation() == cpu.run_simulation()
+
 
 def test_progressive_influence_cpu_gpu_parity():
     if not gpu_available():

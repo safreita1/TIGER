@@ -11,7 +11,8 @@ import numpy as np
 from graph_tiger._direction import COMPONENT_SCORES
 from graph_tiger._edge_fields import attribute_source, edge_changes, validate_data
 from graph_tiger._parallel import ordered, workers
-from graph_tiger.evaluation import evaluate, _apply, _fingerprint, _Infeasible, _metric_name, _snapshot, _validate_graph
+from graph_tiger.evaluation import (evaluate, _apply, _fingerprint, _Infeasible, _metric_name, _scenarios,
+                                    _snapshot, _timeline, _validate_graph)
 from graph_tiger.edge_manipulation import _verified_swaps, _trial_swap, _fiedler, _swap_filter
 from graph_tiger.utils import _items, _natural_connectivity, get_laplacian
 from graph_tiger.indices import resistance_estimates, _low_rank_scores
@@ -330,7 +331,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
              scenarios=None, aggregate=None, at=None, seed=None, backend='cpu',
              max_evaluations=100000, numerics=None, trials=1, beam_width=10,
              reducers=None, edge_fields=None, edge_attributes=None, floors=None, n_jobs=1, connectivity_kind='weak',
-             *, maximize=None, minimize=None):
+             *, maximize=None, minimize=None, timeline=None):
     """Select a replayable plan on a bounded simple graph.
 
     :param graph: simple Graph or DiGraph to preserve throughout the search.
@@ -339,6 +340,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     :param objective: registered scalar, one measure mapped to its options, process output or graph callback
     :param direction: maximize or minimize
     :param maximize: objective to maximize, supplied in place of objective and direction
+    :param timeline: ordered events with one decision slot, in place of scenarios
     :param minimize: objective to minimize, supplied in place of objective and direction
     :param method: ranked, greedy, joint, edgerewire or miobi
     :param mode: replacement, fixed_endpoint or degree_preserving for rewire_edge
@@ -357,7 +359,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     :param disconnected: by_measure, raise or largest_component
     :param measure_options: keyword arguments per measure
     :param scenarios: fixed cases or timelines sharing one advance decision
-    :param aggregate: mean, min or max across cases
+    :param aggregate: weighted mean (default), min or max across cases
     :param at: name of the decision slot
     :param seed: shared seed for evaluating every plan and the baseline
     :param backend: cpu, auto or gpu
@@ -373,13 +375,18 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         if objective is not None or direction is not None or (maximize is not None and minimize is not None):
             raise ValueError('supply maximize, minimize or objective with direction, only once')
         objective, direction = (maximize, 'maximize') if maximize is not None else (minimize, 'minimize')
-        if aggregate is None and scenarios is not None:
-            aggregate = 'mean'
+    scenarios = _scenarios(scenarios, timeline)
+    if aggregate is None and scenarios is not None:
+        aggregate = 'mean'
     jobs = workers(n_jobs, backend)
     streams = {}
     objective, measure_options = selections(objective, measure_options, single=True)
     graph, fields, scenarios, measure_options = _validate_graph(
         graph, edge_fields, scenarios, connectivity_kind, measure_options, streams)
+    # Validate the decision even when the search never proposes an edit.
+    if scenarios is not None:
+        for case in [scenarios] if isinstance(scenarios, dict) else scenarios:
+            _timeline(case, at, True)
     resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     edge_key = tuple if graph.is_directed() else frozenset
     if graph.is_directed() and (method in ('miobi', 'edgerewire') or
@@ -822,16 +829,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 # Scenario constraints were already checked at the decision time.
                 _apply(current, [chosen], 'allow', (set(), set()), {}, fields)
 
-    feasible = True
-    if reason == 'infeasible' or best is None or not math.isfinite(best) or (spend == 'exact' and spent < budget):
-        best = None
-        metadata['optimal'] = False
-        exhaustive = not budget or (method == 'joint' and solver != 'beam')
-        proven = reason == 'infeasible' or (exhaustive and not metadata['skipped'])
-        feasible = False if proven else None
-        reason = 'infeasible' if proven else 'incomplete'
-    elif reason == 'budget' and spent < budget:
-        reason = 'no_feasible_move'
+    best, feasible, reason = _feasibility(best, spent, budget, spend, reason, metadata)
     for move in selected:
         move['cost'] = spent if method == 'joint' else move.get('cost', cost)
     plan = {'actions': selected, 'before': before, 'after': best, 'feasible': feasible, 'spent': spent,
@@ -839,3 +837,18 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     if scenarios is not None:
         plan['scenarios'] = scenarios
     return plan
+
+
+def _feasibility(best, spent, budget, spend, reason, metadata):
+    """Distinguish a feasible result from a proof or an unfinished search."""
+    method, solver = metadata['method'], metadata['solver']
+    if reason == 'infeasible' or best is None or not math.isfinite(best) or (spend == 'exact' and spent < budget):
+        metadata['optimal'] = False
+        exhaustive = not budget or (method == 'joint' and solver != 'beam')
+        proven = reason == 'infeasible' or (exhaustive and not metadata['skipped'])
+        if proven:
+            return None, False, 'infeasible'
+        return None, None, 'incomplete'
+    if reason == 'budget' and spent < budget:
+        reason = 'no_feasible_move'
+    return best, True, reason

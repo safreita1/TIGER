@@ -481,9 +481,10 @@ rule. See :doc:`catalog` for dataset projections.
   order. Reference-based denominators can still include omitted vertices.
 * **Timelines.** Lateral movement reports ``reached``, ``caught`` and
   ``compromised_count``.
-  SIS and SIR report ``infected_count``,
-  ``peak_infected``, ``prevalence`` and ``recovered_count``. Influence models
-  report ``active_count`` for the tracked state. Local load sharing reports
+  SIS and SIR report infected and recovered counts and fractions, plus
+  ``peak_infected``. Influence models report ``active_count`` and
+  ``active_fraction`` for the tracked state. See :ref:`timeline-results`
+  for the score names. Local load sharing reports
   ``served_load``, ``lost_load`` and ``pending_load``. Crucitti reports
   ``network_efficiency``. Use graph scores for Motter–Lai. Each process
   uses the edge roles listed above. Combine scenario scores using the

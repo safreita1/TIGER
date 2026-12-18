@@ -17,6 +17,8 @@ bundled_graph_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) 
 cache_graph_dir = os.path.join(os.path.expanduser('~'), '.graph_tiger', 'datasets') + '/'
 # An unrelated package can also create site-packages/datasets.
 graph_dir = bundled_graph_dir if os.path.isfile(bundled_graph_dir + 'ky2.txt') else cache_graph_dir
+_DIRECTED_DATASETS = {'p2p_gnuetella08', 'cit_hep_th', 'wiki_vote', 'email_eu_all'}
+
 
 def graph_loader(graph_type, simple=False, largest_component=False, connectivity_kind='weak',
                  remove_self_loops=True, **kwargs):
@@ -42,7 +44,7 @@ def graph_loader(graph_type, simple=False, largest_component=False, connectivity
         directed = kwargs.pop('directed', False)
         if not isinstance(directed, bool):
             raise TypeError('directed must be a boolean')
-        if directed and graph_type not in ('p2p_gnuetella08', 'cit_hep_th', 'wiki_vote', 'email_eu_all'):
+        if directed and graph_type not in _DIRECTED_DATASETS:
             raise ValueError(f'{graph_type} has no directed data')
         if kwargs:
             raise TypeError(f'unknown loader options: {sorted(kwargs)}')

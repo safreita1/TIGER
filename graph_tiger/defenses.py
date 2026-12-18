@@ -42,28 +42,27 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
         and attributes for new edges when requested
     """
 
-    unweighted = method == 'degree'
+    name = method
     method = policy_method(method, recalculate)
     if method not in methods:
         raise ValueError("defense method '{}' is not implemented".format(method))
+    if get_defense_category(method) == 'node':
+        return run_attack_method(graph, name, k, seed=seed, backend=backend, direction=direction,
+                                 min_gpu_nodes=min_gpu_nodes, edge_fields=edge_fields, recalculate=recalculate)
     check_backend(backend, min_gpu_nodes)
     seed = check_seed(seed)
     check_k(k)
 
     graph, fields = validated_graph(graph, edge_fields)
     check_policy(graph, method, fields, direction)
-    category = get_defense_category(method)
     if k == 0:
         if method == 'add_edge_netgel':
             # Check positive-strength connectivity even for an empty proposal.
             get_edge_netgel(graph, k, fields, excluded=excluded)
-        return [] if category == 'node' else defaultdict(list)
-
-    if category == 'node' and k > len(graph):
-        raise ValueError('k exceeds the number of available nodes')
+        return defaultdict(list)
 
     options = {} if direction is None else {'direction': direction}
-    if category == 'edge' and excluded:
+    if excluded:
         edge_key = tuple if graph.is_directed() else frozenset
         options['excluded'] = {edge_key(edge) for edge in excluded}
     if method.startswith('add_edge'):
@@ -74,10 +73,6 @@ def run_defense_method(graph, method, k=3, seed=None, backend='cpu',
 
     if method.startswith('rewire_edge') and k > len(graph.edges):
         raise ValueError('k exceeds the number of available edges')
-
-    if category == 'node':
-        return run_attack_method(graph, method, k, seed=seed, backend=backend, direction=direction,
-                                 min_gpu_nodes=min_gpu_nodes, edge_fields={} if unweighted else fields)
 
     if method in ['add_edge_random', 'rewire_edge_random', 'rewire_edge_random_neighbor',
                   'rewire_edge_preferential', 'rewire_edge_preferential_random']:
@@ -753,7 +748,7 @@ class Defense(Simulation):
                 self.graph_.remove_nodes_from(self.attacked)
 
         elif self.prm['attack'] is not None:
-            print(self.prm['attack'], "not available or k <= 0")
+            self._logger.info('Skipping attack %s', self.prm['attack'])
 
         # defended nodes or edges
         if self.prm['defense'] is not None and self.prm['k_d'] > 0:
@@ -766,7 +761,7 @@ class Defense(Simulation):
             )
 
         elif self.prm['defense'] is not None:
-            print(self.prm['defense'], "not available or k <= 0")
+            self._logger.info('Skipping defense %s', self.prm['defense'])
 
         if node_protection and get_attack_category(self.prm['attack']) == 'node':
             self.graph_.remove_nodes_from(set(self.attacked) - set(self.protected))

@@ -93,6 +93,8 @@ When all scenarios on a digraph run lateral movement, the default is ``reached``
 scenarios choose a common metric such as ``reachable_pairs``. See
 :doc:`graph-support` for supported policies and connectivity requirements.
 
+For one sequence of events, pass ``timeline=events`` to either function.
+For several cases, use ``scenarios`` instead.
 A scenario can give ``remove_nodes`` and ``remove_edges`` after the decision,
 or a ``timeline`` of ordered single-operation dictionaries. Use ``decision``
 for one named slot, ``attack`` and ``defense`` for policy names with optional
@@ -169,11 +171,14 @@ yet lose different amounts of work. In that case, follow ``lost_load``.
   probability ``d`` per infected site per round. For
   contact-specific risks, omit ``b`` from the start event and pass
   ``edge_fields={'probability': 'risk'}`` to the evaluator or optimizer.
-  Outcomes include ``prevalence`` on current nodes, ``infected_count``,
-  ``peak_infected`` and ``recovered_count``. Use ``d=0`` for SI.
+  Request ``infected_count``, ``peak_infected``, ``recovered_count``,
+  ``infected_fraction`` (also called ``prevalence``) or ``recovered_fraction``.
+  Use ``d=0`` for SI.
 * ``independent_cascade``, ``linear_threshold``, ``voter`` and
   ``competitive_cascade`` accept the corresponding settings from
-  :doc:`api-influence`. Report ``active_count`` for the tracked state.
+  :doc:`api-influence`. Report ``active_count`` or ``active_fraction`` for the tracked state.
+  Both epidemic and influence fractions use the current node count and
+  return ``None`` when no nodes remain.
   When probabilities come from an edge field, supply that field on every
   added link. For example, use ``{'added': [(0, 3)], 'attributes': [{'p': 0.4}]}``
   with ``edge_fields={'probability': 'p'}``. A competing message priority must list each message
@@ -224,6 +229,11 @@ graph is feasible and :ref:`edge-monotonicity` rules out an improvement, the def
 available in ``plan["metadata"]["explanation"]``. Use ``spend="exact"``
 to search for the best feasible full-budget plan.
 
+Both objective formats use a weighted mean across scenarios by default.
+Each explicit timeline must contain one ``decision`` event, even if the
+budget is zero or no candidates are available. Set ``at`` to require a
+particular name. See :doc:`timelines` for an example.
+
 All three rewiring modes accept directed graphs. A replacement
 exchanges one arc for another. A fixed-endpoint edit preserves the
 source or the target in the same position. A degree-preserving swap
@@ -273,7 +283,9 @@ name for a partial. A callable instance defaults to its class name.
 * ``before`` is the baseline score. It can be undefined if the original
   network fails the connectivity requirement. ``after`` is the selected
   score, or ``None`` without a feasible result. A partial sequence of edits
-  can still be present after an incomplete search.
+  can still be present after an incomplete search. Replay rejects a plan
+  with ``feasible=False`` or ``feasible=None``. To inspect partial actions,
+  pass ``{"actions": plan["actions"]}`` with the desired evaluation settings.
 * ``metadata`` records the search method, seed, restrictions, number of
   evaluations and numerical options. Interpret ``optimal`` only within
   the candidate pool and constraints actually searched.

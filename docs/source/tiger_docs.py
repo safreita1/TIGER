@@ -15,11 +15,29 @@ from docutils.parsers.rst import Directive
 from docutils.utils.math.latex2mathml import tex2mathml
 
 from api_reference import ApiEntries
+from graph_tiger import get_simulations
 from graph_tiger._metrics import EDGE_MONOTONICITY
 from graph_tiger.measures import measures
 
 
 redirects = json.loads(Path(__file__).with_name('redirects.json').read_text(encoding='utf8'))
+
+
+class SimulationTable(Directive):
+    """Group model names by the entry points that accept them."""
+
+    def run(self):
+        standalone = set(get_simulations())
+        timeline = set(get_simulations(timeline=True))
+        groups = [('Either', standalone & timeline), ('Standalone only', standalone - timeline),
+                  ('Timeline only', timeline - standalone)]
+        html = ['<table class="support-table" id="simulation-models">',
+                '<thead><tr><th>Where to run</th><th>Models</th></tr></thead><tbody>']
+        for label, models in groups:
+            keys = ', '.join(f'<code>{escape(key)}</code>' for key in sorted(models))
+            html.append(f'<tr><td>{label}</td><td>{keys}</td></tr>')
+        html.append('</tbody></table>')
+        return [nodes.raw('', ''.join(html), format='html')]
 
 
 class MeasureTable(Directive):
@@ -213,6 +231,7 @@ def setup(app):
     app.add_html_math_renderer('mathml', inline_renderers=(render_math, None),
                                block_renderers=(render_math, None))
     app.add_directive('measure-table', MeasureTable)
+    app.add_directive('simulation-table', SimulationTable)
     app.add_directive('tiger-api', ApiEntries)
     app.connect('html-page-context', preserve_bookmarks)
     app.connect('build-finished', write_redirects)

@@ -10,7 +10,7 @@ _EXPORTS = {
     'OptimizationWarning': ('optimization', 'OptimizationWarning')
 }
 __all__ = list(_EXPORTS) + [
-    'measure', 'evaluate', 'simulate', 'Result', 'attack', 'defend', 'start', 'advance',
+    'measure', 'evaluate', 'simulate', 'Result', 'attack', 'defend', 'start', 'advance', 'decision',
     'get_measures', 'get_attacks', 'get_defenses', 'get_simulations', 'get_generators', 'get_datasets'
 ]
 

@@ -445,7 +445,7 @@ class Cascading(Simulation):
                 self.graph.remove_edges_from(self.failed_edges)
 
         elif self.prm['attack'] is not None:
-            print(self.prm['attack'], "not available or k <= 0")
+            self._logger.info('Skipping attack %s', self.prm['attack'])
 
         # defended nodes or edges
         if self.prm['defense'] is not None and self.prm['k_d'] > 0:
@@ -475,7 +475,7 @@ class Cascading(Simulation):
                     _apply_defense_step(self.graph, edge_info, step)
 
         elif self.prm['defense'] is not None:
-            print(self.prm['defense'], "not available or k <= 0")
+            self._logger.info('Skipping defense %s', self.prm['defense'])
 
         if self.prm['model'] == 'crucitti':
             for u, v in self.graph.edges:
