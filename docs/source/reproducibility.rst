@@ -1,9 +1,17 @@
-Reproduce the results
-=====================
+.. _reproduce-the-results:
 
-.. raw:: html
+Reproducing experiments
+=======================
 
-   <p>A seed identifies one random realization within a specified software environment. It is not a substitute for repeated runs, recorded graph preprocessing, or a declared stopping rule.</p>
+To repeat a result, match the graph, software versions, seeds and
+stopping rule. A matching seed alone cannot account for changes in
+the graph or the algorithm.
+
+.. contents:: On this page
+   :local:
+   :backlinks: none
+   :depth: 1
+   :class: page-toc
 
 .. _reproducibility-section-1:
 
@@ -11,16 +19,83 @@ Reproduce the results
 
    <span id="section-1"></span>
 
-Run the documented examples
----------------------------
+.. _run-the-documented-examples:
 
-.. raw:: html
+Running the examples
+--------------------
 
-   <p>Download <a href="guide-results/run-guide-studies.py">run-guide-studies.py</a>, <a href="guide-results/run-extended-studies.py">run-extended-studies.py</a>, <a href="guide-results/run-influence-guide.py">run-influence-guide.py</a>, and <a href="guide-results/run_guide_bootstrap.py">run_guide_bootstrap.py</a> into the same directory. Then create an environment and install the <a href="guide-results/requirements-lock.txt">recorded dependency versions</a>. The recorded environment used Python 3.12.</p><pre><code>python -m venv .venv
-   .venv\Scripts\python -m pip install -r requirements-lock.txt
-   .venv\Scripts\python run-guide-studies.py defenses
-    .venv\Scripts\python run-extended-studies.py
-    .venv\Scripts\python run-influence-guide.py</code></pre><p>On macOS/Linux use <code>.venv/bin/python</code>. Omitting <code>defenses</code> runs the five core guide studies; other choices are <code>attacks</code>, <code>epidemics</code>, <code>cascades</code>, and <code>visualization</code>. The influence runner reproduces its four model figures and shared result files. From a downloaded copy, it writes to <code>site/guide-results</code> relative to the runner; the copy already stored in <code>guide-results</code> writes beside itself. The approximation study has its own <a href="approximation-results/run-approximation.py">runner</a> and <a href="approximation-results/render-approximation.py">renderer</a>; keep both together.</p>
+To repeat one :doc:`tutorial <plans>`, download its Python file and run
+it in an empty directory. The assertions check the results before you
+change any settings.
+
+For just the :doc:`case studies <case-studies>`, extract
+`tiger-studies.zip <tiger-studies.zip>`_ and run ``python studies.py results --full``.
+The network loaders may download data on the first run. The larger
+download below includes the four network files.
+
+.. _core-rerun:
+
+.. _core-guide-studies:
+
+Rebuilding the figures and tables
+---------------------------------
+
+Download `tiger-experiments.zip <tiger-experiments.zip>`_ and extract it
+into a new folder. It contains the inputs, the tutorial examples and
+the programs that produce the guide and case study figures. It contains
+no saved results.
+
+Open a terminal in that folder. With Python 3.12 in a clean environment,
+install the same versions used here, then run the studies.
+
+.. code-block:: console
+
+   python -m pip install "graph-tiger[visualization]==0.9.0" -c requirements-lock.txt
+   python reproduce.py results
+
+If 0.9.0 is unavailable from your package index, use the 0.9.0
+:ref:`source checkout <install-from-source>`. In the first command replace
+``graph-tiger[visualization]==0.9.0`` with the path to the checkout followed
+by ``[visualization]``. Keep the quotes and the constraints file.
+
+Allow several minutes for the simulations. The runner requires a new
+or empty output folder. Compare its contents with the linked observations
+below each figure.
+
+* ``results/guide-results`` holds the attack, defense, epidemic, influence,
+  cascade and visualization studies.
+* ``results/study-results`` holds eight case studies, their follow-up
+  experiments and the Seattle map.
+* ``results/lessons`` holds the diagrams and tutorial output.
+  ``results/plan-results`` compares ranked, greedy and joint selection.
+* ``results/approximation-results`` pairs each error with a runtime.
+  To redraw the timing plots without measuring again, change to
+  ``results`` and run ``python ../approximation-results/render-approximation.py``.
+
+The :doc:`GPU benchmarks <gpu>` and the :doc:`worker timings <parallelism>`
+have separate commands because timings depend on the machine.
+The :doc:`resistance shortlist study <tutorial-estimates>` uses larger
+graphs. The paper comparisons give their own input requirements.
+
+.. _extended-rerun:
+
+.. _influence-rerun:
+
+Running one comparison
+~~~~~~~~~~~~~~~~~~~~~~
+
+For example, to reproduce just the epidemic figures, run these
+commands in the extracted folder. They write to ``guide-results``
+beside the scripts. Repeating a command replaces that study's files.
+
+.. code-block:: console
+
+   python guide-results/run-guide-studies.py epidemics
+   python guide-results/run-extended-studies.py sir_ensemble process_snapshots
+
+The first command runs the vaccination and contact studies and one
+SIR outbreak. The second runs the ensemble and draws the snapshots.
+For all four influence models, run ``python guide-results/run-influence-guide.py``.
 
 .. _reproducibility-section-2:
 
@@ -28,12 +103,36 @@ Run the documented examples
 
    <span id="section-2"></span>
 
-What is recorded?
+.. _what-is-recorded:
+
+Checking a result
 -----------------
 
-.. raw:: html
+For the :ref:`vaccination comparison <epidemics-sis-studies>`, start with
+`the observations <guide-results/epidemics.csv>`_. Keep the rows for
+step 150, transmission probability 0.04 and no vaccination. Each row
+gives the infected fraction for one seed. The mean should be 14.25%.
 
-   <p>Each figure links its observations and parameters. The <a href="guide-results/manifest.json">manifest</a> adds SciPy and other dependency versions, dataset SHA-256 hashes, preprocessing, and experiment-script hashes. Cross-version random streams and spectral calculations can differ. Rebuilt figures use saved observations where available; prose summaries are calculated from those observations during the documentation build.</p>
+.. code-block:: python
+
+   import csv
+   from statistics import mean
+
+   with open('results/guide-results/epidemics.csv') as stream:
+       fractions = [float(row['value']) for row in csv.DictReader(stream)
+                    if row['policy'] == 'none' and int(row['step']) == 150
+                    and float(row['b']) == 0.04]
+   assert len(fractions) == 20
+   print(f'{mean(fractions):.2%}')
+
+The `experiment manifest <guide-results/manifest.json>`_ records versions
+and SHA-256 hashes of inputs, scripts and outputs. Text hashes use LF line
+endings. The `download checksums <checksums.txt>`_ cover files exactly
+as served. Compare those first if a download looks incomplete.
+
+For a fresh run, compare seeds, graph settings and individual observations
+before comparing averages. Elapsed time, rendering details and the last
+digits of floating-point results can vary across machines.
 
 .. _reproducibility-section-3:
 
@@ -41,23 +140,24 @@ What is recorded?
 
    <span id="section-3"></span>
 
-Repeated runs and uncertainty
------------------------------
+.. _repeated-runs-and-uncertainty:
 
-.. raw:: html
+Variation across runs and confidence intervals
+----------------------------------------------
 
-   <p>A Monte Carlo study samples independent realizations to estimate an outcome’s distribution. Our shaded bands are empirical 10th–90th percentiles, not confidence intervals for the mean. The same integer seed across interventions does not guarantee identical random exposure or transmission draws, because an intervention can consume random numbers or change the graph. Record realized initial infections when pairing comparisons.</p>
+How much does the outcome vary from one run to the next? The
+:doc:`removal tutorial <tutorial-removals>` shades the range from the
+smallest to the largest observation in six runs. The
+`repeated SIR experiment <study-households.html#repeated-sir-outbreaks>`_
+shades the 10th to 90th percentiles of prevalence across 100 runs.
+Both bands describe individual outcomes at each step.
 
-.. _reproducibility-section-4:
+How precisely have we estimated the mean? A confidence interval addresses
+that question. More independent runs can narrow the interval even when
+the outcomes of individual runs still vary widely.
 
-.. raw:: html
-
-   <span id="section-4"></span>
-
-Outputs and history
--------------------
-
-.. raw:: html
-
-   <div class="table-scroll"><table><thead><tr><th>Call / process</th><th>Returned value</th><th>History</th></tr></thead><tbody><tr><td>run_simulation()</td><td>Mean trajectory, steps+1 entries</td><td>Resets after every realization, including the last.</td></tr><tr><td>run_single_sim()</td><td>One trajectory, steps+1 entries</td><td>Read that realization before resetting; calling again continues current state rather than starting a fresh run.</td></tr><tr><td>Attack / Defense / Motter–Lai / local load sharing</td><td>Chosen measure; raw LCC is a node count</td><td>Normalize by original n when tracking original-network service.</td></tr><tr><td>SIS / SIR</td><td>SIS: infected counts; SIR: recovered counts</td><td>SIR recovered includes pre-vaccinated nodes.</td></tr><tr><td>Influence</td><td>Progressive models: active count. Voter and competition: tracked-state count.</td><td>Per-step status follows graph node order; terminal states are carried through the fixed horizon.</td></tr><tr><td>Crucitti</td><td>Weighted efficiency over surviving pairs</td><td>Report its denominator; it is not a functioning-node fraction.</td></tr></tbody></table></div><p>Mutable set fields such as SIR <code>protected</code> can share a live object with later states. Copy sets when capturing a transition, or rerun the same seed to a fixed horizon and read the current state. Counts and copied status lists are safer for time-series extraction.</p>
-    <p>For layouts, plotting options, and export examples, see the <a href="visualization.html">Visualization guide</a>.</p><script>(function(){const anchors=["plotting-options","visualization-layouts","visualization-controls","visualization-export","visualization-compare","visualization-layout-comparison","visualization-edge-comparison","visualization-transition-comparison","visualization-animation-comparison","visualization-gallery-files"];function redirect(){const hash=decodeURIComponent(location.hash.slice(1));if(anchors.includes(hash))location.replace("visualization.html#"+encodeURIComponent(hash));}addEventListener("hashchange",redirect);redirect();})();</script>
+To compare two policies, try both on each disruption and
+:doc:`resample the paired results <results-plots>`. Check what the runs
+actually share. Changing the graph can change which people are infected
+first, even with the same random seed. Record the initial infections
+if you want to compare responses to the same outbreak.

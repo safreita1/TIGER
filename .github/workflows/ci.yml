@@ -10,38 +10,50 @@ on:
 
 jobs:
   core:
-    runs-on: ubuntu-latest
+    # setup-python has no Python 3.8 or 3.9 builds for Ubuntu 26.04.
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-24.04]
         python-version: ['3.8', '3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
+        constraints: ['']
+        include:
+          - os: windows-latest
+            python-version: '3.12'
+          - os: ubuntu-24.04
+            python-version: '3.8'
+            constraints: '-c tests/constraints-legacy.txt'
 
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Install package and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e '.[test]'
+          python -m pip install -e '.[test]' ${{ matrix.constraints }}
+          python -m pip check
 
       - name: Run core tests
-        run: python -m pytest tests/ --ignore=tests/test_visualizations.py
+        run: >-
+          python -m pytest tests/ --ignore=tests/integration/test_visualizations.py
+          --ignore=tests/accuracy --ignore=tests/experiments --ignore=tests/performance
 
   package:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -54,22 +66,47 @@ jobs:
         run: |
           python -m build
           python -m twine check dist/*
+          python tests/regression/check_release.py
 
-      - name: Check installed package
+      - name: Check both installed distributions
         run: |
-          python -m pip install dist/*.whl
-          cd /tmp
-          python -c "import graph_tiger"
+          cd "$RUNNER_TEMP"
+          for package in "$GITHUB_WORKSPACE"/dist/*.whl "$GITHUB_WORKSPACE"/dist/*.tar.gz
+          do
+            python -m pip install --force-reinstall "$package"
+            python -m pip check
+            python -m graph_tiger.tests
+            python -m graph_tiger.tests --full -v
+            python "$GITHUB_WORKSPACE/tests/regression/check_release.py" --installed
+            for example in "$GITHUB_WORKSPACE"/examples/*.py
+            do
+              python "$example"
+            done
+          done
+
+  windows-video:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check rendering and bundled FFmpeg
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python -m pip install -e '.[test]' imageio-ffmpeg
+          python -m pytest tests/integration/test_rendered_states.py
 
   visualization:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.14'
 
@@ -84,5 +121,17 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e '.[test,visualization]'
 
-      - name: Run visualization tests
-        run: python -m pytest tests/test_visualizations.py
+      - name: Run CPU and visualization tests with branch coverage
+        env:
+          MPLBACKEND: Agg
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+        run: |
+          python -m pytest tests --cov=graph_tiger --cov-branch --cov-report=json:coverage.json
+          python tests/regression/check_coverage.py coverage.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cpu-coverage
+          path: coverage.json

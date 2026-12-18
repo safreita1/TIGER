@@ -1,0 +1,10 @@
+comparison,observation,value,beta,lost_load
+Reserve 20%,1,4941,0,13187.999999999996
+Reserve 20%,2,4941,1,13187.999999999953
+Reserve 20%,3,4801,2,12997.020714436452
+Reserve 50%,1,2,0,2.0
+Reserve 50%,2,1,1,0.0
+Reserve 50%,3,13,2,50.402609914170604
+Reserve 100%,1,1,0,0.0
+Reserve 100%,2,1,1,0.0
+Reserve 100%,3,1,2,0.0

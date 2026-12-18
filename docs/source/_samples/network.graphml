@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="time" for="edge" attr.name="weight" attr.type="double"/>
+  <graph edgedefault="undirected">
+    <node id="001"/>
+    <node id="002"/>
+    <node id="003"/>
+    <edge source="001" target="002"><data key="time">4.0</data></edge>
+    <edge source="002" target="003"><data key="time">6.0</data></edge>
+  </graph>
+</graphml>

@@ -1,0 +1,44 @@
+Failure sampling API
+====================
+
+Failure sampling generates disruption scenarios under a specified
+probability model. Reusing the same scenarios isolates the effect of the
+plan from variation in the outages. For a worked example with mapped
+locations see :doc:`tutorial-exposure`.
+
+.. _failure-options:
+
+Failure samples
+---------------
+
+Choose one sampling rule for ``sample_failures``. Use ``count`` for
+a fixed number of outages, ``probability`` for independent failures
+or ``regimes`` to draw a shared risk level for each trial.
+
+For different probabilities per node, supply a list in graph order.
+If ``risk`` maps node labels to probabilities, use
+``probability=[risk[v] for v in graph]``. The same ordering applies to
+``weights``. For grouped failures, supply one value per group in group order.
+
+For a :doc:`geographic outage <hazards>`, supply ``positions`` for
+every site. Add ``centers`` with either a ``radius`` or a distance
+function (``hazard``), or give a ``polygon`` on its own. Use the same
+coordinate units throughout.
+
+For individual links, set ``asset="edge"``. A mapped ``probability`` gives
+each link its own independent chance of failure. With a fixed ``count``,
+a mapped ``strength`` instead gives the relative weights for sampling
+that many links without replacement.
+
+.. py:module:: graph_tiger.failures
+
+.. tiger-api::
+
+   graph_tiger.failures.nearby_groups
+   graph_tiger.failures.sample_failures
+
+A group budget counts groups. For example, if the two selected groups
+are ``[0, 1]`` and ``[1, 2]``, three sites fail. Site 1 belongs to
+both groups and fails once. To compare two plans, reuse the same
+outages for each. With five sampled outages and three process trials
+per outage, each plan runs 5 × 3 = 15 times.

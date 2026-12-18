@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600">
+<title>Algebraic connectivity gains after forty verified swaps</title>
+<desc>Comparison with the published percentages on fourteen graphs. Each swap replaces two edges.</desc>
+<rect width="960" height="600" fill="#ffffff"/>
+<g font-family="Arial,sans-serif" fill="#17314a" font-size="16">
+<text x="30" y="38" font-size="24" font-weight="bold">Algebraic connectivity after 40 swaps</text>
+<text x="30" y="68">Percent increase from each graph’s initial value</text>
+<circle cx="590" cy="61" r="6" fill="#9b552a"/><text x="606" y="67">Published</text>
+<circle cx="753" cy="61" r="6" fill="#00766e"/><text x="769" y="67">Verified search</text>
+<path d="M134.0 101 V550" stroke="#d8e0e7"/>
+<text x="134.0" y="578" text-anchor="middle">0%</text>
+<path d="M279.0 101 V550" stroke="#d8e0e7"/>
+<text x="279.0" y="578" text-anchor="middle">100%</text>
+<path d="M424.0 101 V550" stroke="#d8e0e7"/>
+<text x="424.0" y="578" text-anchor="middle">200%</text>
+<path d="M569.0 101 V550" stroke="#d8e0e7"/>
+<text x="569.0" y="578" text-anchor="middle">300%</text>
+<path d="M714.0 101 V550" stroke="#d8e0e7"/>
+<text x="714.0" y="578" text-anchor="middle">400%</text>
+<path d="M859.0 101 V550" stroke="#d8e0e7"/>
+<text x="859.0" y="578" text-anchor="middle">500%</text>
+<text x="30" y="122">O-A</text>
+<path d="M273.055 116 H349.8138269" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="273.055" cy="116" r="6" fill="#9b552a"/>
+<circle cx="349.8138269" cy="116" r="6" fill="#00766e"/>
+<text x="362.8138269" y="121" fill="#00645d">148.8%</text>
+<text x="30" y="154">O-B</text>
+<path d="M222.5805 148 H286.44719855" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="222.5805" cy="148" r="6" fill="#9b552a"/>
+<circle cx="286.44719855" cy="148" r="6" fill="#00766e"/>
+<text x="299.44719855" y="153" fill="#00645d">105.1%</text>
+<text x="30" y="186">O-C</text>
+<path d="M211.3285 180 H284.68608365" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="211.3285" cy="180" r="6" fill="#9b552a"/>
+<circle cx="284.68608365" cy="180" r="6" fill="#00766e"/>
+<text x="297.68608365" y="185" fill="#00645d">103.9%</text>
+<text x="30" y="218">O-D</text>
+<path d="M218.1145 212 H348.4378233" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="218.1145" cy="212" r="6" fill="#9b552a"/>
+<circle cx="348.4378233" cy="212" r="6" fill="#00766e"/>
+<text x="361.4378233" y="217" fill="#00645d">147.9%</text>
+<text x="30" y="250">O-E</text>
+<path d="M214.2865 244 H295.4289988" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="214.2865" cy="244" r="6" fill="#9b552a"/>
+<circle cx="295.4289988" cy="244" r="6" fill="#00766e"/>
+<text x="308.4289988" y="249" fill="#00645d">111.3%</text>
+<text x="30" y="282">O-F</text>
+<path d="M567.782 276 H839.79888975" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="567.782" cy="276" r="6" fill="#9b552a"/>
+<circle cx="839.79888975" cy="276" r="6" fill="#00766e"/>
+<text x="852.79888975" y="281" fill="#00645d">486.8%</text>
+<text x="30" y="314">O-G</text>
+<path d="M258.7145 308 H346.1928434" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="258.7145" cy="308" r="6" fill="#9b552a"/>
+<circle cx="346.1928434" cy="308" r="6" fill="#00766e"/>
+<text x="359.1928434" y="313" fill="#00645d">146.3%</text>
+<text x="30" y="346">O-H</text>
+<path d="M208.45749999999998 340 H298.39113710000004" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="208.45749999999998" cy="340" r="6" fill="#9b552a"/>
+<circle cx="298.39113710000004" cy="340" r="6" fill="#00766e"/>
+<text x="311.39113710000004" y="345" fill="#00645d">113.4%</text>
+<text x="30" y="378">O-I</text>
+<path d="M173.9765 372 H256.80825895" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="173.9765" cy="372" r="6" fill="#9b552a"/>
+<circle cx="256.80825895" cy="372" r="6" fill="#00766e"/>
+<text x="269.80825895" y="377" fill="#00645d">84.7%</text>
+<text x="30" y="410">P-A</text>
+<path d="M403.1055 404 H616.2026170500001" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="403.1055" cy="404" r="6" fill="#9b552a"/>
+<circle cx="616.2026170500001" cy="404" r="6" fill="#00766e"/>
+<text x="629.2026170500001" y="409" fill="#00645d">332.6%</text>
+<text x="30" y="442">P-B</text>
+<path d="M307.5795 436 H640.1716709499999" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="307.5795" cy="436" r="6" fill="#9b552a"/>
+<circle cx="640.1716709499999" cy="436" r="6" fill="#00766e"/>
+<text x="653.1716709499999" y="441" fill="#00645d">349.1%</text>
+<text x="30" y="474">P-C</text>
+<path d="M235.25349999999997 468 H279.70815100000004" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="235.25349999999997" cy="468" r="6" fill="#9b552a"/>
+<circle cx="279.70815100000004" cy="468" r="6" fill="#00766e"/>
+<text x="292.70815100000004" y="473" fill="#00645d">100.5%</text>
+<text x="30" y="506">Airport</text>
+<path d="M159.1285 500 H185.65801755" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="159.1285" cy="500" r="6" fill="#9b552a"/>
+<circle cx="185.65801755" cy="500" r="6" fill="#00766e"/>
+<text x="198.65801755" y="505" fill="#00645d">35.6%</text>
+<text x="30" y="538">Flight</text>
+<path d="M337.638 532 H454.32173445" stroke="#b7c6cc" stroke-width="3"/>
+<circle cx="337.638" cy="532" r="6" fill="#9b552a"/>
+<circle cx="454.32173445" cy="532" r="6" fill="#00766e"/>
+<text x="467.32173445" y="537" fill="#00645d">220.9%</text>
+</g></svg>

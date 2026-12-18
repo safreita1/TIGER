@@ -1,4 +1,3 @@
-import os
 from collections import Counter, defaultdict
 from numbers import Real
 
@@ -6,8 +5,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import ListedColormap
 
-from graph_tiger.simulations import Simulation
-from graph_tiger.utils import counter_random, select_backend
+from graph_tiger._validation import probability as valid_probability
+from graph_tiger.simulations import Simulation, _simulation_options
+from graph_tiger.utils import _items, counter_random, select_backend
 
 
 class Influence(Simulation):
@@ -18,13 +18,14 @@ class Influence(Simulation):
     The voter model follows :cite:`clifford1973model`; the competitive process is
     based on :cite:`bharathi2007competitive` with an explicit same-round tie rule.
 
-    :param graph: simple NetworkX graph or directed graph
+    :param graph: simple Graph or DiGraph. A voter copies an incoming neighbor.
     :param model: independent_cascade, linear_threshold, voter, or competitive_cascade
-    :param runs: number of simulation realizations
+    :param runs: positive number of independent realizations to average
     :param steps: number of synchronous rounds or asynchronous voter updates
     :param seeds: initially active nodes for independent cascade or linear threshold
-    :param probability: scalar probability, edge-attribute name, or message mapping
-    :param weight: edge attribute used by linear threshold; missing values default to one
+    :param probability: per-contact probability in [0, 1] or a competitive message mapping. Omit
+        with mapped edge probabilities.
+    :param edge_fields: strength for linear threshold and voter, probability for cascades
     :param threshold: scalar, node-attribute name, or node-to-threshold mapping
     :param initial_state: complete node-to-state mapping for the voter model
     :param message_seeds: message-to-seed-set mapping for competitive cascade
@@ -42,21 +43,31 @@ class Influence(Simulation):
         'competitive_cascade'
     }
 
+    _allows_directed = True
+    _batch_history = 'none'
+
+    @_simulation_options
     def __init__(self, graph, model='independent_cascade', runs=10, steps=100,
-                 seeds=None, probability=0.1, weight='weight', threshold='threshold',
+                 seeds=None, probability=..., threshold='threshold',
                  initial_state=None, message_seeds=None, tracked_state=1,
                  tie_break='random', priority=None, **kwargs):
         super().__init__(graph, runs, steps, **kwargs)
 
+        if model in ['independent_cascade', 'competitive_cascade']:
+            if 'probability' in self.edge_fields:
+                if probability is not ...:
+                    raise ValueError('choose a scalar or an edge probability')
+                probability = self.edge_fields['probability']
+            elif isinstance(probability, str):
+                raise ValueError('use edge_fields for edge probabilities')
         self.prm.update({
             'model': model,
-            'seeds': set() if seeds is None else set(seeds),
-            'probability': probability,
-            'weight': weight,
+            'seeds': set() if seeds is None else set(_items(seeds, 'seeds')),
+            'probability': 0.1 if probability is ... else probability,
             'threshold': threshold,
             'initial_state': None if initial_state is None else dict(initial_state),
             'message_seeds': None if message_seeds is None else {
-                message: set(nodes) for message, nodes in message_seeds.items()
+                message: set(_items(nodes, 'message seeds')) for message, nodes in message_seeds.items()
             },
             'tracked_state': tracked_state,
             'tie_break': tie_break,
@@ -64,28 +75,23 @@ class Influence(Simulation):
             'backend': 'cpu',
             'min_gpu_nodes': None
         })
-        self.prm.update(kwargs)
+        self._set_options(kwargs)
 
         self.node_order = tuple(self.graph_og.nodes)
         self.node_index = {node: index for index, node in enumerate(self.node_order)}
         self.validate_parameters()
 
-        if self.prm['plot_transition'] or self.prm['gif_animation']:
-            self.node_pos, self.edge_pos = self.get_graph_coordinates()
-
-        self.save_dir = os.path.join(os.getcwd(), 'plots', self.get_plot_title(steps))
-        os.makedirs(self.save_dir, exist_ok=True)
+        self._configure_measure(counts=True)
+        self._prepare_plots()
         self.reset_simulation()
 
     def validate_parameters(self):
-        """Validate graph, model, initial-state, and model-specific parameters."""
+        """Validate graph, model, initial-state, and model-specific parameters.
+
+        :return: None on success. Raises ValueError for invalid model inputs.
+        """
         if self.prm['model'] not in self.models:
             raise ValueError('unknown influence model')
-        if self.prm['backend'] not in {'auto', 'cpu', 'gpu'}:
-            raise ValueError("backend must be one of 'auto', 'cpu', or 'gpu'")
-        if (self.prm['min_gpu_nodes'] is not None
-                and self.prm['min_gpu_nodes'] < 0):
-            raise ValueError('min_gpu_nodes must be nonnegative')
         if self.prm['model'] == 'voter' and self.prm['backend'] == 'gpu':
             raise ValueError('the asynchronous voter model is CPU-only')
         if self.graph_og.is_multigraph():
@@ -102,8 +108,6 @@ class Influence(Simulation):
             state = self.prm['initial_state']
             if state is None or set(state) != nodes:
                 raise ValueError('initial_state must assign every graph node')
-            if self.graph_og.is_directed():
-                raise ValueError('the voter model currently requires an undirected graph')
             try:
                 state_values = set(state.values())
             except TypeError as error:
@@ -113,6 +117,8 @@ class Influence(Simulation):
 
         if model == 'competitive_cascade':
             message_seeds = self.prm['message_seeds']
+            if message_seeds and None in message_seeds:
+                raise ValueError('None is reserved for unclaimed nodes')
             if not message_seeds:
                 raise ValueError('message_seeds must contain at least one message')
             assigned = set()
@@ -127,15 +133,20 @@ class Influence(Simulation):
             if self.prm['tie_break'] not in {'random', 'priority'}:
                 raise ValueError("tie_break must be 'random' or 'priority'")
             if self.prm['tie_break'] == 'priority':
-                if set(self.prm['priority'] or ()) != set(message_seeds):
+                priority = self.prm['priority'] or ()
+                if len(priority) != len(message_seeds) or set(priority) != set(message_seeds):
                     raise ValueError('priority must contain every message exactly once')
 
-        if model in {'independent_cascade', 'competitive_cascade'}:
-            self._validate_probabilities()
+        self._validate_links(self.graph_og)
         if model == 'linear_threshold':
             self._validate_linear_threshold()
 
-    def _validate_probabilities(self):
+    def _validate_links(self, graph):
+        """Apply the same link checks at initialization and after timeline edits."""
+
+        if self.prm['model'] not in {'independent_cascade', 'competitive_cascade'}:
+            return
+
         probability = self.prm['probability']
         if self.prm['model'] == 'competitive_cascade' and isinstance(probability, dict):
             if set(probability) != set(self.prm['message_seeds']):
@@ -146,27 +157,13 @@ class Influence(Simulation):
 
         for value in values:
             if isinstance(value, str):
-                for _, _, data in self.graph_og.edges(data=True):
-                    edge_probability = data.get(value)
-                    if (not isinstance(edge_probability, Real)
-                            or not np.isfinite(edge_probability)
-                            or not 0 <= edge_probability <= 1):
+                for _, _, data in graph.edges(data=True):
+                    if not valid_probability(data.get(value)):
                         raise ValueError('edge probabilities must be in [0, 1]')
-            elif (not isinstance(value, Real) or not np.isfinite(value)
-                  or not 0 <= value <= 1):
+            elif not valid_probability(value):
                 raise ValueError('probability must be in [0, 1]')
 
     def _validate_linear_threshold(self):
-        weight = self.prm['weight']
-        if weight is not None and not isinstance(weight, str):
-            raise ValueError('weight must be an edge-attribute name or None')
-        if weight is not None:
-            for _, _, data in self.graph_og.edges(data=True):
-                value = data.get(weight, 1.0)
-                if (not isinstance(value, Real) or not np.isfinite(value)
-                        or value < 0):
-                    raise ValueError('linear-threshold weights must be nonnegative')
-
         threshold = self.prm['threshold']
         if isinstance(threshold, dict):
             if set(threshold) != set(self.graph_og.nodes):
@@ -180,14 +177,20 @@ class Influence(Simulation):
                 values.append(data[threshold])
         else:
             values = [threshold]
-        if any(not isinstance(value, Real) or not np.isfinite(value) or value <= 0
+        if any(isinstance(value, bool) or not isinstance(value, Real) or not np.isfinite(value) or value <= 0
                for value in values):
             raise ValueError('linear-threshold values must be positive')
 
     def reset_simulation(self):
-        """Reset graph state and advance to the next reproducible random stream."""
+        """Reset graph state and advance to the next reproducible random stream.
+
+        :return: None. Restores initial conditions and advances the local random stream.
+        """
         self.begin_reset()
-        self.graph = self.graph_og.copy()
+        # Array transitions read the graph. Only expose an independent copy outside a batch.
+        self.graph = self.graph_og.copy() if self._record_history else self.graph_og
+        if self._record_history:
+            self._batch_edges = None
         self.sim_info = defaultdict()
         self.changed = set()
         self.influence = dict.fromkeys(self.node_order, 0.0)
@@ -223,6 +226,10 @@ class Influence(Simulation):
         if self.graph.is_directed():
             return self._ordered(self.graph.successors(node))
         return self._ordered(self.graph.neighbors(node))
+
+    def _strength(self, source, target):
+        key = self.edge_fields.get('strength')
+        return self.graph[source][target][key] if key else 1.
 
     def _edge_probability(self, source, target, message=None):
         probability = self.prm['probability']
@@ -267,9 +274,7 @@ class Influence(Simulation):
             for target in self._targets(source):
                 if target in self.active:
                     continue
-                self.influence[target] += self.graph[source][target].get(
-                    self.prm['weight'], 1.0
-                ) if self.prm['weight'] is not None else 1.0
+                self.influence[target] += self._strength(source, target)
 
         activated = {
             node for node in self.node_order
@@ -289,10 +294,19 @@ class Influence(Simulation):
         if not self.node_order:
             return set()
         node = self.random.choice(self.node_order)
-        neighbors = tuple(self.graph.neighbors(node))
+        incoming = self.graph.pred if self.graph.is_directed() else self.graph.adj
+        neighbors = tuple(incoming[node])
         if not neighbors:
             return set()
-        source = self.random.choice(neighbors)
+        strength = self.edge_fields.get('strength')
+        if strength:
+            weights = [incoming[node][v][strength] for v in neighbors]
+            scale = max(weights)
+            if not scale:
+                return set()
+            source = self.random.choices(neighbors, weights=[w / scale for w in weights])[0]
+        else:
+            source = self.random.choice(neighbors)
         if self.state[node] == self.state[source]:
             return set()
         self.state[node] = self.state[source]
@@ -343,15 +357,23 @@ class Influence(Simulation):
     def _edge_arrays(self):
         """Return stable directed-edge indices for vectorized models."""
 
+        if self.graph is self.graph_og and self._batch_edges is not None:
+            return self._batch_edges
         sources = []
         targets = []
         edges = []
         for source in self.node_order:
+            # A timeline can take a node offline and restore it at its original index.
+            if source not in self.graph:
+                continue
             for target in self._targets(source):
                 sources.append(self.node_index[source])
                 targets.append(self.node_index[target])
                 edges.append((source, target))
-        return np.asarray(sources), np.asarray(targets), edges
+        contacts = np.asarray(sources), np.asarray(targets), edges
+        if self.graph is self.graph_og:
+            self._batch_edges = contacts
+        return contacts
 
     def _run_progressive_array(self, selected):
         """Run progressive influence with equivalent NumPy or CuPy arrays."""
@@ -364,8 +386,8 @@ class Influence(Simulation):
         sources_host, targets_host, edges = self._edge_arrays()
         sources = xp.asarray(sources_host, dtype=xp.int64)
         targets = xp.asarray(targets_host, dtype=xp.int64)
-        active = xp.asarray([node in self.active for node in self.node_order])
-        frontier = xp.asarray([node in self.frontier for node in self.node_order])
+        active = xp.asarray([node in self.active for node in self.node_order], dtype=xp.bool_)
+        frontier = xp.asarray([node in self.frontier for node in self.node_order], dtype=xp.bool_)
         influence = xp.asarray([self.influence[node] for node in self.node_order])
 
         if self.prm['model'] == 'independent_cascade':
@@ -374,9 +396,7 @@ class Influence(Simulation):
             ])
         else:
             weights = xp.asarray([
-                (self.graph[source][target].get(self.prm['weight'], 1.0)
-                 if self.prm['weight'] is not None else 1.0)
-                for source, target in edges
+                self._strength(source, target) for source, target in edges
             ])
             thresholds = xp.asarray([
                 self._threshold(node) for node in self.node_order
@@ -387,7 +407,7 @@ class Influence(Simulation):
             activated = xp.zeros(len(self.node_order), dtype=xp.bool_)
             if self.prm['model'] == 'independent_cascade':
                 random_values = counter_random(
-                    xp, len(edges), self._run_seed, step * len(edges)
+                    xp, len(edges), self._run_seed, self._reserve_draws(len(edges))
                 )
                 successful = (frontier[sources] & ~active[targets]
                               & (random_values < probabilities))
@@ -400,6 +420,14 @@ class Influence(Simulation):
 
             active = active | activated
             frontier = activated
+            if not self._record_history and selected == 'cpu':
+                count = int(np.count_nonzero(active))
+                self.sim_info[step + 1] = {'active': count}
+                if not frontier.any():
+                    for remaining in range(step + 2, self.prm['steps'] + 1):
+                        self.sim_info[remaining] = {'active': count}
+                    break
+                continue
             if selected == 'gpu':
                 active_host = xp.asnumpy(active)
                 frontier_host = xp.asnumpy(frontier)
@@ -436,13 +464,13 @@ class Influence(Simulation):
         sources_host, targets_host, edges = self._edge_arrays()
         sources = xp.asarray(sources_host, dtype=xp.int64)
         targets = xp.asarray(targets_host, dtype=xp.int64)
-        state = xp.full(len(self.node_order), -1, dtype=xp.int64)
+        indices = {message: i for i, message in enumerate(self.messages)}
+        state = xp.asarray([indices.get(self.state[node], -1) for node in self.node_order], dtype=xp.int64)
         frontiers = xp.zeros(
             (len(self.messages), len(self.node_order)), dtype=xp.bool_
         )
         for message_index, message in enumerate(self.messages):
             for node in self.frontiers[message]:
-                state[self.node_index[node]] = message_index
                 frontiers[message_index, self.node_index[node]] = True
         probabilities = xp.asarray([
             [self._edge_probability(source, target, message)
@@ -452,15 +480,18 @@ class Influence(Simulation):
         priority = (self.prm['priority'] if self.prm['tie_break'] == 'priority'
                     else self.messages)
         priority_indices = [self.messages.index(message) for message in priority]
-        random_span = max(1, len(edges) * len(self.messages))
+        # Tie draws must not reuse the next round's transmission counters.
+        attempts = len(edges) * len(self.messages)
+        random_span = attempts + (len(self.node_order) if self.prm['tie_break'] == 'random' else 0)
 
         self.track_simulation(0)
         for step in range(self.prm['steps']):
+            offset = self._reserve_draws(random_span)
             proposals = xp.zeros_like(frontiers)
             for message_index in range(len(self.messages)):
                 random_values = counter_random(
                     xp, len(edges), self._run_seed,
-                    step * random_span + message_index * len(edges)
+                    offset + message_index * len(edges)
                 )
                 successful = (frontiers[message_index, sources]
                               & (state[targets] < 0)
@@ -476,7 +507,7 @@ class Influence(Simulation):
                 counts = proposals.sum(axis=0)
                 choices = (counter_random(
                     xp, len(self.node_order), self._run_seed,
-                    (step + 1) * random_span
+                    offset + attempts
                 ) * xp.maximum(counts, 1)).astype(xp.int64)
                 seen = xp.zeros(len(self.node_order), dtype=xp.int64)
                 for message_index in range(len(self.messages)):
@@ -490,6 +521,10 @@ class Influence(Simulation):
                 changed & (winner == message_index)
                 for message_index in range(len(self.messages))
             ])
+            if not self._record_history and selected == 'cpu':
+                tracked = self.messages.index(self.prm['tracked_state'])
+                self.sim_info[step + 1] = {'tracked': int(np.count_nonzero(state == tracked))}
+                continue
             if selected == 'gpu':
                 state_host = xp.asnumpy(state)
                 frontiers_host = xp.asnumpy(frontiers)
@@ -517,8 +552,16 @@ class Influence(Simulation):
             self.track_simulation(step + 1)
 
     def track_simulation(self, step):
-        """Store node states, counts, changes, and frontiers for one step."""
+        """Record the current state and outcome for one step.
+
+        :param step: zero-based step, including the initial state at zero
+        :return: None. Updates sim_info at this step.
+        """
         counts = Counter(self.state.values())
+        if not self._record_history:
+            self.sim_info[step] = {'active': counts.get(1, 0),
+                                   'tracked': counts.get(self.prm['tracked_state'], 0)}
+            return
         model = self.prm['model']
         if model in {'independent_cascade', 'linear_threshold'}:
             active = len(self.active)
@@ -544,9 +587,12 @@ class Influence(Simulation):
     def run_single_sim(self):
         """Run one realization for the configured number of steps.
 
-        :return: active counts for progressive models or tracked-state counts otherwise
+        :return: list of steps + 1 values including time zero, with active counts for progressive models
+            or tracked-state counts for voter and competitive models. With normalized=True,
+            return the corresponding fractions of the initial population.
         """
         if self.prm['model'] == 'voter':
+            self.track_simulation(0)
             for step in range(self.prm['steps']):
                 self.changed = set() if self._absorbed() else self.run_voter_step()
                 self.track_simulation(step + 1)
@@ -565,30 +611,31 @@ class Influence(Simulation):
             field = 'active'
         else:
             field = 'tracked'
-        return [self.sim_info[step][field] for step in range(self.prm['steps'] + 1)]
+        return self._count_series([self.sim_info[step][field] for step in range(self.prm['steps'] + 1)])
 
     def get_plot_title(self, step):
-        """Return a stable filename stem for an influence plot."""
+        """Return a stable filename stem for an influence plot.
+
+        :param step: zero-based index of the stored state
+        :return: string used as the filename stem
+        """
         return 'Influence--model={},step={}'.format(self.prm['model'], step)
 
     def plot_results(self, results):
-        """Plot a normalized active-state or tracked-state trajectory."""
-        values = np.asarray(results, dtype=float)
-        if len(self.graph_og):
-            values /= len(self.graph_og)
-        plt.figure(figsize=(6.4, 4.8))
-        plt.plot(values)
-        plt.xlabel('Steps')
-        plt.ylabel('Active fraction' if self.prm['model'] in {
-            'independent_cascade', 'linear_threshold'
-        } else 'Tracked-state fraction')
-        plt.ylim(0, 1)
-        plt.title(self.prm['model'].replace('_', ' ').title())
-        plt.savefig(os.path.join(self.save_dir, self.get_plot_title(self.prm['steps']) + '_results.pdf'))
-        plt.clf()
+        """Plot a normalized active-state or tracked-state trajectory.
+
+        :param results: ordered simulation values including the initial observation
+        :return: None. Writes a trajectory figure.
+        """
+        progressive = self.prm['model'] in ['independent_cascade', 'linear_threshold']
+        self._plot_series(results, 'Active fraction' if progressive else 'Tracked-state fraction', True)
 
     def get_visual_settings(self, step):
-        """Return node and edge styles for a stored influence state."""
+        """Return node and edge styles for a stored influence state.
+
+        :param step: zero-based index of the stored state
+        :return: tuple of node colors, node sizes, edge colors, edge widths and color map
+        """
         colors = ['#d9e0e3', '#cf6636', '#5765b0', '#157a79', '#a65f9e']
         if len(self.state_values) > len(colors):
             tab20 = plt.get_cmap('tab20')
@@ -608,7 +655,11 @@ class Influence(Simulation):
         return node_colors, node_sizes, '#9aa8ae', 1, cmap
 
     def plot_graph_transition(self, sim_info):
-        """Save representative snapshots from one influence realization."""
+        """Save representative snapshots from one influence realization.
+
+        :param sim_info: step-indexed state history from a single realization
+        :return: None. Saves snapshots from the supplied history.
+        """
         steps = sorted(sim_info)
         if not steps:
             return

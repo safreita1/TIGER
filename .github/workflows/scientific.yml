@@ -1,0 +1,234 @@
+name: Scientific regression
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      gpu:
+        description: Run numerical parity on a trusted CUDA 13 runner
+        type: boolean
+        default: false
+      research:
+        description: Replay private inputs on a trusted research runner
+        type: boolean
+        default: false
+  schedule:
+    - cron: '15 6 * * *'
+    - cron: '45 6 * * 0'
+
+permissions:
+  contents: read
+
+env:
+  OPENBLAS_NUM_THREADS: '1'
+  OMP_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+  MPLBACKEND: Agg
+
+jobs:
+  cohorts:
+    if: github.event.schedule == '15 6 * * *' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[test]' -c tests/constraints.txt
+      - run: python -m tests.experiments.simulations.process_cohort > process-cohort.json
+      - run: python -m tests.experiments.scenarios.expert_review
+      - name: Compare weighted portfolios and failure histories with NetworkX
+        run: python -m tests.integration.test_replay_properties 256
+      - name: Replay all twelve weighted profiles
+        run: python -m tests.experiments.scenarios.profiles
+      - run: python -m tests.experiments.scalability.probe_study grid 2000 grid-quality.json
+      - run: python -m tests.performance.search_cost search-cost.csv
+      - run: python -m tests.performance.quality quality.csv
+      - run: python -m tests.reproduction.netshield.run > netshield.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cohort-checks
+          path: |
+            process-cohort.json
+            grid-quality.json
+            search-cost.csv
+            quality.csv
+            netshield.json
+
+  research:
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.research) ||
+       (github.event.schedule == '45 6 * * 0' && vars.TIGER_RESEARCH_ENABLED == 'true'))
+    runs-on: [self-hosted, linux, x64, research]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Run input checks, selection and independent replay
+        shell: bash
+        run: |
+          set -eu
+          root="${TIGER_RESEARCH_DIR:?Set the local research directory on the runner}"
+          out="$(mktemp -d "$RUNNER_TEMP/tiger.XXXXXXXX")"
+          python -m venv "$out/env"
+          source "$out/env/bin/activate"
+          python -m pip install '.[test]' -r tests/reproduction/miobi/requirements.txt -c tests/constraints.txt
+          input=("$root/MIOBI Codes.zip" "$root/snap" "$root/konect")
+          for source in "$root"/snap/p2p-Gnutella{04,05,06,08,09}.txt.gz
+          do
+            test -f "$source"
+          done
+          for graph in O-{A..I} P-{A..C} Airport Flight
+          do
+            python -m tests.reproduction.edgerewire.verified_campaign "$graph" "${input[@]}" "$out/$graph.csv"
+            python -m tests.reproduction.edgerewire.replay_campaign "$graph" "${input[@]}" "$out"
+          done
+          python -m tests.experiments.scenarios.road_service "$root/Resources" "$out/roads.csv"
+          python -m tests.reproduction.netmelt_netgel.oregon_correlations "${input[0]}" "$out/correlations.csv"
+          python -m tests.reproduction.netmelt_netgel.additions "${input[0]}" "$out/additions.csv"
+          python -m tests.reproduction.miobi.sensitivity "${input[0]}" "$out/sensitivity.csv"
+          for phase in miobi baselines timing
+          do
+            python -m tests.reproduction.miobi.run "$phase" --archive "${input[0]}" \
+              --snap-dir "$root/snap" --cache "$out/cache" --out "$out/comparison"
+          done
+          python -m tests.reproduction.miobi.checks --archive "${input[0]}" \
+            --snap-dir "$root/snap" --out "$out/comparison"
+          python -m tests.reproduction.miobi.report --out "$out/comparison" --pdf "$out/comparison.pdf"
+
+  device:
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.gpu) ||
+       (github.event.schedule == '15 6 * * *' && vars.TIGER_GPU_ENABLED == 'true'))
+    runs-on: [self-hosted, linux, x64, gpu]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -e '.[test,visualization,gpu-cu13]' -r docs/requirements.txt
+      - run: ffmpeg -version
+      - run: python -m pytest tests -q --cov=graph_tiger --cov-branch --cov-report=json:coverage.json
+      - run: python tests/regression/check_coverage.py coverage.json --cuda
+      - run: python -m tests.gpu.device_parity device-parity.csv
+      - name: Run all guide examples including CUDA
+        run: |
+          python -m sphinx -W -b html docs/source docs/_build/html
+          python docs/check_examples.py docs/_build/html --full --gpu
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: device-parity
+          path: |
+            device-parity.csv
+            coverage.json
+
+  graph-support:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e '.[test]' -c tests/constraints.txt
+      - name: Check every combination of edge fields
+        run: |
+          python -c "from tests.accuracy.test_graph_support import write_audit; write_audit('graph-support.csv')" > graph-support.log
+          tail -n 1 graph-support.log
+      - uses: actions/upload-artifact@v7
+        with:
+          name: graph-support
+          path: graph-support.csv
+          if-no-files-found: error
+
+  scientific:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install the CPU test environment
+        run: python -m pip install -e '.[test]' -c tests/constraints.txt
+      - name: Exercise every policy pair, objective and offline fixture
+        run: python -m pytest tests/accuracy tests/experiments tests/performance -q --junitxml=scientific-results.xml
+      - name: Check directed measures, policies, searches and timelines
+        run: python -m pytest tests/accuracy/directed_matrix.py -q --junitxml=directed-results.xml
+      - name: Regenerate the search comparison
+        run: |
+          python -m tests.experiments.optimization.plan_figures
+          python -m tests.reproduction.edgerewire.campaign_report
+          git diff --exit-code -- docs/source/_extra/plan-results
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: scientific-results
+          path: |
+            scientific-results.xml
+            directed-results.xml
+
+  published-results:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install the wheel with the study dependencies
+        run: |
+          python -m pip wheel --no-deps . -w "$RUNNER_TEMP/wheels"
+          python -m pip install "$RUNNER_TEMP/wheels/"*.whl -r docs/requirements.txt -r docs/source/_extra/guide-results/requirements-lock.txt
+          python -m pip check
+      - name: Reproduce the downloadable experiments outside the source tree
+        run: |
+          python -m sphinx -E -W -q -b html docs/source docs/_build/results
+          python docs/check_results.py docs/_build/results
+
+  documentation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXTENDED: ${{ (github.event.schedule == '15 6 * * *' || github.event_name == 'workflow_dispatch') && '--full' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install the documentation dependencies and TIGER
+        run: |
+          python -m pip install -r docs/requirements.txt . playwright==1.66.0
+          python -m playwright install --only-shell chromium
+      - name: Install optional gallery dependencies
+        if: env.EXTENDED == '--full'
+        run: |
+          python -m pip install '.[visualization]'
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install --yes ffmpeg
+      - name: Build and check links, assets and search
+        run: |
+          python -m sphinx -E -a -W --keep-going -b html docs/source docs/_build/html
+          python docs/check_build.py docs/_build/html
+      - name: Check guide navigation, search, layout, copy controls and downloads in Chromium
+        run: python -m tests.documentation.browser docs/_build/html $EXTENDED
+      - name: Run copied guide examples in separate Python processes
+        run: python docs/check_examples.py docs/_build/html $EXTENDED
+      - uses: actions/upload-artifact@v7
+        with:
+          name: documentation-preview
+          path: docs/_build/html

@@ -1,0 +1,7 @@
+comparison,observation,value,model,sites,round_1,round_6,round_12,termination,efficiency
+Repair at 0,1,100.0,local_load_sharing,45,45,45,45,stable,
+Repair at 1,1,0.0,local_load_sharing,45,32,0,0,stable,
+Repair at 0,2,100.0,motter_lai,45,45,45,45,stable,
+Repair at 1,2,91.11111111111111,motter_lai,45,41,41,41,stable,
+Repair at 0,3,100.0,crucitti,45,45,45,45,stable,0.4021885521885555
+Repair at 1,3,100.0,crucitti,45,45,45,45,stable,0.4021885521885555

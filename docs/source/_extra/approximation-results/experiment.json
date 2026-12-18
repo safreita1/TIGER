@@ -21,13 +21,13 @@
   "time_unit": "seconds",
   "error": "mean of per-graph absolute errors against full calculation",
   "python": "3.12.14",
-  "platform": "Windows-11-10.0.26200-SP0",
+  "platform": "Windows-11-10.0.26300-SP0",
   "versions": {
-    "graph-tiger": "0.6.0",
+    "graph-tiger": "0.9.0",
     "networkx": "3.6.1",
-    "numpy": "2.5.2",
+    "numpy": "2.5.3",
     "scipy": "1.18.1",
-    "matplotlib": "3.11.1"
+    "matplotlib": "3.11.2"
   },
   "threads": 1,
   "timing": "one timed call per graph, measure, and k; machine dependent"

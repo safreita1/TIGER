@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1056" height="360" viewBox="0 0 1056 360">
+<title>Three additions on the same six-node tree</title>
+<desc>Ranked and greedy reach algebraic connectivity one. Joint search reaches two.</desc>
+<rect width="100%" height="100%" fill="#f4f7fb"/>
+<g font-family="Arial, sans-serif" font-size="16" text-anchor="middle" fill="#142c45">
+<g transform="translate(16,16)">
+<rect width="320" height="288" rx="12" fill="white"/>
+<text x="160" y="30" font-size="19" font-weight="bold">Ranked</text>
+<path d="M35 134L119 134" stroke="#8394a6" stroke-width="3"/>
+<path d="M119 134L200 134" stroke="#8394a6" stroke-width="3"/>
+<path d="M119 134L119 66" stroke="#8394a6" stroke-width="3"/>
+<path d="M119 134L119 202" stroke="#8394a6" stroke-width="3"/>
+<path d="M200 134L285 134" stroke="#8394a6" stroke-width="3"/>
+<path d="M119 134Q203 54 285 134" fill="none" stroke="#007971" stroke-width="3.5" stroke-dasharray="7 4"/>
+<path d="M35 134Q185 348 285 134" fill="none" stroke="#007971" stroke-width="3.5" stroke-dasharray="7 4"/>
+<path d="M285 134L119 66" fill="none" stroke="#007971" stroke-width="3.5" stroke-dasharray="7 4"/>
+<circle cx="35" cy="134" r="13" fill="#142c45"/>
+<text x="35" y="139" fill="white">0</text>
+<circle cx="119" cy="134" r="13" fill="#142c45"/>
+<text x="119" y="139" fill="white">1</text>
+<circle cx="200" cy="134" r="13" fill="#142c45"/>
+<text x="200" y="139" fill="white">2</text>
+<circle cx="285" cy="134" r="13" fill="#142c45"/>
+<text x="285" y="139" fill="white">3</text>
+<circle cx="119" cy="66" r="13" fill="#142c45"/>
+<text x="119" y="71" fill="white">4</text>
+<circle cx="119" cy="202" r="13" fill="#142c45"/>
+<text x="119" y="207" fill="white">5</text>
+<text x="160" y="269" font-weight="bold">Algebraic connectivity 1</text></g>
+<g transform="translate(368,16)">
+<rect width="320" height="288" rx="12" fill="white"/>
+<text x="160" y="30" font-size="19" font-weight="bold">Greedy</text>
+<path d="M35 134L119 134" stroke="#8394a6" stroke-width="3"/>
+<path d="M119 134L200 134" stroke="#8394a6" stroke-width="3"/>
+<path d="M119 134L119 66" stroke="#8394a6" stroke-width="3"/>
+<path d="M119 134L119 202" stroke="#8394a6" stroke-width="3"/>
+<path d="M200 134L285 134" stroke="#8394a6" stroke-width="3"/>
+<path d="M119 134Q203 54 285 134" fill="none" stroke="#007971" stroke-width="3.5" stroke-dasharray="7 4"/>
+<path d="M35 134Q117 30 200 134" fill="none" stroke="#007971" stroke-width="3.5" stroke-dasharray="7 4"/>
+<path d="M35 134Q185 348 285 134" fill="none" stroke="#007971" stroke-width="3.5" stroke-dasharray="7 4"/>
+<circle cx="35" cy="134" r="13" fill="#142c45"/>
+<text x="35" y="139" fill="white">0</text>
+<circle cx="119" cy="134" r="13" fill="#142c45"/>
+<text x="119" y="139" fill="white">1</text>
+<circle cx="200" cy="134" r="13" fill="#142c45"/>
+<text x="200" y="139" fill="white">2</text>
+<circle cx="285" cy="134" r="13" fill="#142c45"/>
+<text x="285" y="139" fill="white">3</text>
+<circle cx="119" cy="66" r="13" fill="#142c45"/>
+<text x="119" y="71" fill="white">4</text>
+<circle cx="119" cy="202" r="13" fill="#142c45"/>
+<text x="119" y="207" fill="white">5</text>
+<text x="160" y="269" font-weight="bold">Algebraic connectivity 1</text></g>
+<g transform="translate(720,16)">
+<rect width="320" height="288" rx="12" fill="white"/>
+<text x="160" y="30" font-size="19" font-weight="bold">Joint</text>
+<path d="M35 134L119 134" stroke="#8394a6" stroke-width="3"/>
+<path d="M119 134L200 134" stroke="#8394a6" stroke-width="3"/>
+<path d="M119 134L119 66" stroke="#8394a6" stroke-width="3"/>
+<path d="M119 134L119 202" stroke="#8394a6" stroke-width="3"/>
+<path d="M200 134L285 134" stroke="#8394a6" stroke-width="3"/>
+<path d="M35 134Q185 348 285 134" fill="none" stroke="#007971" stroke-width="3.5" stroke-dasharray="7 4"/>
+<path d="M285 134L119 66" fill="none" stroke="#007971" stroke-width="3.5" stroke-dasharray="7 4"/>
+<path d="M285 134L119 202" fill="none" stroke="#007971" stroke-width="3.5" stroke-dasharray="7 4"/>
+<circle cx="35" cy="134" r="13" fill="#142c45"/>
+<text x="35" y="139" fill="white">0</text>
+<circle cx="119" cy="134" r="13" fill="#142c45"/>
+<text x="119" y="139" fill="white">1</text>
+<circle cx="200" cy="134" r="13" fill="#142c45"/>
+<text x="200" y="139" fill="white">2</text>
+<circle cx="285" cy="134" r="13" fill="#142c45"/>
+<text x="285" y="139" fill="white">3</text>
+<circle cx="119" cy="66" r="13" fill="#142c45"/>
+<text x="119" y="71" fill="white">4</text>
+<circle cx="119" cy="202" r="13" fill="#142c45"/>
+<text x="119" y="207" fill="white">5</text>
+<text x="160" y="269" font-weight="bold">Algebraic connectivity 2</text></g>
+<text x="528" y="340">Solid lines show the initial tree. Dashed lines show the three additions.</text>
+</g></svg>

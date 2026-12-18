@@ -1,0 +1,41 @@
+{
+  "full": true,
+  "study": null,
+  "python": "3.12.14",
+  "seconds": {
+    "roads": 13.022,
+    "detours": 0.406,
+    "water": 1.506,
+    "reconnect": 1.254,
+    "power": 17.837,
+    "routing": 0.752,
+    "internet": 2.491,
+    "design": 0.574,
+    "social": 4.286,
+    "communities": 0.149,
+    "households": 4.204,
+    "timing": 22.246,
+    "supply": 0.063,
+    "priority": 0.054,
+    "monitoring": 0.319,
+    "response": 0.466
+  },
+  "platform": "Windows",
+  "machine": "AMD64",
+  "versions": {
+    "graph-tiger": "0.9.0",
+    "networkx": "3.6.1",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "matplotlib": "3.11.2"
+  },
+  "inputs": {
+    "studies.py": "f37b29a900ae0dc5d8416d714dad775ca411eed5239ff7cefaf7a542d1f0fc54",
+    "seattle.csv": "81d82be0e8ed6501b4ca2e8ddd8bec64e54fef9fc2be86ed03ada51b0403ef0a",
+    "contacts.csv": "9c41e881b9689e5808cd1b3524fdadff408e052d9216e924defa4aab7576907c",
+    "ky2.txt": "c3f78cb9d9749bc85a1d7420c1dbfa2075914bb7f298ecc7dd3847fd4527e525",
+    "power.gml": "9d7945f5c7099116a2680d85a2479b2a80134051bb833b9e7e69142b028030ca",
+    "as-oregon1.txt": "673bb0c4eb08e9ff38e0e88d03769e0aaecea1fb8642fb1593b05ff9b1cc9773",
+    "ca-GrQc.txt": "2ed088bf080ff42ef795be88ea54e454fda0fed42f39e3b2dbca128e5657fb04"
+  }
+}

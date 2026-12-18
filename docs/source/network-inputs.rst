@@ -1,170 +1,479 @@
-Loading graphs
-==============
+.. _loading-graphs:
 
-.. raw:: html
+.. _loading-networks-and-using-edge-weights:
 
-   <p>TIGER works with NetworkX graph objects. You can generate a graph, load a named dataset or toy example through <code>graph_loader</code>, or read your own file with NetworkX and pass the resulting graph directly to TIGER. Your own graphs do not need to be registered with the loader.</p>
+.. _loading-and-weighting-networks:
+
+Real-world networks
+===================
+
+Network analysis helps us understand how the structure of a system
+influences its behavior. We represent the entities within a system as
+**nodes** and the relationships between them as **edges**.
+
+How these relationships are represented determines what we can measure
+and simulate. Preparing a network for analysis involves understanding
+the underlying data and ensuring that the resulting graph captures the
+properties of the system relevant to our study.
+
+**On this page**
+
+* :ref:`network-inputs-built-in` — Explore the real-world networks available in TIGER.
+* :ref:`network-file` — Convert your data into a NetworkX graph.
+* :ref:`check-representation-before-analysis` — Configure and validate the network representation for your analysis.
 
 .. _network-inputs-built-in:
 
-.. raw:: html
+.. _built-in-datasets:
 
-   <span id="built-in"></span>
+.. _built-in:
 
-What is supported out of the box?
----------------------------------
+.. _what-is-supported-out-of-the-box:
 
-.. raw:: html
+.. _built-in-graphs-and-datasets:
 
-   <p>TIGER 0.8.0 provides four generators, fourteen named datasets, and ten toy graphs. Names are case-sensitive. Print the installed version’s catalog rather than guessing a loader key:</p><pre><code>from graph_tiger.graphs import graph_loader, get_graph_options
+Loading a built-in dataset
+--------------------------
 
-   print(get_graph_options())
-   G = graph_loader(&quot;karate&quot;)
-   print(G.number_of_nodes(), G.number_of_edges())</code></pre>
+The :doc:`dataset catalog <catalog>` lists the networks available in TIGER,
+what their connections represent, and how the data were prepared.
+Pass the dataset’s case-sensitive name to ``graph_loader``.
 
-.. _network-inputs-generators:
+In Zachary’s karate club network, each node represents a member and
+each undirected edge represents a friendship.
 
-.. raw:: html
+.. code-block:: python
 
-   <span id="generators"></span>
+   from graph_tiger.graphs import graph_loader
 
-Generate a synthetic network
-----------------------------
+   club = graph_loader("karate")
+   print(club.number_of_nodes(), club.number_of_edges())
 
-.. raw:: html
+The club has **34 members and 78 friendships**.
 
-   <p>Generator arguments are passed through to the selected model. Fix the graph seed to hold topology constant while comparing simulation settings. A simulation seed is separate: it controls events on that graph.</p><div class="table-scroll"><table><thead><tr><th>Key</th><th>Model</th><th>Parameters</th><th>Example arguments</th></tr></thead><tbody><tr><td>ER</td><td>Erdős–Rényi independent-edge graph</td><td>n: nodes; p: edge probability</td><td>n=100, p=0.05, seed=17</td></tr><tr><td>WS</td><td>Watts–Strogatz small-world graph</td><td>n: nodes; m: ring neighbors per node; p: rewiring probability</td><td>n=100, m=4, p=0.1, seed=17</td></tr><tr><td>BA</td><td>Barabási–Albert preferential attachment</td><td>n: nodes; m: edges per new node</td><td>n=100, m=3, seed=17</td></tr><tr><td>CSF</td><td>Clustered scale-free graph</td><td>n: nodes; m: edges per new node; p: triangle-formation probability</td><td>n=100, m=3, p=0.3, seed=17</td></tr></tbody></table></div><pre><code>ER = graph_loader(&quot;ER&quot;, n=100, p=0.05, seed=17)
-   WS = graph_loader(&quot;WS&quot;, n=100, m=4, p=0.1, seed=17)
-   BA = graph_loader(&quot;BA&quot;, n=100, m=3, seed=17)
-   CSF = graph_loader(&quot;CSF&quot;, n=100, m=3, p=0.3, seed=17)</code></pre><p>Use valid NetworkX generator parameters: for example, BA and CSF require 1 ≤ m &lt; n. In WS, <code>m</code> is the number of ring neighbors, not the number of edges added by a growing node; choose an even value for the intended symmetric ring degree. These generators need no dataset downloads.</p>
-
-.. _network-inputs-datasets:
-
-.. raw:: html
-
-   <span id="datasets"></span>
-
-Load a named dataset
---------------------
-
-.. raw:: html
-
-   <p>The same loader reads each dataset below. Except for karate, it fetches the required file when it is absent from the selected dataset directory; subsequent loads reuse the file. Built-in does not mean every dataset is already bundled or that the first load works offline.</p><pre><code>G = graph_loader(&quot;ky2&quot;)
-   power = graph_loader(&quot;electrical&quot;)
-   internet = graph_loader(&quot;as_733&quot;)</code></pre><div class="table-scroll"><table><thead><tr><th>Loader key</th><th>Network</th><th>Preprocessing / notes</th></tr></thead><tbody><tr><td>karate</td><td>Zachary’s 34-node karate-club social network</td><td>Available through NetworkX; no download. Preserves its supplied edge weights.</td></tr><tr><td>ky2</td><td>Kentucky water-distribution network</td><td>Junction-to-junction pipe links, node positions, integer relabeling, largest connected component. Not a road network or a hydraulic simulator.</td></tr><tr><td>electrical</td><td>Western-US power-grid topology</td><td>Reads power.gml and retains its largest component; 4,941 nodes in the documented study.</td></tr><tr><td>as_733</td><td>Internet autonomous systems, AS-733 snapshot as19971108</td><td>Largest component; integer relabeling.</td></tr><tr><td>oregon_1</td><td>Internet autonomous systems, Oregon-1</td><td>Largest component; a different dataset from AS-733.</td></tr><tr><td>p2p_gnuetella08</td><td>Gnutella peer-to-peer network</td><td>Converts to undirected; largest component. Use this exact loader spelling.</td></tr><tr><td>wiki_vote</td><td>Wikipedia voting network</td><td>Converts to undirected; largest component. Vote direction is discarded.</td></tr><tr><td>email_eu_all</td><td>EU email network</td><td>Converts to undirected; largest component.</td></tr><tr><td>enron_email</td><td>Enron email network</td><td>Undirected edge list; largest component.</td></tr><tr><td>dblp</td><td>DBLP coauthorship network</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_grqc</td><td>General relativity / quantum cosmology collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_hep_th</td><td>High-energy theory collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>ca_astro_ph</td><td>Astrophysics collaborations</td><td>Undirected edge list; largest component.</td></tr><tr><td>cit_hep_th</td><td>High-energy theory citations</td><td>Converts to undirected; largest component. Citation direction is discarded.</td></tr></tbody></table></div><p>Most empirical loaders retain only the largest connected component. That changes the population under study; their returned graphs are not necessarily the complete raw datasets. KY-2 contains 809 nodes in the documented experiments. <a href="guide-results/manifest.json">Recorded dataset fingerprints and preprocessing</a> identify the exact study inputs.</p>
-
-.. _network-inputs-dataset-files:
-
-.. raw:: html
-
-   <span id="dataset-files"></span>
-
-Dataset files and cache location
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. raw:: html
-
-   <p>TIGER uses its bundled datasets directory if that directory exists; otherwise it uses <code>~/.graph_tiger/datasets</code> under your user directory. The chosen directory must be writable for a missing-file download. Inspect the current location and source URLs, or select a writable directory before loading:</p><pre><code>from pathlib import Path
-   from graph_tiger import graphs
-
-   print(graphs.graph_dir)
-   print(graphs.get_graph_urls()[&quot;ky2&quot;])
-
-   cache = Path(&quot;data/tiger&quot;).resolve()
-   cache.mkdir(parents=True, exist_ok=True)
-   graphs.graph_dir = str(cache) + &quot;/&quot;
-   G = graphs.graph_loader(&quot;ky2&quot;)</code></pre><p><code>get_graph_urls()</code> maps downloadable keys to a file URL and its original source URL. For offline use, put the expected files in the selected directory first; for example, <code>ky2.txt</code> and <code>power.gml</code>. A missing file still requires network access. Dataset loaders do not use generator parameters such as <code>n</code> to select a smaller sample.</p>
-
-.. _network-inputs-toy-graphs:
-
-.. raw:: html
-
-   <span id="toy-graphs"></span>
-
-Load a small toy graph
-----------------------
-
-.. raw:: html
-
-   <p>These examples require no downloads and are useful for checking a measure or following individual simulation steps.</p><div class="table-scroll"><table><thead><tr><th>Key</th><th>Structure</th></tr></thead><tbody><tr><td>o4</td><td>Four isolated nodes</td></tr><tr><td>p4</td><td>Four-node path</td></tr><tr><td>s4</td><td>Four-node star</td></tr><tr><td>c4</td><td>Four-node cycle</td></tr><tr><td>k4-1</td><td>Four-node complete graph minus one edge</td></tr><tr><td>k4-2</td><td>Four-node complete graph</td></tr><tr><td>c4_no_bridge</td><td>Two disconnected four-node cycles</td></tr><tr><td>c4_1_bridge</td><td>Two cycles joined by one link</td></tr><tr><td>c4_2_bridge</td><td>Two cycles joined by two links</td></tr><tr><td>c4_3_bridge</td><td>Two cycles joined by three parallel links; returns a MultiGraph</td></tr></tbody></table></div><pre><code>G = graph_loader(&quot;p4&quot;)
-   print(list(G.edges()))</code></pre><p>The parallel-link example <code>c4_3_bridge</code> is an exception to the simple-graph convention. Its availability does not imply that every measure, attack, or simulation supports parallel edges. Use a simple undirected graph for the main workflows in these guides.</p>
+TIGER loads an undirected graph by default. For datasets that record
+:ref:`edge direction <graph-direction>`, use ``directed=True`` to preserve it.
+For example,
+``graph_loader("email_eu_all", directed=True)`` preserves the direction
+from sender to recipient. See the :doc:`loader options <api-graphs>`
+for details.
 
 .. _network-inputs-your-own:
 
-.. raw:: html
+.. _your-own:
 
-   <span id="your-own"></span>
+.. _network-file:
 
-Load your own network
----------------------
+.. _load-your-own-network:
 
-.. _network-inputs-edge-list:
+.. _load-a-graph-from-a-file:
 
-.. raw:: html
+.. _try-the-file-readers-on-a-small-example:
 
-   <span id="edge-list"></span>
+.. _example-input-files:
 
-Read a two-column edge list
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. raw:: html
-
-   <p>For a whitespace-separated file with one pair of node labels per line, use <code>nx.read_edgelist</code>. This example treats links as unweighted and keeps every component represented in the file. An edge list cannot represent isolated nodes unless you load those node IDs separately and add them with <code>G.add_nodes_from(node_ids)</code>.</p><pre><code>import networkx as nx
-   from graph_tiger.measures import run_measure
-   from graph_tiger.attacks import Attack
-
-   G = nx.read_edgelist(&quot;network.edgelist&quot;, create_using=nx.Graph(),
-                        nodetype=str, data=False)
-   print(G.number_of_nodes(), G.number_of_edges())
-   print(&quot;Self-loops:&quot;, nx.number_of_selfloops(G))
-   print(&quot;Largest component:&quot;, run_measure(G, &quot;largest_connected_component&quot;))
-
-   sim = Attack(G, attack=&quot;rnd_node&quot;, steps=min(5, len(G)), runs=1, seed=17)
-   trajectory = sim.run_single_sim()</code></pre><p>The simulation example assumes a nonempty simple graph without self-loops. Inspect your input before selecting a process; do not silently drop components or change edge meaning to make a method run. Labels remain strings here, so the original identifiers are retained.</p>
+.. _reading-graph-files:
 
 .. _network-inputs-other-formats:
 
-.. raw:: html
+.. _other-formats:
 
-   <span id="other-formats"></span>
+.. _read-csv-weighted-edges-graphml-or-gml:
 
-Read CSV, weighted edges, GraphML, or GML
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.. _read-csv-files:
 
-.. raw:: html
+.. _network-inputs-edge-list:
 
-   <p>Choose the reader that matches the file’s actual format. For a CSV with headers <code>source,target</code>, preserve identifier text explicitly:</p><pre><code>import pandas as pd
+.. _edge-list:
+
+.. _read-a-two-column-edge-list:
+
+.. _read-graphml-or-gml:
+
+.. _other-file-formats:
+
+.. _read-unweighted-and-weighted-edges:
+
+.. _network-file-readers:
+
+.. _search-alias-file-input:
+
+Importing your own data
+-----------------------
+
+If each row of your data describes a connection, you can use pandas to
+read CSV files and NetworkX to turn the rows into a graph.
+
+Save :download:`edges.csv <_samples/edges.csv>` in your working directory.
+The ``source`` and ``target`` columns identify the two nodes in each
+connection. Reading them as text preserves the leading zeros in node IDs.
+
+.. code-block:: python
+
    import networkx as nx
+   import pandas as pd
 
-   edges = pd.read_csv(&quot;edges.csv&quot;, dtype={&quot;source&quot;: str, &quot;target&quot;: str})
-   G = nx.from_pandas_edgelist(edges, source=&quot;source&quot;, target=&quot;target&quot;,
-                              create_using=nx.Graph())</code></pre><p>The following are alternative readers, not consecutive preprocessing steps. A weighted edge list contains three columns: source, target, and numeric weight. GraphML and GML can retain node and edge attributes, and may return directed or multigraph objects depending on the file.</p><pre><code>weighted = nx.read_weighted_edgelist(&quot;weighted.edgelist&quot;, nodetype=str)
-   graphml = nx.read_graphml(&quot;network.graphml&quot;)
-   gml = nx.read_gml(&quot;network.gml&quot;)</code></pre><p>If you already have a NetworkX graph—from another generator, a database, or your own code—use that object directly. Preserve a node-order list such as <code>node_order = list(G.nodes())</code> when interpreting saved state arrays. For spatial figures, store physical coordinates as node attributes, for example <code>G.nodes["A"]["pos"] = (x, y)</code>, and state their units.</p>
+   rows = pd.read_csv("edges.csv", dtype={"source": str, "target": str})
+   graph = nx.from_pandas_edgelist(rows, source="source", target="target")
+   print(list(graph.edges()))
+
+The result is ``[('001', '002'), ('002', '003')]``. To preserve
+:ref:`direction from source to target <graph-direction>`, pass
+``create_using=nx.DiGraph`` to ``nx.from_pandas_edgelist``. To keep
+additional columns as edge attributes, pass ``edge_attr=True``.
 
 .. _network-inputs-representation:
 
-.. raw:: html
+.. _representation:
 
-   <span id="representation"></span>
+.. _check-representation-before-analysis:
 
-Check representation before analysis
-------------------------------------
+.. _checking-the-imported-graph:
 
-.. raw:: html
+.. _checking-the-network:
 
-   <p>Directed-to-undirected conversion discards direction; collapsing parallel edges discards multiplicity and needs an explicit rule for combining weights. Retaining only the largest component discards other nodes. Make these choices because they fit the study, not because the loader happens to do them. Disconnected graphs are valid inputs for some measures, but not for all path-based quantities.</p>
+.. _checking-and-preparing-the-network:
+
+.. rst-class:: example-sequence
+
+Preparing the network for analysis
+----------------------------------
+
+TIGER supports the widest range of analyses on **simple, undirected
+graphs**, which have no self-loops and at most one edge per pair of nodes.
+
+We use an undirected graph for the four records below because we count
+interactions between nodes regardless of who initiated them.
+
+.. code-block:: python
+
+   import networkx as nx
+
+   nodes = ["001", "002", "003", "004"]
+   edges = [("001", "002"), ("002", "003"), ("002", "001"), ("003", "003")]
+
+   graph = nx.Graph()
+   graph.add_nodes_from(nodes)
+   graph.add_edges_from(edges)
+   print(graph.is_directed())  # False
+
+.. _graph-direction:
+
+Choosing a direction
+~~~~~~~~~~~~~~~~~~~~
+
+* **Undirected** (``nx.Graph``) — Each edge works both ways, so every
+  path can be followed in reverse.
+* **Directed** (``nx.DiGraph``) — Each edge points from source to target.
+  In a :doc:`directed graph <graph-support>`, a return path may not exist.
+
+Self-loops
+~~~~~~~~~~
+
+A self-loop connects a node to itself. When loading a built-in dataset,
+``graph_loader`` removes self-loops and keeps every node. Pass
+``remove_self_loops=False`` if those connections matter to your analysis.
+
+NetworkX allows self-loops, so a graph you build yourself may still
+contain them. Here we only want interactions between distinct nodes.
+
+.. code-block:: python
+
+   loops = list(nx.selfloop_edges(graph))
+   print(loops)  # [('003', '003')]
+   graph.remove_edges_from(loops)
+
+Isolated nodes
+~~~~~~~~~~~~~~
+
+An isolated node has no connections. To study only nodes with
+connections, remove isolated nodes from a copy of the graph.
+
+.. code-block:: python
+
+   isolates = list(nx.isolates(graph))
+   print(isolates)  # ['004']
+
+   active = graph.copy()
+   active.remove_nodes_from(isolates)
+
+Disconnected components
+~~~~~~~~~~~~~~~~~~~~~~~
+
+In an undirected network, a **connected component** is a group of nodes
+that can all reach one another but cannot reach any node outside the
+group. Use the original ``graph`` to include the isolated node ``004``.
+
+.. code-block:: python
+
+   components = list(nx.connected_components(graph))
+   for members in components:
+       print(sorted(members))
+
+.. code-block:: console
+
+   ['001', '002', '003']
+   ['004']
+
+How you handle these components depends on what you want to measure.
+
+* **Keep all node pairs** — To measure access across the whole network,
+  include unreachable pairs in the total. Only **3 of 6 pairs (50%)**
+  have a path between them. The other three all involve ``004``.
+* **Analyze each component separately** — To study distances within
+  each group, calculate its mean shortest-path distance. The three pairs
+  in the first group are 1, 1 and 2 edges apart, averaging **1.33 edges**.
+  The component containing only ``004`` has no pairs, so its mean is undefined.
+* **Focus on the largest component** — To study the largest group that
+  remains connected, report how much of the network it contains. Here
+  it includes **3 of 4 nodes (75%)**.
+
+``graph_loader`` keeps all components by default. Pass
+``largest_component=True`` to load only the largest.
 
 .. _network-inputs-section-1:
 
-.. raw:: html
+.. _section-1:
 
-   <span id="section-1"></span>
+.. _graph-weights:
 
-Which operations read weights?
-------------------------------
+.. _which-operations-read-weights:
 
-.. raw:: html
+.. _read-weighted-edges:
 
-   <div class="table-scroll"><table><thead><tr><th>Operation</th><th>TIGER 0.8.0 behavior</th></tr></thead><tbody><tr><td>Spectral measures and NetShield</td><td>Read the NetworkX weight attribute; missing weights mean 1.</td></tr><tr><td>Path measures, ID/IB/RD/RB attacks</td><td>Use unweighted degree or hop-based paths. Edge-degree attack score is d(u)d(v).</td></tr><tr><td>SIS and SIR</td><td>Use one transmission probability b per infected–susceptible edge; ignore edge weights.</td></tr><tr><td>Influence models</td><td>Independent and competitive cascades may follow directed edges and edge-specific probabilities. Linear threshold reads edge weights and node thresholds. Voter currently requires an undirected graph.</td></tr><tr><td>Motter–Lai</td><td>Unweighted shortest-path betweenness; input edge weights are not traffic distances.</td></tr><tr><td>Local load sharing</td><td>Defaults use intact unweighted degree for initial load and recipient weights; supplied loads, capacities, failures, and headroom-based allocation policies are also supported.</td></tr><tr><td>Crucitti</td><td>Initial incident-edge efficiency is 1; simulated efficiencies determine routing distances.</td></tr></tbody></table></div><p>A spectral diagnostic computed from weighted contacts need not describe an unweighted epidemic on those same links. For an unweighted study, set every weight to 1 before both selection and simulation. Some karate-club examples retain NetworkX’s supplied weights; the preventive-defense and SIR-ensemble studies explicitly use unit weights.</p>
-    <p><a href="api-graphs.html">Graph loader API and source</a> · <a href="measures.html">Robustness measures</a></p>
+.. _search-alias-weighted-edges:
+
+Using edge weights
+~~~~~~~~~~~~~~~~~~
+
+An unweighted graph captures which nodes are connected. A weighted graph
+can also describe the frequency, duration or intensity of their interactions.
+
+.. _repeated-interactions:
+
+Repeated connections
+^^^^^^^^^^^^^^^^^^^^
+
+In an undirected ``nx.Graph``, NetworkX stores ``001–002`` and ``002–001``
+as a single edge. Each record represents a separate interaction, so we
+store the number of interactions as an edge weight.
+
+Count the original records in ``edges``. The ``graph.has_edge(u, v)`` check
+skips the self-loop we removed earlier.
+
+.. code-block:: python
+
+   nx.set_edge_attributes(graph, 0, "interactions")
+
+   for u, v in edges:
+       if graph.has_edge(u, v):
+           graph[u][v]["interactions"] += 1
+
+   print(list(graph.edges(data=True)))
+
+.. code-block:: console
+
+   [('001', '002', {'interactions': 2}), ('002', '003', {'interactions': 1})]
+
+Nodes ``001`` and ``002`` interacted twice, while ``002`` and ``003``
+interacted once.
+
+.. _edge-fields-options:
+
+.. _specifying-edge-weights:
+
+Specifying edge weights with ``edge_fields``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The meaning of an edge weight determines how to use it in a calculation.
+A higher interaction count indicates a stronger relationship, while a
+longer communication delay indicates a slower connection.
+
+TIGER uses ``edge_fields`` to map each **role** to an **attribute** on
+the graph.
+
+.. code-block:: python
+
+   fields = {"strength": "interactions"}
+
+* **Role** — ``strength`` tells TIGER how to use the values.
+* **Attribute** — ``interactions`` tells TIGER where to find them.
+
+TIGER supports seven edge weight roles.
+
+.. list-table::
+   :name: edge-weight-roles
+   :header-rows: 1
+   :widths: 21 57 22
+   :class: support-table
+
+   * - Role
+     - Interpretation
+     - Allowed values
+   * - ``strength``
+     - Intensity or frequency of a relationship
+     - Nonnegative
+   * - ``distance``
+     - Length, travel time or communication delay
+     - Positive
+   * - ``capacity``
+     - Maximum flow an edge can carry
+     - Nonnegative
+   * - ``probability``
+     - Likelihood of an event, such as :ref:`transmission <plan-06>` or edge failure
+     - 0 to 1 inclusive
+   * - ``conductance``
+     - Ease with which electrical current flows through an edge
+     - Positive
+   * - ``cost``
+     - :ref:`Cost of an intervention <costed-actions>` involving an edge
+     - Positive integer
+   * - ``efficiency``
+     - Initial edge efficiency in the :ref:`Crucitti cascading failure model <crucitti-reroute-through-changing-edge-efficiencies>`
+     - Positive
+
+Every attribute specified in ``edge_fields`` must have a valid, finite
+value on every edge. Use consistent units for each role.
+
+NetworkX commonly stores edge weights under the name ``weight``. If your
+graph follows this convention, choose the role that matches your data.
+
+.. code-block:: python
+
+   # For weights that represent interaction strength
+   strength_fields = {"strength": "weight"}
+
+   # For weights that represent distance
+   distance_fields = {"distance": "weight"}
+
+You can use the existing attribute names without modifying your graph.
+The same mapping works across measures, attacks, defenses, simulations,
+``evaluate`` and ``optimize``.
+
+.. _comparing-weighted-and-unweighted-measures:
+
+Degree and weighted degree
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Two nodes can have the same number of neighbors but interact with them
+at different frequencies.
+
+* **Degree** counts distinct neighbors.
+* **Weighted degree** (also called **node strength**) sums the weights
+  of the edges incident to a node. Here it counts interactions.
+
+Node ``002`` interacted twice with ``001`` and once with ``003``. Its degree
+is **2** and its weighted degree is **3**.
+
+Omit ``node`` to get a dictionary of scores for the whole network. The
+``strength`` role in ``fields`` tells TIGER which attribute to sum.
+
+.. code-block:: python
+
+   from graph_tiger.measures import run_measure
+
+   degree = run_measure(graph, "degree")
+   weighted = run_measure(graph, "weighted_degree", edge_fields=fields)
+   for node in graph:
+       print(node, degree[node], weighted[node])
+
+.. list-table::
+   :header-rows: 1
+
+   * - Node
+     - Degree
+     - Weighted degree
+   * - ``001``
+     - 1
+     - 2
+   * - ``002``
+     - 2
+     - 3
+   * - ``003``
+     - 1
+     - 1
+   * - ``004``
+     - 0
+     - 0
+
+Nodes ``001`` and ``003`` each have one neighbor. Node ``001`` interacted
+with its neighbor twice as often, a difference that degree alone misses.
+
+.. _one-weight-per-edge:
+
+.. _several-weights-per-edge:
+
+Multiple weights per edge
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A connection can have several measurable properties. Suppose our records
+also show how long a message takes to travel between each pair of
+neighbors. We’ll use these delays to calculate the **diameter**, the
+greatest shortest-path distance between any two nodes.
+
+Messages take four minutes between ``001`` and ``002`` and six minutes
+between ``002`` and ``003``. Store these delays on the existing edges.
+
+.. code-block:: python
+
+   graph["001"]["002"]["delay_minutes"] = 4
+   graph["002"]["003"]["delay_minutes"] = 6
+
+Each edge now has two attributes.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Edge
+     - Interactions
+     - Communication delay
+   * - ``001–002``
+     - 2
+     - 4 minutes
+   * - ``002–003``
+     - 1
+     - 6 minutes
+
+Map both attributes in a single configuration.
+
+.. code-block:: python
+
+   fields = {
+       "strength": "interactions",
+       "distance": "delay_minutes"
+   }
+
+By default, diameter counts edges along a shortest path. With the
+``distance`` role, TIGER adds the delays along each path to find the
+fastest route.
+
+Diameter requires a connected graph, so we calculate it separately for
+each component we identified earlier. ``graph.subgraph(members)`` selects
+the nodes in that component and the edges between them.
+
+.. code-block:: python
+
+   for members in components:
+       component = graph.subgraph(members)
+       hops = run_measure(component, "diameter")
+       minutes = run_measure(component, "diameter", edge_fields=fields)
+       print(sorted(members), hops, minutes)
+
+In the first component, nodes ``001`` and ``003`` are **two edges** apart.
+A message takes **ten minutes** to travel between them through ``002``.
+The component containing only ``004`` has diameter zero in both cases.
+
+Weighted degree depends only on the edges incident to a node, so we can
+use the full graph with the same configuration.
+
+.. code-block:: python
+
+   weighted = run_measure(graph, "weighted_degree", node="002", edge_fields=fields)
+   print(weighted)  # 3
+
+Diameter uses ``distance`` to add the delays (4 + 6 minutes). Weighted
+degree uses ``strength`` to add the interaction counts (2 + 1).
+
+.. rst-class:: practice
+
+   **Practice**  :doc:`Working with weighted networks <tutorial-weights>`

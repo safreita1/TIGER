@@ -1,0 +1,13 @@
+comparison,observation,value,backup,delay,pump_final
+supply first,1,4,0,0,0
+town first,1,4,0,0,0
+supply first,2,2,0,1,1
+town first,2,3,0,1,0
+supply first,3,2,0,2,1
+town first,3,1,0,2,1
+supply first,4,2,1,0,1
+town first,4,1,1,0,1
+supply first,5,2,1,1,1
+town first,5,1,1,1,1
+supply first,6,2,1,2,1
+town first,6,1,1,2,1

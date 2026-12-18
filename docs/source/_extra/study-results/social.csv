@@ -1,0 +1,41 @@
+comparison,observation,value,seed,round_1
+High degree,1,166,0,35
+Random,1,10,0,9
+High degree,2,149,1,37
+Random,2,15,1,8
+High degree,3,129,2,31
+Random,3,12,2,7
+High degree,4,119,3,36
+Random,4,16,3,8
+High degree,5,107,4,23
+Random,5,7,4,6
+High degree,6,110,5,34
+Random,6,8,5,8
+High degree,7,171,6,32
+Random,7,125,6,10
+High degree,8,123,7,35
+Random,8,5,7,5
+High degree,9,122,8,30
+Random,9,5,8,5
+High degree,10,179,9,31
+Random,10,7,9,7
+High degree,11,148,10,29
+Random,11,32,10,7
+High degree,12,146,11,31
+Random,12,5,11,5
+High degree,13,139,12,26
+Random,13,7,12,7
+High degree,14,145,13,33
+Random,14,5,13,5
+High degree,15,149,14,28
+Random,15,11,14,6
+High degree,16,122,15,40
+Random,16,151,15,10
+High degree,17,151,16,29
+Random,17,7,16,6
+High degree,18,160,17,31
+Random,18,6,17,6
+High degree,19,160,18,30
+Random,19,36,18,8
+High degree,20,109,19,28
+Random,20,7,19,7
