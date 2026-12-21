@@ -128,6 +128,11 @@ def test_all_targets():
     for target, keys in [('node', graph.nodes), ('edge', graph.edges)]:
         for name in get_measures(target=target):
             opts = {'k': 2} if name == 'alternative_betweenness' else {}
+            if name == 'alternative_betweenness' and target == 'edge':
+                # Omitting the selector gives a node vector. Each edge cuts i * (4-i) pairs.
+                for i, edge in enumerate(keys, 1):
+                    assert np.isclose(run_measure(graph, name, edge=edge, **opts), i * (4 - i) / 6)
+                continue
             values = run_measure(graph, name, edge_fields=fields, **opts)
             assert set(values) == set(keys), name
             for key, value in values.items():

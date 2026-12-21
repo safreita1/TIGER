@@ -160,7 +160,28 @@ simulation.
        actions to replay the same response.
 
 For outages drawn at random, :doc:`sample the cases <failures>` once
-and reuse them when comparing plans.
+and reuse them when comparing plans. With ``asset="both"``, a single
+draw can include nodes and edges. Insert the draw directly into the
+timeline. TIGER processes node removals first and edge removals second,
+recording both at the same time.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(5)
+   outages = tiger.sample_failures(graph, asset="both", count=2, trials=4, seed=42)
+   cases = [{"timeline": [tiger.decision(), outage]} for outage in outages]
+   plan = tiger.optimize(graph, "protect_node", 1, maximize="reachable_pairs",
+                         scenarios=cases)
+   result = tiger.evaluate(graph, plan)
+   assert result.scores["reachable_pairs"] == plan["after"]
+   print(result.case(0).scores)
+
+The plan protects the same node in all four scenarios. The overall
+score averages the four results. The last line shows the score for
+the first outage alone.
 
 To try a different process, choose its ``start`` value and
 a metric that reads its state. For example, a failed site can pass

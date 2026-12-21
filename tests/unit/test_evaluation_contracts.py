@@ -30,7 +30,7 @@ def test_reject_impossible_actions_without_mutation(action, reason):
     ([dict(start='voter', extra=True)], 'influence option'),
     ([dict(start='unknown')], 'unsupported process'),
     ([dict(start='SIR'), dict(start='SIS')], 'one process'),
-    ([dict(remove_nodes=[0], remove_edges=[])], 'one operation'),
+    ([dict(remove_nodes=[0], defense='degree')], 'one operation'),
     ([dict(attack='id_node', budget_rule='skip')], 'budget_rule'),
     ([dict(defense='id_node', budget=-1)], 'event option'),
     ([dict(degrade=[(0, 1, 2)])], 'fraction'), ([dict(degrade=[(0, 1, .5)])], 'capacities'),

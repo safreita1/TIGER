@@ -19,19 +19,12 @@ from graph_tiger.attacks import get_attack_category, run_attack_method
 from graph_tiger.defenses import get_defense_category, run_defense_method
 from graph_tiger.edge_manipulation import _apply_edge_edit
 from graph_tiger.measures import _run_score
-from graph_tiger._metrics import DEMAND, ROUTES, names, prepare, selections
+from graph_tiger._metrics import DEMAND, ROUTES, labeled_measure, names, prepare, selections
 from graph_tiger.service import _positive, _trips
-from graph_tiger.simulations import _models, _parameters, _POPULATIONS
+from graph_tiger.simulations import _models, _parameters, _PROCESS_OUTPUTS
 from graph_tiger.structure import _binary_connectivity
 from graph_tiger.utils import _items
 from graph_tiger._validation import check_seed, integer, probability
-
-
-_PROCESS_OUTPUTS = {'peak_infected', 'prevalence', 'lost_load',
-                    'served_load', 'pending_load', 'network_efficiency', 'original_pair_efficiency',
-                    'detected_at', 'reached', 'compromised_count', 'caught'}
-_PROCESS_OUTPUTS.update(name + suffix for name in set(_POPULATIONS.values()) | {'active'}
-                        for suffix in ('_count', '_fraction'))
 
 
 class _Infeasible(ValueError):
@@ -263,16 +256,25 @@ def _scenarios(scenarios, timeline):
     return {'timeline': _items(timeline, 'timeline')}
 
 
+def _outage(case):
+    """Apply node failures before link failures at the same time."""
+    return [{key: case[key]} for key in ('remove_nodes', 'remove_edges') if key in case]
+
+
 def _timeline(case, at, has_plan):
     if 'timeline' in case:
         if set(case) - {'timeline', 'weight'}:
             raise ValueError('a timeline cannot also specify fixed outages')
-        events = list(_items(case['timeline'], 'timeline'))
+        events = []
+        for event in _items(case['timeline'], 'timeline'):
+            if set(event) == {'remove_nodes', 'remove_edges'}:
+                events.extend(_outage(event))
+            else:
+                events.append(event)
     else:
         if set(case) - {'remove_nodes', 'remove_edges', 'weight'}:
             raise ValueError('unknown scenario option')
-        events = [{'decision': at or 'initial'}]
-        events.extend({key: case[key]} for key in ['remove_nodes', 'remove_edges'] if key in case)
+        events = [{'decision': at or 'initial'}] + _outage(case)
 
     slots = [event['decision'] for event in events if 'decision' in event]
     if len(slots) > 1 or (at is not None and slots != [at]) or (has_plan and not slots):
@@ -917,14 +919,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         options = measure_options.get(name, {})
         if not isinstance(options, dict):
             raise ValueError('each measure requires a dictionary of options')
-        metric = name
-        if 'measure' in options:
-            if name in registered or name in _PROCESS_OUTPUTS or name in (reducers or {}) or name.startswith('solver_'):
-                raise ValueError(f'a result label cannot replace {name}')
-            options = options.copy()
-            metric = options.pop('measure')
-            if not isinstance(metric, str) or metric not in registered or metric == 'detection_delay':
-                raise ValueError('a result label requires a registered graph measure')
+        metric, options = labeled_measure(name, options, reducers)
         if metric not in registered:
             if name in (reducers or {}) or name.startswith('solver_') or name in _PROCESS_OUTPUTS:
                 if options:

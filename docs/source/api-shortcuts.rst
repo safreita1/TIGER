@@ -47,6 +47,34 @@ label in ``metrics``. Here node 1 receives two edges and sends one.
    }
    assert tiger.evaluate(graph, metrics=metrics).scores == {"incoming": 2, "outgoing": 1}
 
+You can reuse one labeled measure for a calculation, a simulation
+or an optimization objective. The label identifies the result. The
+underlying measure determines which algorithms apply.
+
+.. code-block:: python
+
+   import math
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(5)
+   metric = {"resistance": {"measure": "effective_resistance"}}
+   initial = tiger.measure(graph, metric)
+   plan = tiger.optimize(graph, "add_edge", 1, minimize=metric,
+                         numerics={"update": "low_rank"})
+   result = tiger.evaluate(graph, plan)
+   assert math.isclose(initial, 20)
+   assert math.isclose(result.scores["resistance"], 10)
+
+   simulation = tiger.simulate(graph, "attack", attack="degree",
+                               attack_budget=1, trials=1, metric=metric)
+   assert math.isclose(simulation.history()[0], initial)
+
+Closing the path into a cycle halves its effective resistance. The
+attack starts from the original path because optimization leaves the
+input graph unchanged. Choose labels distinct from registered measures,
+process outcomes, reducers and the reserved ``solver_`` prefix.
+
 .. _package-replay:
 
 Plans and scenarios
@@ -112,6 +140,11 @@ With ``details=True``, ``standalone`` and ``timeline`` give both options for eac
 measure can read additional weights. For ``coupled``, supply at least
 one of the arguments in ``one_of`` (``dependencies`` or ``solver``).
 For ``linear_threshold``, pass ``threshold`` if the nodes lack that attribute.
+``default_output`` identifies the standalone score before normalization.
+It is ``None`` for the timeline-only ``coupled`` model. ``outcomes`` lists
+the model's built-in timeline metrics. Use ``metrics`` to select them
+explicitly. By default, evaluation reports the largest connected component,
+or ``reached`` for directed lateral movement.
 
 .. simulation-table::
 
@@ -150,6 +183,19 @@ Boolean values are valid only for flags.
    * - ``attack_samples``
      - ``attack_approx``
      - Sample size for attack rankings that support sampling.
+
+On small graphs, set ``attack_budget`` to fit the number of available
+nodes or edges. Standalone attacks default to 50 removals and cascades
+start with 10. For example, use ``attack_budget=1`` to trigger a cascade
+with a single failure. A standalone defense defaults to zero attacks
+and zero defenses. Set ``defense_budget`` to apply a defense.
+
+A zero budget gives a baseline with that intervention disabled. TIGER
+checks policy names even at zero and warns when you explicitly select
+an attack or defense with a zero budget. Use ``attack=None`` or
+``defense=None`` to disable a policy without selecting a method.
+In an epidemic simulation the intervention budget is ``k``. Setting it to
+zero also disables the selected intervention.
 
 In SIS and SIR, use ``infected`` to supply the starting nodes instead of
 ``initial_fraction``. Each trial starts from the same nodes.
@@ -200,6 +246,10 @@ active or tracked state. For attack, defense and cascade simulations,
 the selected measure keeps full precision unless you request ``raw=False``.
 Crucitti always reports network efficiency.
 
+* ``result.case(i).scores`` gives the mean scores for scenario ``i``.
+  ``result.trial(case=i, trial=j).scores`` gives the scores for one
+  realization. Both work with a single trial and with repeated trials.
+  The original dictionary keys remain available.
 * ``result.history()`` returns the mean simulation curve. For evaluations,
   request ``trace=True`` and use ``result.history(case=0, trial=0)`` to
   read the first trial of the first scenario. Indices start at zero.
@@ -209,7 +259,7 @@ Crucitti always reports network efficiency.
   and ``case`` and ``trial`` to select a run.
 * ``result.standard_error`` gives the standard errors across trials for a
   single scenario, or an empty dictionary if unavailable. For multiple
-  scenarios, read ``result["cases"][i]["standard_error"]`` for each
+  scenarios, read ``result.case(i).standard_error`` for each
   repeated experiment.
 * ``result.plot()`` returns Matplotlib axes for the mean curve or the
   number of nodes in an evaluation trace. Use ``metric="edges"`` or

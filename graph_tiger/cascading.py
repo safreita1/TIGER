@@ -242,8 +242,6 @@ class Cascading(Simulation):
             if self.prm['attack'] is not None and self.prm['initial_failures'] is None:
                 if get_attack_category(self.prm['attack']) != 'node':
                     raise ValueError('the selected cascading model requires a node attack')
-        if self.prm['defense'] is not None and self.prm['k_d'] and not get_defense_category(self.prm['defense']):
-            raise ValueError('unknown defense')
         if self.graph_og and self.prm['c'] is not None and self.prm['model'] != 'local_load_sharing':
             _betweenness_samples(self.graph_og, self.prm['c'], vertex=True)
 

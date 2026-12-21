@@ -67,7 +67,8 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
     category = get_attack_category(method)
     feasible = len(graph) if category == 'node' else len(graph.edges)
     if k > feasible:
-        raise ValueError('k exceeds the number of available {}s'.format(category))
+        raise ValueError(f'k={k} exceeds the {feasible} available {category}s. '
+                         f'Set k or the simulation attack_budget to at most {feasible}')
 
     rng = np.random.RandomState(seed)
 

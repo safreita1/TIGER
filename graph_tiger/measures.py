@@ -287,7 +287,7 @@ def get_measures(include_options=False, directed=False, target=None, graph=None,
     if not isinstance(directed, bool):
         raise TypeError('directed must be a boolean')
     from graph_tiger._direction import _connected_support
-    from graph_tiger._metrics import DIRECTED, SELECTORS, TARGETS, names
+    from graph_tiger._metrics import DIRECTED, SCALAR_TARGETS, SELECTORS, TARGETS, names
     if target not in (None, 'node', 'edge', 'graph', 'all'):
         raise ValueError('target must be node, edge, graph or all')
     if graph is None and edge_fields is not None:
@@ -308,7 +308,8 @@ def get_measures(include_options=False, directed=False, target=None, graph=None,
     if full and not include_options:
         keys = [key for key in keys if key not in SELECTORS]
     if target not in (None, 'all'):
-        keys = [key for key in keys if TARGETS.get(key, SELECTORS.get(key, 'graph')) == target]
+        keys = [key for key in keys if TARGETS.get(key, SELECTORS.get(key, 'graph')) == target
+                or target in SCALAR_TARGETS.get(key, ())]
     return [name for name in keys if not directed or
             (name in DIRECTED and (full or name != 'number_spanning_trees'))]
 

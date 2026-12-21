@@ -98,12 +98,24 @@ of descriptions keyed by name.
    print(measures["delivered"]["required"])      # ('trips',)
    print(measures["delivered"]["edge_roles"])    # ('distance', 'capacity')
    print(measures["weighted_degree"]["target"])  # node
+   print(measures["degree"]["scalar_required"])  # ('node',)
 
 ``required`` lists arguments you supply. ``edge_roles`` lists the
 :ref:`edge weights <graph-weights>` a method can use. For example,
 distance determines the shortest route and capacity limits how much
 demand that route can serve. See :doc:`graph-support` for the conditions
 that depend on your data or settings.
+
+``tiger.measure(graph, "degree")`` returns a value for every node.
+Evaluation and optimization need a single value for each trial.
+``scalar_required`` lists the inputs for that calculation. For degree,
+select a node with ``metrics={"degree": {"node": "B"}}``. TIGER supplies
+the original graph when a measure needs a reference.
+
+Some measures accept more than one type of target. For
+``alternative_betweenness``, supply ``k`` and choose one of the selectors
+in ``scalar_one_of``, either ``node`` or ``edge``. It appears in both
+target lists. Without a selector, ``measure`` returns the node scores.
 
 Finding simulations
 -------------------
@@ -117,8 +129,16 @@ the processes you can start on a :doc:`timeline <timelines>`.
 
    models = tiger.get_simulations(graph, details=True)
    print(models["SIR"]["timeline"])                 # True
+   print(models["SIR"]["default_output"])           # recovered_count
+   print(models["SIR"]["outcomes"])
    print(models["voter"]["required"])               # ('initial_state',)
    print("coupled" in tiger.get_simulations(graph, timeline=True))  # True
+
+``default_output`` is the score a standalone simulation records with
+its default settings. ``outcomes`` lists the process values available on
+a timeline. For example, to count current infections in an SIR timeline,
+pass ``metrics="infected_count"`` to ``evaluate``. You can also request
+graph measures, even when the process has no outcomes of its own.
 
 An attack can run on its own or occur as an event during another
 process. On a timeline, use ``tiger.attack`` for the event. See

@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import math
+import warnings
 
 import networkx as nx
 import numpy as np
@@ -135,9 +136,10 @@ def test_simulation_registry_and_plots():
                     voter=dict(initial_state={v: v % 2 for v in graph}),
                     coupled=dict(dependencies=[dict(target=0, providers=[4, 5])]),
                     defense=dict(attack_budget=1, defense='degree', defense_budget=1))
-    for name in tiger.get_simulations():
+    for name, info in tiger.get_simulations(details=True).items():
         report = tiger.simulate(graph, name, trials=2, steps=2, seed=4, **settings.get(name, {}))
         assert len(report.history()) == 3
+        assert info['default_output'] in report.scores
         assert list(report.scores.values()) == [report.history()[-1]]
     for name in tiger.get_simulations(graph, timeline=True):
         events = [tiger.start(name, **settings.get(name, {})), tiger.advance(1), tiger.defend('degree'),
@@ -310,7 +312,7 @@ def test_discovered_inputs():
     for graph in (nx.cycle_graph(6), nx.cycle_graph(6).to_directed()):
         nx.set_edge_attributes(graph, 3, 'cap')
         fields = dict.fromkeys(('distance', 'strength', 'capacity', 'conductance'), 'cap')
-        values = dict(k=3, hops=3, failures=1, pairs=[(0, 1)], group=[0, 1],
+        values = dict(node=0, edge=(0, 1), k=3, hops=3, failures=1, pairs=[(0, 1)], group=[0, 1],
                       communities=[{0, 1}, {2, 3, 4, 5}], trips=[(0, 2, 2)],
                       reference=graph.copy(), root=0, source=0, target=2, weight_bound=3)
         for name, info in tiger.get_measures(graph, edge_fields=fields, details=True).items():
@@ -321,6 +323,164 @@ def test_discovered_inputs():
                 missing = {k: v for k, v in options.items() if k != key}
                 with np.testing.assert_raises((TypeError, ValueError)):
                     tiger.measure(graph, name, edge_fields=fields, **missing)
+
+            # Reuse one labeled scalar on the same intact graph across the package.
+            for selector in info.get('scalar_one_of', (None,)):
+                params = {key: values[key] for key in info['scalar_required']}
+                if selector:
+                    params[selector] = values[selector]
+                metric = {'score': dict(params, measure=name)}
+                reference = {'reference': graph} if 'reference' in options else {}
+                expected = tiger.measure(graph, metric, edge_fields=fields, **reference)
+                report = tiger.evaluate(graph, metrics=metric, edge_fields=fields)
+                sim = tiger.simulate(graph, 'attack', attack_budget=0, trials=1, metric=metric, edge_fields=fields)
+                for value in (report.scores['score'], sim.scores['score']):
+                    assert value is expected or math.isclose(value, expected, abs_tol=1e-9), name
+                if expected is not None and math.isfinite(expected):
+                    plan = tiger.optimize(graph, 'remove_edge', 0, minimize=metric, edge_fields=fields)
+                    assert math.isclose(plan['after'], expected, abs_tol=1e-9), name
+
+
+def test_initial_precision():
+    graph = nx.path_graph(50)
+    name = 'algebraic_connectivity'
+    expected = 2 - 2 * math.cos(math.pi / len(graph))
+    for model in ['attack', 'defense', 'motter_lai', 'local_load_sharing', 'legacy_redistribution']:
+        settings = dict(attack=None, metric=name, steps=1)
+        for trials, jobs in [(1, 1), (4, 2)]:
+            report = tiger.simulate(graph, model, trials=trials, n_jobs=jobs, **settings)
+            assert all(math.isclose(value, expected) for value in report.history()), model
+        assert tiger.simulate(graph, model, trials=1, raw=False, **settings).history() == [0, 0]
+    assert Attack(graph, runs=1, **settings).run_simulation() == [0, 0]
+
+
+def test_shared_measure_labels():
+    graph = nx.path_graph(5)
+    for key, settings, expected in [('effective_resistance', {}, 20),
+                                    ('number_spanning_trees', {'log': True}, 0),
+                                    ('degree', {'node': 2}, 2), ('edge_degree_product', {'edge': (0, 1)}, 2)]:
+        metric = {'score': dict(settings, measure=key)}
+        original = deepcopy(metric)
+        assert math.isclose(tiger.measure(graph, metric), expected, abs_tol=1e-10)
+        report = tiger.simulate(graph, 'attack', attack_budget=0, trials=1, metric=metric)
+        assert report.scores == tiger.evaluate(graph, metrics=metric).scores
+        assert math.isclose(report.scores['score'], expected, abs_tol=1e-10)
+        assert metric == original
+    assert tiger.measure(graph, {'counts': {'measure': 'degree'}}) == dict(graph.degree)
+    for bad in ['degree', 'prevalence', 'solver_rate', 'detection_delay']:
+        metric = {bad: {'measure': 'diameter'}}
+        for call in [lambda: tiger.measure(graph, metric), lambda: tiger.evaluate(graph, metrics=metric),
+                     lambda: tiger.simulate(graph, 'attack', attack_budget=0, metric=metric),
+                     lambda: tiger.optimize(graph, 'add_edge', 1, minimize=metric)]:
+            with np.testing.assert_raises(ValueError):
+                call()
+
+
+def test_labeled_search():
+    graph = nx.path_graph(6)
+    for name, options, direction, numerics in [
+            ('effective_resistance', {}, 'minimize', {'update': 'low_rank'}),
+            ('number_spanning_trees', {'log': True}, 'maximize', {'update': 'low_rank'}),
+            ('effective_resistance', {}, 'minimize', {'screen': {'method': 'probes', 'keep': 3}}),
+            ('spectral_radius', {}, 'maximize', {'screen': {'method': 'first_order', 'keep': 2}})]:
+        metric = {'score': dict(options, measure=name)}
+        settings = dict(numerics=numerics, seed=5)
+        plain = tiger.optimize(graph, 'add_edge', 1, **{direction: {name: options}}, **settings)
+        plan = tiger.optimize(graph, 'add_edge', 1, **{direction: metric}, **settings)
+        assert plain['actions'] == plan['actions']
+        assert math.isclose(plain['after'], plan['after'])
+        assert math.isclose(tiger.evaluate(graph, plan).scores['score'], plan['after'])
+
+    graph = nx.barbell_graph(4, 2)
+    swaps = dict(method='edgerewire', mode='degree_preserving', budget_unit='swaps')
+    for name, action, settings in [('algebraic_connectivity', 'rewire_edge', swaps),
+                                   ('natural_connectivity', 'add_edge', dict(method='miobi'))]:
+        plan = tiger.optimize(graph, action, 1, maximize={'score': {'measure': name}}, **settings)
+        plain = tiger.optimize(graph, action, 1, maximize=name, **settings)
+        assert math.isclose(plain['after'], plan['after'])
+        assert math.isclose(tiger.evaluate(graph, plan).scores['score'], plan['after'])
+    with np.testing.assert_raises(ValueError):
+        tiger.optimize(graph, 'rewire_edge', 1, maximize='algebraic_connectivity',
+                       measure_options={'bogus': {}}, **swaps)
+
+
+def test_disabled_policies():
+    graph = nx.path_graph(4)
+    for model in ['attack', 'defense', 'motter_lai', 'local_load_sharing']:
+        for invalid in [dict(attack='typo'), dict(defense='typo')]:
+            with np.testing.assert_raises_regex(ValueError, 'typo'):
+                tiger.simulate(graph, model, trials=1, attack_budget=0, defense_budget=0, **invalid)
+        if model != 'defense':
+            with np.testing.assert_raises_regex(ValueError, 'attack_budget'):
+                tiger.simulate(graph, model, trials=1)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        baseline = tiger.simulate(graph, 'defense', defense='degree', trials=1, steps=1)
+        tiger.simulate(graph, 'SIR', diffusion='min', method='degree', k=0, steps=0, trials=1)
+    assert any('defense_budget=0' in str(item.message) for item in caught)
+    assert any('k=0' in str(item.message) for item in caught)
+    assert baseline.history() == [4, 4]
+    with np.testing.assert_raises(ValueError):
+        tiger.simulate(graph, 'SIR', diffusion='min', method='typo', k=0, trials=1)
+    assert tiger.simulate(graph, 'SIS', diffusion='min', k=0, steps=0, trials=1).history() == [4]
+
+
+def test_discovered_outputs():
+    graph = nx.path_graph(4)
+    info = tiger.get_measures(graph, details=True)
+    assert info['degree']['scalar_required'] == ('node',)
+    assert info['edge_betweenness']['scalar_required'] == ('edge',)
+    assert info['operating_fraction']['scalar_required'] == ()
+    assert 'alternative_betweenness' in tiger.get_measures(graph, target='edge')
+    assert info['alternative_betweenness']['scalar_one_of'] == ('node', 'edge')
+    models = tiger.get_simulations(graph, timeline=True, details=True)
+    assert models['SIR']['default_output'] == 'recovered_count'
+    assert 'peak_infected' in models['SIS']['outcomes']
+    for model, details in models.items():
+        if details['outcomes']:
+            settings = dict(competitive_cascade=dict(message_seeds={1: [0], 2: [1]}),
+                            linear_threshold=dict(threshold=.4), voter=dict(initial_state={n: n % 2 for n in graph}))
+            timeline = [tiger.start(model, **settings.get(model, {})), tiger.advance(1)]
+            report = tiger.evaluate(graph, timeline=timeline, metrics=details['outcomes'], seed=5)
+            assert set(report.scores) == set(details['outcomes'])
+
+
+def test_mixed_outages_and_result_selection():
+    graph = nx.path_graph(5)
+    event = {'remove_nodes': [0], 'remove_edges': []}
+    assert tiger.evaluate(graph, timeline=[event], metrics='reachable_pairs').scores == {'reachable_pairs': 6}
+    outage = {'remove_edges': [(2, 3)], 'remove_nodes': [1]}
+    events = [tiger.start('SIS', infected=[2], transmission=1, recovery=0), tiger.advance(1), outage]
+    report = tiger.evaluate(graph, timeline=events, metrics='infected_count', trace=True)
+    assert report.scores['infected_count'] == 2
+    assert [frame['time'] for frame in report.history()[-2:]] == [1, 1]
+    assert [frame['failed'] for frame in report.history()[-2:]] == [[1], [(2, 3)]]
+    for trials in (1, 3):
+        options = dict(trials=trials, metrics='reachable_pairs', trace='graph', seed=3)
+        report = tiger.evaluate(graph, timeline=[outage], **options)
+        assert report.scores == tiger.evaluate(graph, scenarios=outage, **options).scores == {'reachable_pairs': 1}
+        assert list(report.trial(trial=0).graph()) == [0, 2, 3, 4]
+        cases = tiger.sample_failures(graph, asset='both', count=2, trials=4, seed=42)
+        scenarios = [dict(timeline=[tiger.decision(), case]) for case in cases]
+        plan = tiger.optimize(graph, 'protect_node', 1, maximize='reachable_pairs', scenarios=scenarios, seed=3)
+        result = tiger.evaluate(graph, plan, **options)
+        fixed = tiger.evaluate(graph, plan, scenarios=cases, **options)
+        assert result.scores == fixed.scores == {'reachable_pairs': plan['after']}
+        for i in range(len(cases)):
+            case = result.case(i)
+            assert case.scores == fixed['cases'][i]['scores']
+            assert case.standard_error == ({} if trials == 1 else {'reachable_pairs': 0})
+            run = result.trial(case=i, trial=0)
+            assert run.scores == case.trial(trial=0).scores == case.scores
+            assert nx.utils.graphs_equal(run.graph(), result.graph(case=i, trial=0))
+        with np.testing.assert_raises(ValueError):
+            result.trial(trial=0)
+        with np.testing.assert_raises(IndexError):
+            result.case(-1)
+        with np.testing.assert_raises(IndexError):
+            report.trial(trial=trials)
+    with np.testing.assert_raises(ValueError):
+        tiger.evaluate(graph, timeline=[dict(outage, attack='degree')])
 
 
 def test_no_implicit_output():
@@ -348,6 +508,12 @@ def main():
     test_shared_process_outputs()
     test_discovery_details()
     test_discovered_inputs()
+    test_initial_precision()
+    test_shared_measure_labels()
+    test_labeled_search()
+    test_disabled_policies()
+    test_discovered_outputs()
+    test_mixed_outages_and_result_selection()
     test_no_implicit_output()
 
 

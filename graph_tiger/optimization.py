@@ -17,7 +17,7 @@ from graph_tiger.edge_manipulation import _verified_swaps, _trial_swap, _fiedler
 from graph_tiger.utils import _items, _natural_connectivity, get_laplacian
 from graph_tiger.indices import resistance_estimates, _low_rank_scores
 from graph_tiger.measures import _validate_references, _normalized
-from graph_tiger._metrics import EDGE_MONOTONICITY, resolve as resolve_measure, selections
+from graph_tiger._metrics import EDGE_MONOTONICITY, labeled_measure, resolve as resolve_measure, selections
 from graph_tiger._validation import check_seed, integer
 
 
@@ -433,7 +433,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         raise ValueError('each measure requires a dictionary of options')
     kernel = objective
     if isinstance(objective, str):
-        kernel, objective_options = resolve_measure(objective, objective_options)
+        metric, objective_options = labeled_measure(objective, objective_options, reducers)
+        kernel, objective_options = resolve_measure(metric, objective_options)
         if kernel == 'number_spanning_trees' and objective_options.get('log'):
             kernel = 'log_spanning_trees'
     custom_options = (len(measure_options or {}) > 1 or
@@ -444,7 +445,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                      or kernel not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']):
         raise ValueError('low_rank requires direct CPU tree or resistance edge search')
     if method == 'miobi':
-        if (objective != 'natural_connectivity' or action not in ['add_edge', 'remove_edge']
+        if (kernel != 'natural_connectivity' or action not in ['add_edge', 'remove_edge']
                 or scenarios is not None or screen is not None or custom_options or len(graph) > 2000):
             raise ValueError('miobi requires natural connectivity edge edits on at most 2000 nodes')
         screen = {'method': 'miobi', 'keep': 5}
@@ -551,7 +552,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         if isinstance(metric, str):
             settings = (measure_options or {}).get(metric, {})
             if isinstance(settings, dict) and settings.get('weight_bound') is not None:
-                role = _validate_references(metric, settings)
+                key, settings = labeled_measure(metric, settings, reducers)
+                role = _validate_references(key, settings)
                 _normalized(graph, dict(settings, normalized=True, edge_fields=fields), role, directed=True)
                 key = fields[role]
                 bounds[key] = min(bounds.get(key, math.inf), float(settings['weight_bound']))
@@ -587,9 +589,10 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         return pool
 
     if method == 'edgerewire':
-        if (mode != 'degree_preserving' or objective != 'algebraic_connectivity'
+        if (mode != 'degree_preserving' or kernel != 'algebraic_connectivity'
                 or direction != 'maximize' or scenarios is not None or candidates is not None
-                or measure_options or backend != 'cpu' or reducers or at is not None
+                or objective_options or set(measure_options or {}) - {name}
+                or backend != 'cpu' or reducers or at is not None
                 or disconnected not in ['by_measure', 'raise'] or not graph or not nx.is_connected(graph)):
             raise ValueError('edgerewire requires connected degree-preserving algebraic connectivity maximization')
         if connectivity not in ['require', 'preserve', 'allow'] or not integer(trials) or trials < 1:
@@ -622,9 +625,6 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     direct = (scenarios is None and not floors and not reducers and not priced and
               disconnected == 'by_measure' and not numerics and method not in ('miobi', 'edgerewire'))
     explanation = shortcut = None
-    if direct and 'measure' in objective_options:
-        # A result label must not change the proof for the underlying score.
-        kernel, objective_options = resolve_measure(objective_options['measure'], objective_options)
     if direct and budget and spend == 'up_to' and metadata['baseline_feasible']:
         explanation = _monotonicity(action, kernel, direction, objective_options)
     if explanation:
@@ -768,7 +768,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                     estimates = resistance_estimates(current, [move['added'][0] for move in pool],
                                                      probes=screen.get('probes', 30), seed=seed,
                                                      edge_fields=fields, edge_attributes=resolve)
-                    gains = -estimates['decrease'] if objective == 'effective_resistance' else estimates['log_tree_gain']
+                    gains = -estimates['decrease'] if kernel == 'effective_resistance' else estimates['log_tree_gain']
                     pool = [move for move, gain in islice(_rank(list(zip(pool, gains)), sign), screen['keep'])]
                 elif screen is not None and pool:
                     pool = _screen(current, pool, kernel, direction, screen['keep'], fields,

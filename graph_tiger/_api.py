@@ -3,7 +3,7 @@
 from inspect import Parameter, signature
 
 from graph_tiger._direction import policy_details
-from graph_tiger._metrics import measure_details, selections
+from graph_tiger._metrics import labeled_measure, measure_details, selections
 from graph_tiger._validation import integer
 from graph_tiger.measures import run_measure
 
@@ -17,6 +17,7 @@ def measure(graph, name, *, errors='raise', **options):
         options.update(settings[name])
     if 'raw' in options or 'errors' in options or errors not in ('raise', 'coerce'):
         raise ValueError('measure uses full precision. Supply errors at the top level')
+    name, options = labeled_measure(name, options)
     return run_measure(graph, name, raw=True, errors=errors, **options)
 
 
@@ -127,9 +128,19 @@ class Result(dict):
     @property
     def standard_error(self):
         """Standard errors for one scenario with repeated trials, when available."""
-        if 'cases' not in self:
-            return {}
-        return self._select(self['cases'], None, 'case').get('standard_error', {})
+        record = self.case() if 'cases' in self else self
+        return record.get('standard_error', {})
+
+    def case(self, case=None):
+        """Select a scenario by index, including its scores and trial statistics."""
+        if 'curve' in self:
+            raise ValueError('simulate returns a mean curve. Use evaluate for individual cases')
+        return Result(self._select(self.get('cases', [self]), case, 'case'))
+
+    def trial(self, trial=None, *, case=None):
+        """Select a realization, whether the scenario ran once or several times."""
+        record = self.case(case)
+        return Result(self._select(record.get('trials', [record]), trial, 'trial'))
 
     def history(self, case=None, trial=None):
         """Return the mean simulation curve or the trace of one evaluation trial."""
@@ -137,8 +148,7 @@ class Result(dict):
             if case is not None or trial is not None:
                 raise ValueError('simulate returns a mean curve. Use evaluate for individual trials')
             return self['curve']
-        record = self._select(self['cases'], case, 'case')
-        run = self._select(record.get('trials', [record]), trial, 'trial')
+        run = self.trial(trial, case=case)
         if not run['trace']:
             raise ValueError('request trace=True or trace="graph" when evaluating')
         return run['trace']
@@ -202,21 +212,14 @@ def evaluate(graph, plan=None, metrics=None, scenarios=..., *, timeline=None, **
 
 def simulate(graph, model, **options):
     """Run a model with its native defaults. Return the mean curve including time zero."""
-    from graph_tiger.simulations import _models, _population_name
+    from graph_tiger.simulations import _default_output, _models
 
     cls = _models().get(model)
     if cls is None:
         raise ValueError(f'unknown simulation model {model!r}')
     if hasattr(cls, 'models'):
         options['model'] = model
-    sim = cls(graph, **options)
-    if hasattr(sim, '_score'):
-        sim.measure_options.setdefault('raw', True)
+    sim = cls(graph, _default_raw=True, **options)
     curve = sim.run_simulation()
-    name = sim.prm.get('robust_measure')
-    if name is None:
-        if model == 'lateral_movement':
-            name = 'reached'
-        else:
-            name = _population_name(model, sim.normalized)
-    return Result(scores={name: curve[-1]}, curve=curve)
+    name = sim.prm.get('robust_measure', _default_output(model, sim.normalized))
+    return Result(scores={getattr(sim, '_result_label', name): curve[-1]}, curve=curve)

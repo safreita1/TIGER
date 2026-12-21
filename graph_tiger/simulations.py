@@ -1,6 +1,7 @@
 import logging
 import os
 import random
+import warnings
 from copy import copy, deepcopy
 from functools import cached_property, wraps
 import numpy as np
@@ -24,6 +25,14 @@ from graph_tiger.utils import get_sparse_graph
 
 _STANDALONE_ONLY = {'attack', 'defense', 'legacy_redistribution'}
 _POPULATIONS = {'SIS': 'infected', 'SIR': 'recovered'}
+_OUTCOMES = dict.fromkeys(_POPULATIONS, ('infected_count', 'infected_fraction', 'recovered_count',
+                                         'recovered_fraction', 'prevalence', 'peak_infected'))
+_OUTCOMES.update(dict.fromkeys(('independent_cascade', 'competitive_cascade', 'linear_threshold', 'voter'),
+                               ('active_count', 'active_fraction')))
+_OUTCOMES.update(lateral_movement=('reached', 'compromised_count', 'caught'),
+                 local_load_sharing=('lost_load', 'served_load', 'pending_load'),
+                 crucitti=('network_efficiency', 'original_pair_efficiency'))
+_PROCESS_OUTPUTS = {'detected_at'}.union(*_OUTCOMES.values())
 _MODEL_ROLES = {
     'SIS': ('probability',), 'SIR': ('probability',),
     'independent_cascade': ('probability',), 'competitive_cascade': ('probability',),
@@ -58,13 +67,20 @@ def _simulation_details(model, graph):
     if model == 'linear_threshold' and graph is not None and any('threshold' not in graph.nodes[v] for v in graph):
         required[model] = ('threshold',)
     info = dict(standalone=model != 'coupled', timeline=model not in _STANDALONE_ONLY,
-                required=required.get(model, ()), directed=True, edge_roles=_MODEL_ROLES.get(model, ()))
+                required=required.get(model, ()), directed=True, edge_roles=_MODEL_ROLES.get(model, ()),
+                default_output=_default_output(model), outcomes=_OUTCOMES.get(model, ()))
     if model == 'coupled':
         info['one_of'] = ('dependencies', 'solver')
     return info
 
 
-def _population_name(model, normalized):
+def _default_output(model, normalized=False):
+    if model == 'coupled':
+        return None
+    if model in ('crucitti', 'lateral_movement'):
+        return _OUTCOMES[model][0]
+    if model in _STANDALONE_ONLY or model in ('motter_lai', 'local_load_sharing'):
+        return 'largest_connected_component'
     return _POPULATIONS.get(model, 'active') + ('_fraction' if normalized else '_count')
 
 
@@ -81,7 +97,12 @@ def _parameters(options, aliases):
 def _simulation_options(init):
     @wraps(init)
     def initialize(self, *args, **kwargs):
-        return init(self, *args, **_parameters(kwargs, self._aliases))
+        self._default_raw = kwargs.pop('_default_raw', False)
+        init(self, *args, **_parameters(kwargs, self._aliases))
+        for key in ('attack', 'defense'):
+            budget = key + '_budget'
+            if kwargs.get(key) is not None and self.prm[self._aliases[budget]] == 0:
+                warnings.warn(f'{key} {kwargs[key]!r} is disabled because {budget}=0', stacklevel=2)
     return initialize
 
 
@@ -322,7 +343,13 @@ class Simulation:
             policy_method(self.prm[policy], options['recalculate'])
         if 'robust_measure' in self.prm:
             from graph_tiger._metrics import selections
+            from graph_tiger.attacks import get_attack_category
+            from graph_tiger.defenses import get_defense_category
 
+            for key, category in [('attack', get_attack_category), ('defense', get_defense_category)]:
+                method = self.prm[key]
+                if method is not None and category(method) is None:
+                    raise ValueError(f"unknown {key} method {method!r}")
             self.prm['robust_measure'], self.prm['measure_options'] = selections(
                 self.prm['robust_measure'], self.prm.get('measure_options'), single=True)
         if self.prm.get('measure_options') is not None:
@@ -343,8 +370,6 @@ class Simulation:
             if not local and not methods.intersection(DEGREE_POLICIES | RANK_POLICIES):
                 raise ValueError('direction requires a directional policy or local load sharing')
             check_direction(self.graph_og, options['direction'], not methods.intersection(RANK_POLICIES))
-        if 'connectivity_kind' in options and self.prm.get('robust_measure') not in COMPONENT_SCORES:
-            raise ValueError('connectivity_kind requires a component measure')
         if self.prm.get('attack_approx') is not None and policy_method(self.prm.get('attack')) not in BETWEENNESS_POLICIES:
             raise ValueError('attack_approx requires a betweenness attack')
 
@@ -362,7 +387,15 @@ class Simulation:
                 or not isinstance(settings.get(name, {}), dict)):
             raise ValueError('supply measure_options keyed by the selected robust_measure')
         options = settings.get(name, {}).copy()
+        if 'measure' in options:
+            from graph_tiger._metrics import labeled_measure
+
+            self._result_label = name
+            name, options = labeled_measure(name, options)
+            self.prm['robust_measure'] = name
         if 'connectivity_kind' in self.prm:
+            if name not in COMPONENT_SCORES:
+                raise ValueError('connectivity_kind requires a component measure')
             if 'connectivity_kind' in options:
                 raise ValueError('supply connectivity_kind only once')
             options['connectivity_kind'] = self.prm['connectivity_kind']
@@ -402,7 +435,7 @@ class Simulation:
     def _measure(self, graph):
         """Use the intact network as the reference for each observation."""
         return _run_score(graph, self._score, self._options, self.edge_fields, self.prm['backend'],
-                          self._run_seed, self.measure_options.get('raw', False), self.graph_og, {},
+                          self._run_seed, self.measure_options.get('raw', self._default_raw), self.graph_og, {},
                           self.measure_options.get('timeout'))
 
     def _count_series(self, counts):

@@ -9,6 +9,10 @@ below before comparing results with 0.8.0.
 
 ### Experiment API
 
+* Keep full precision from the initial observation of `tiger.simulate`, including repeated and parallel trials. Explicit `raw` settings and the model classes' defaults are unchanged.
+* Reuse labeled measures for direct calculations, simulations and accelerated searches. Discovery lists scalar inputs, simulation defaults and timeline outcomes.
+* Check policy names even with zero budgets and warn about disabled selections. Accept mixed node and edge failures as a timeline event. Access evaluation results with `result.case(i)` and `result.trial(case=i, trial=j)`.
+
 * List required arguments and graph support with `details=True` on all six discovery functions. Use `get_simulations(graph, timeline=True)` for timeline processes.
 * Accept `timeline` on both evaluation and optimization. Add `tiger.decision()`, validate plan slots before search and reject replay of infeasible or incomplete results. Both objective formats default to a weighted mean across scenarios.
 * Accept fixed starting infections in standalone trials, report population fractions on timelines and support sampled betweenness attacks in events. Log simulation progress and create plot directories only when saving output.

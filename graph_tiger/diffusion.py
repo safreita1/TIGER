@@ -1,4 +1,5 @@
 import numpy as np
+import warnings
 from collections import defaultdict
 from copy import deepcopy
 from functools import partial
@@ -157,44 +158,31 @@ class Diffusion(Simulation):
         # decrease network diffusion
         if self.prm['diffusion'] == 'min' and self.prm['k'] > 0:
 
+            selected = run_attack_method(
+                self.graph, self.prm['method'], self.prm['k'], direction=self._policy_direction('method'),
+                recalculate=self.prm['recalculate'],
+                seed=self.get_random_seed(), backend=self.prm['backend'],
+                edge_fields=self.edge_fields, min_gpu_nodes=self.prm['min_gpu_nodes']
+            )
             if get_attack_category(self.prm['method']) == 'node':
-                self.vaccinated = set(run_attack_method(
-                    self.graph, self.prm['method'], self.prm['k'], direction=self._policy_direction('method'),
-                    recalculate=self.prm['recalculate'],
-                    seed=self.get_random_seed(), backend=self.prm['backend'],
-                    edge_fields=self.edge_fields,
-                    min_gpu_nodes=self.prm['min_gpu_nodes']
-                ))
+                self.vaccinated = set(selected)
                 self.infected = self.infected.difference(self.vaccinated)
-
-            elif get_attack_category(self.prm['method']) == 'edge':
-                edge_info = run_attack_method(
-                    self.graph, self.prm['method'], self.prm['k'], direction=self._policy_direction('method'),
-                    recalculate=self.prm['recalculate'],
-                    seed=self.get_random_seed(), backend=self.prm['backend'],
-                    edge_fields=self.edge_fields,
-                    min_gpu_nodes=self.prm['min_gpu_nodes']
-                )
-                self.graph.remove_edges_from(edge_info)
             else:
-                raise ValueError('min diffusion requires an attack method')
+                self.graph.remove_edges_from(selected)
 
         # increase network diffusion
         elif self.prm['diffusion'] == 'max' and self.prm['k'] > 0:
 
-            if get_defense_category(self.prm['method']) == 'edge':
-                edge_info = run_defense_method(
-                    self.graph, self.prm['method'], self.prm['k'], direction=self._policy_direction('method'),
-                    recalculate=self.prm['recalculate'],
-                    seed=self.get_random_seed(), backend=self.prm['backend'],
-                    edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
-                    min_gpu_nodes=self.prm['min_gpu_nodes']
-                )
+            edge_info = run_defense_method(
+                self.graph, self.prm['method'], self.prm['k'], direction=self._policy_direction('method'),
+                recalculate=self.prm['recalculate'],
+                seed=self.get_random_seed(), backend=self.prm['backend'],
+                edge_fields=self.edge_fields, edge_attributes=self.prm.get('edge_attributes'),
+                min_gpu_nodes=self.prm['min_gpu_nodes']
+            )
 
-                for step in range(len(edge_info['added'])):
-                    _apply_defense_step(self.graph, edge_info, step)
-            else:
-                raise ValueError('max diffusion requires an edge defense')
+            for step in range(len(edge_info['added'])):
+                _apply_defense_step(self.graph, edge_info, step)
 
         elif self.prm['diffusion'] is not None:
             self._logger.info('Skipping diffusion intervention %s', self.prm['diffusion'])
@@ -219,8 +207,18 @@ class Diffusion(Simulation):
             raise ValueError('steps must be nonnegative')
         if self.prm['diffusion'] not in [None, 'min', 'max']:
             raise ValueError("diffusion must be None, 'min', or 'max'")
-        if self.prm['diffusion'] is not None and (not integer(self.prm['k']) or self.prm['k'] < 0):
+        if self.prm['diffusion'] is None:
+            return
+        if not integer(self.prm['k']) or self.prm['k'] < 0:
             raise ValueError('k must be nonnegative when diffusion is requested')
+        if self.prm['k'] == 0 and self.prm['method'] is None:
+            return
+        if self.prm['diffusion'] == 'min' and not get_attack_category(self.prm['method']):
+            raise ValueError('min diffusion requires an attack method')
+        if self.prm['diffusion'] == 'max' and get_defense_category(self.prm['method']) != 'edge':
+            raise ValueError('max diffusion requires an edge defense')
+        if self.prm['k'] == 0:
+            warnings.warn('The diffusion intervention is disabled because k=0', stacklevel=2)
 
     def track_simulation(self, step):
         """

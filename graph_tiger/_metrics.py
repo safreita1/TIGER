@@ -54,6 +54,7 @@ _DEGREES.update({'weighted_' + key: kind for key, kind in _DEGREES.items()})
 
 SELECTORS = {'vertex_score': 'node', 'edge_score': 'edge', 'subgraph_size': 'graph', 'disjoint_paths': 'graph'}
 TARGETS = {'eccentricity': 'node', 'triangle_support': 'edge', 'alternative_betweenness': 'node'}
+SCALAR_TARGETS = {'alternative_betweenness': ('node', 'edge')}
 TARGETS.update({key: 'node' if kind == 'node' else 'edge' for key, kind in _DEGREES.items()})
 TARGETS.update({key: 'node' if name == 'vertex_score' else 'edge' for key, (name, _) in ALIASES.items()
                 if name in ('vertex_score', 'edge_score')})
@@ -157,8 +158,16 @@ def measure_details(label, directed=False, fields=None):
     if name == 'available_capacity_fraction' and not fields:
         required.append('edge_fields')
     roles = _EDGE_ROLES.get(label, _EDGE_ROLES.get(name, ()))
-    return dict(target=target or SELECTORS.get(label, 'graph'), required=tuple(required),
+    # Evaluation supplies the intact graph and needs one scalar per trial.
+    scalar = [key for key in required if key != 'reference']
+    info = dict(target=target or SELECTORS.get(label, 'graph'), required=tuple(required),
                 directed=label in DIRECTED, edge_roles=roles)
+    if name in SCALAR_TARGETS:
+        info['scalar_one_of'] = SCALAR_TARGETS[name]
+    elif target:
+        scalar.append(target)
+    info['scalar_required'] = tuple(scalar)
+    return info
 
 
 def selections(metrics, options, single=False, inherited=None):
@@ -177,6 +186,23 @@ def selections(metrics, options, single=False, inherited=None):
             raise ValueError(f'supply options for {name} only once')
         settings[name] = dict(values)
     return (next(iter(metrics)) if single else list(metrics)), settings
+
+
+def labeled_measure(name, options, reducers=None):
+    """Separate the result key from its measure before resolving aliases or options."""
+    if 'measure' not in options:
+        return name, options
+    from graph_tiger.simulations import _PROCESS_OUTPUTS
+
+    registered = names()
+    if (name in registered or name == 'detection_delay' or name in _PROCESS_OUTPUTS
+            or name in (reducers or {}) or name.startswith('solver_')):
+        raise ValueError(f'a result label cannot replace {name}')
+    settings = options.copy()
+    metric = settings.pop('measure')
+    if not isinstance(metric, str) or metric not in registered:
+        raise ValueError('a result label requires a registered graph measure')
+    return metric, settings
 
 
 def resolve(name, options):

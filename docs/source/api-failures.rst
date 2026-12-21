@@ -30,6 +30,11 @@ each link its own independent chance of failure. With a fixed ``count``,
 a mapped ``strength`` instead gives the relative weights for sampling
 that many links without replacement.
 
+With ``asset="both"``, each draw contains ``remove_nodes`` and
+``remove_edges``. Pass the list to ``scenarios`` or insert one draw
+as an event on a :doc:`timeline <timelines>`. Put any scenario weight
+on the enclosing scenario.
+
 .. py:module:: graph_tiger.failures
 
 .. tiger-api::

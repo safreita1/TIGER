@@ -66,7 +66,8 @@ plan’s objective and closure. Pass `scenarios=None` to test the plan without t
 See [package functions](https://graph-tiger.readthedocs.io/en/latest/api-shortcuts.html)
 for simulations, timelines and result history.
 
-Use the same measure names in `tiger.measure`, `tiger.evaluate` and `tiger.optimize`.
+Use the same measure names and labels in `tiger.measure`, `tiger.evaluate`,
+`tiger.optimize` and simulations that record a graph measure.
 For [node and edge measures](https://graph-tiger.readthedocs.io/en/latest/api-structure.html#node-edge-measures),
 `tiger.measure(rail, 'degree')` returns a dictionary for all stations.
 Use `node=1` for one station or pass `metrics={'degree': {'node': 1}}`
@@ -76,8 +77,10 @@ shows how to reuse options across plans and simulations.
 
 All six [discovery functions](https://graph-tiger.readthedocs.io/en/latest/capability-discovery.html) accept
 `details=True`. For example, `tiger.get_measures(rail, details=True)["delivered"]["required"]`
-lists the inputs for a delivery calculation. Use `tiger.get_simulations(rail, timeline=True)`
-to see which processes can run on a timeline. Pass `timeline=events` to
+lists the inputs for a delivery calculation. Check `scalar_required` for the inputs
+needed to evaluate or optimize a single score. Use
+`tiger.get_simulations(rail, timeline=True, details=True)` to find each process
+and its available `outcomes`. Pass `timeline=events` to
 `tiger.evaluate` or `tiger.optimize`. When optimizing, include one
 `tiger.decision()` event to mark when the plan takes effect.
 

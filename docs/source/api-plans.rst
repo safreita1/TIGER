@@ -96,14 +96,20 @@ scenarios choose a common metric such as ``reachable_pairs``. See
 For one sequence of events, pass ``timeline=events`` to either function.
 For several cases, use ``scenarios`` instead.
 A scenario can give ``remove_nodes`` and ``remove_edges`` after the decision,
-or a ``timeline`` of ordered single-operation dictionaries. Use ``decision``
+or a ``timeline`` of ordered events. Each event specifies one operation.
+A sampled outage can include both removal keys in the same event.
+TIGER applies node removals first, then edge removals at the same time.
+Use ``decision``
 for one named slot, ``attack`` and ``defense`` for policy names with optional
 ``budget`` and ``recalculate``, ``start`` for one supported model with its options, and ``advance``
 for a nonnegative number of rounds. A positive ``weight`` applies to a
 scenario in a mean. Reuse the selection scenarios to check the search
 result, or supply new ones to test the same plan under other conditions.
 
-Read the result from the aggregate down to the individual trial.
+With ``tiger.evaluate``, read ``result.scores`` for the aggregate,
+``result.case(i).scores`` for one scenario and
+``result.trial(case=i, trial=j).scores`` for one trial. These accessors
+work for any number of trials. The underlying dictionary has these fields.
 
 * ``scores`` maps each metric to its aggregate. ``edge_fields`` records the
   mapping used in the run.
