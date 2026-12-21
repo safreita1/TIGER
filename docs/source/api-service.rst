@@ -22,6 +22,12 @@ For ``retained_efficiency``, ``detour_fraction`` or
 as ``reference``. Plans supply it automatically. Use ``delivery`` for
 the routes themselves and ``service_over_time`` for a series of observations.
 
+Two shortest routes can have different capacities. For automatic routes,
+TIGER visits neighbors in graph node order to break ties, even if edges
+were added in a different order. To specify a preferred route and backups,
+pass ``routes`` in priority order for each trip. The first available route
+carries the demand. Capacities must be finite, nonnegative numbers.
+
 When calling ``delivery`` directly, pass the trip list as the second
 argument. On the line 0–1–2, five people want to travel from 0 to 2.
 Each train has two seats. All five have a route, but only two can

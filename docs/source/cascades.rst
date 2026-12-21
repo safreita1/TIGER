@@ -484,6 +484,8 @@ round sends all six units through site 3, overloading it.
    report = evaluate(graph, scenarios=dict(timeline=events), trace=True)
    assert report['cases'][0]['trace'][-1]['failed'] == [3]
 
+.. _original-pair-efficiency:
+
 Under Crucitti, site 3 still carries six units against a capacity of 3.6.
 It stays open, but traffic slows on its incident links. Links 0–3 and 3–2
 each have efficiency 0.6, so the two-link trip has efficiency 0.3. The
@@ -503,6 +505,12 @@ original pairs reduces the mean to **0.25**.
    print(report['scores'])
    assert report['scores']['network_efficiency'] == .5
    assert report['scores']['original_pair_efficiency'] == .25
+
+When a plan adds a relay, ``network_efficiency`` includes trips to and
+from that relay. Use ``original_pair_efficiency`` to compare service for
+the same population before and after the change. Routes may pass through
+a relay, but only pairs of original nodes contribute to the average.
+A dead-end relay leaves that score unchanged.
 
 Only intermediate sites carry load. Unreachable trips contribute zero.
 TIGER counts shortest paths per origin and distributes demand backwards

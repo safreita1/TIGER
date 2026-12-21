@@ -71,17 +71,20 @@ connection. The following calls list methods that apply to individual nodes.
    print(tiger.get_measures(graph, target="node"))
    print(tiger.get_attacks(graph, target="node"))
    print(tiger.get_defenses(graph, target="node"))
+   assert "diameter" not in tiger.get_measures(graph)
 
 All three lists include ``"pagerank"`` but omit ``"eigenvector"``. On a
 directed graph, TIGER offers eigenvector ranking only when every node can
 reach every other node by following the arrows. Adding **C → A** creates
-the missing return path.
+the missing return path. This also makes the diameter well defined,
+since every ordered pair now has a finite distance.
 
 .. code-block:: python
    :class: example-sequence
 
    graph.add_edge("C", "A")
    print("eigenvector" in tiger.get_measures(graph, target="node"))  # True
+   assert "diameter" in tiger.get_measures(graph)
 
 Checking required inputs
 ------------------------
@@ -103,8 +106,10 @@ of descriptions keyed by name.
 ``required`` lists arguments you supply. ``edge_roles`` lists the
 :ref:`edge weights <graph-weights>` a method can use. For example,
 distance determines the shortest route and capacity limits how much
-demand that route can serve. See :doc:`graph-support` for the conditions
-that depend on your data or settings.
+demand that route can serve. When you pass ``edge_fields``, defenses that
+add or rewire links list ``edge_attributes`` as required so new links
+receive weights. See :doc:`graph-support` for conditions that depend
+on your data or settings.
 
 ``tiger.measure(graph, "degree")`` returns a value for every node.
 Evaluation and optimization need a single value for each trial.
@@ -115,7 +120,8 @@ the original graph when a measure needs a reference.
 Some measures accept more than one type of target. For
 ``alternative_betweenness``, supply ``k`` and choose one of the selectors
 in ``scalar_one_of``, either ``node`` or ``edge``. It appears in both
-target lists. Without a selector, ``measure`` returns the node scores.
+target lists. Filtering by edge gives ``target="edge"`` while ``targets``
+lists both choices. Without a selector, ``measure`` returns the node scores.
 
 Finding simulations
 -------------------
@@ -136,13 +142,17 @@ the processes you can start on a :doc:`timeline <timelines>`.
    print("coupled" in tiger.get_simulations(graph, timeline=True))  # True
 
 ``default_output`` is the score a standalone simulation records with
-its default settings. ``outcomes`` lists the process values available on
-a timeline. For example, to count current infections in an SIR timeline,
-pass ``metrics="infected_count"`` to ``evaluate``. You can also request
-graph measures, even when the process has no outcomes of its own.
+its default settings. Use ``metrics="process"`` in ``evaluate`` to select
+that same score on a timeline. For SIR, this counts recoveries. To count
+current infections instead, choose ``"infected_count"`` from ``outcomes``.
+A coupled process has no default score. Select a graph measure or a
+solver output.
 
 The default standalone attack budget fits the network. On this three-node
-graph an attack can target at most three nodes. For a weighted network,
+graph an attack can target at most three nodes. On a timeline, attacks
+have their own events, so process details omit ``attack_budget``.
+
+For a weighted network,
 pass the same ``edge_fields`` to ``get_simulations`` and ``simulate``.
 Discovery checks the mapping against every edge and leaves out standalone
 models that reject it. For example, lateral movement uses topology alone.

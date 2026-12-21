@@ -299,15 +299,16 @@ keeps the three-route limit.
 
    print(sample[0], full[0])
    print(len(top_ten(sample) & top_ten(full)))
+   assert round(sample[0], 3) == .531 and round(full[0], 3) == .514
+   assert top_ten(sample) == top_ten(full)
 
-Here site 0 scores about **0.522** in the sample and **0.496** on
-all pairs. Nine sites appear in both top tens. Over 30 samples
-(seeds 2021 through 2050), the median overlap was also nine.
+Site 0 scores about **0.531** in the sample and **0.514** on all
+pairs. The same ten sites appear in both lists. Across 30 samples
+(seeds 2021 through 2050), the median overlap was nine.
 
-When routes tie for the last place among the three, the order of
-neighbors can decide which one gets credit. Even copying a graph
-can change that order. Reuse the same graph and vary the sampling
-seed to measure the effect of sampling alone. See
+When routes tie for the last place among the three, TIGER visits
+neighbors in node order. Keep the graph and its node order fixed and
+vary the seed to isolate the effect of sampling. See
 :ref:`alternative-score-api` for scoring one site or link.
 
 Other sampling methods in the book

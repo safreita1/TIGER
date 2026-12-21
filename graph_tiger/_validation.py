@@ -17,6 +17,10 @@ def nonnegative(value):
     return isinstance(value, Real) and not isinstance(value, bool) and 0 <= value < float('inf')
 
 
+def positive(value):
+    return nonnegative(value) and value > 0
+
+
 def probability(value):
     return nonnegative(value) and value <= 1
 
@@ -27,6 +31,13 @@ def check_seed(seed):
     if not integer(seed) or not 0 <= seed < 2**32:
         raise ValueError('seed must be an integer between 0 and 2**32 - 1')
     return int(seed)
+
+
+def check_trial_seed(trial_seed, seed, trials):
+    """A saved seed identifies one trial, independent of the experiment seed."""
+    if seed is not None or not integer(trials) or trials != 1:
+        raise ValueError('trial_seed replays one trial. Omit seed and use trials=1')
+    return check_seed(trial_seed)
 
 
 def check_trace(trace):

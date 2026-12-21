@@ -376,22 +376,32 @@ class Cascading(Simulation):
         :return: average efficiency over ordered node pairs
         """
 
-        if len(graph) <= 1:
-            return 0
+        return self._efficiencies(graph)[0]
+
+    def _efficiencies(self, graph, reference=None):
+        """Average over current and original endpoints in one traversal. Relays can carry either route."""
+        n = len(graph)
+        m = len(reference) if reference is not None else 0
+        if n <= 1:
+            return 0, 0 if m > 1 else None
 
         graph_ = self._routing_graph(graph)
-        efficiency = 0
+        efficiency = original = 0
 
         dispatch = networkx_backend_kwargs(
             graph_, self.prm['backend'], self.prm['min_gpu_nodes']
         )
         for source, distances in nx.all_pairs_dijkstra_path_length(
                 graph_, weight='distance', **dispatch):
+            included = reference is not None and source in reference
             for target, distance in distances.items():
                 if source != target and distance > 0:
-                    efficiency += 1 / distance
+                    value = 1 / distance
+                    efficiency += value
+                    if included and target in reference:
+                        original += value
 
-        return efficiency / (len(graph) * (len(graph) - 1))
+        return efficiency / (n * (n - 1)), original / (m * (m - 1)) if m > 1 else None
 
     def reset_simulation(self):
         """

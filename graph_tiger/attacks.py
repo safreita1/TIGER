@@ -10,7 +10,7 @@ from graph_tiger._direction import (BETWEENNESS_POLICIES, check_policy, componen
 from graph_tiger._edge_fields import require_undirected, degree_factors, normalized_strength, validated_graph
 from graph_tiger.simulations import Simulation, _attack_budget, _simulation_options
 from graph_tiger._validation import check_backend, check_k, check_seed
-from graph_tiger.measures import _betweenness
+from graph_tiger.measures import _betweenness, _betweenness_samples
 from graph_tiger.graphs import graph_loader
 from graph_tiger.utils import (
     get_adjacency_spectrum,
@@ -25,6 +25,13 @@ def _component_status(original, current, connectivity_kind):
     colors = np.linspace(0.15, 1., len(groups), endpoint=False)
     status = {node: color for group, color in zip(groups, colors) for node in group}
     return [status.get(node, 1.) for node in original]
+
+
+def _check_attack_samples(graph, method, approx):
+    if approx is not None:
+        if method not in BETWEENNESS_POLICIES:
+            raise ValueError('approx requires a betweenness attack')
+        _betweenness_samples(graph, approx, vertex=method.endswith('_node'))
 
 
 def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
@@ -52,8 +59,7 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
     check_backend(backend, min_gpu_nodes)
     seed = check_seed(seed)
     check_k(k)
-    if approx is not None and method not in BETWEENNESS_POLICIES:
-        raise ValueError('approx requires a betweenness attack')
+    _check_attack_samples(graph, method, approx)
     graph, fields = validated_graph(graph, edge_fields)
     if unweighted:
         fields = {}
@@ -381,6 +387,7 @@ def get_node_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     """
     check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
+    _betweenness_samples(graph, approx, vertex=True)
     graph_ = graph.copy()
 
     nodes = []
@@ -576,6 +583,7 @@ def get_edge_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
 
     check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
+    _betweenness_samples(graph, approx)
     top_edges = []
     graph_ = graph.copy()
 

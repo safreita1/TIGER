@@ -183,10 +183,33 @@ The plan protects the same node in all four scenarios. The overall
 score averages the four results. The last line shows the score for
 the first outage alone.
 
-To try a different process, choose its ``start`` value and
-a metric that reads its state. For example, a failed site can pass
-all its load to a neighbor, so counting failures and measuring lost
-load can give different answers.
+A decision before ``start`` can affect which initial conditions are
+possible. In an independent cascade, the seed must still be present
+when the process begins. The search below keeps node 0 as the seed
+and removes node 1 to stop transmission beyond it.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(5)
+   events = [tiger.decision(), tiger.start("independent_cascade", seeds=[0], probability=1),
+             tiger.advance(4)]
+   plan = tiger.optimize(graph, "remove_node", 1, minimize="process", timeline=events)
+   assert plan["actions"][0]["removed_nodes"] == [1]
+   assert tiger.evaluate(graph, plan).scores["active_count"] == 1
+
+A timeline can change both the network and the state of a process.
+Use ``metrics=["process", "reachable_pairs"]`` to track both. For SIS,
+``process`` selects ``infected_count``. For SIR, it selects
+``recovered_count``. See the :ref:`model scores <simulation-names>`
+for the full list. This choice affects only what you measure. A cascade
+still needs a trigger on the timeline.
+
+To track a different outcome, request it by name. For instance, in
+local load sharing use ``lost_load`` to measure the demand that failed
+sites could not transfer.
 
 .. list-table:: Timeline models and useful outcomes
    :name: timeline-models
@@ -262,12 +285,15 @@ one pair in the smaller group and three in the larger. Removing node 0
 eliminates the remaining pair in the smaller group. The events occur in
 order at the same time because no process steps elapse between them.
 
-Use ``result.plot("reachable_pairs")`` to plot the scores. When all events
-occur at the same time, the horizontal axis shows event order. Otherwise
-it shows process time. Use ``trace=True`` for events and process outcomes
-alone. This avoids recomputing graph measures at every step. Process
-outcomes appear once the model starts. Reducers run once on the complete
-history.
+Use ``result.plot("reachable_pairs")`` to plot the scores. All trace
+formats use event order on the horizontal axis when every event occurs
+at the same time. Otherwise the axis shows process time.
+
+Use ``result.plot("process")`` for the :ref:`model score <simulation-names>`.
+A process outcome such as ``infected_count`` is available from the start
+event with any trace format. For a graph measure such as the largest
+component, use ``trace="metrics"`` to record it at every step.
+Reducers run once on the complete history.
 
 Detection and history
 ---------------------

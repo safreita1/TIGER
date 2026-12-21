@@ -9,6 +9,13 @@ below before comparing results with 0.8.0.
 
 ### Experiment API
 
+* Exclude relay endpoints from Crucitti's `original_pair_efficiency` while allowing routes through relays. Plan replay checks the edge attributes used for each competing message.
+* Skip decisions that remove a required seed before a process starts. Node maps can cover the original or operating population. Unknown seeds remain input errors.
+* Compare integer objectives exactly. Check betweenness sample counts even for zero budgets. Use `plot("process")` for the model score. Simultaneous events use event order in every trace format.
+* Use `metrics="process"` to request the timeline model's default score or optimize it with `maximize="process"` or `minimize="process"`. Existing defaults and saved result labels are preserved.
+* Replay an evaluation with `trial_seed`. Graph discovery reports applicable targets, required inputs and connectivity restrictions. Timeline details omit standalone attack budgets.
+* Break shortest-route ties using node order across direct calculations, simulations and plans. Results can change for tied routes. Explicit routes retain their supplied priority.
+* Check candidate lists at zero budget and reject Boolean capacities and scenario weights. Plot node counts by default even when a recorded score is labeled `nodes`.
 * Record graph measures at each event with `trace="metrics"`. Simulation results report final standard errors. Use `keep_trials=True` to retain curves and `trial_seed` to repeat a realization.
 * Check node capacities and threshold attributes on plan replay. Validate seeds, tracing, search settings and floors before execution. Simulation discovery accepts `edge_fields` and reports default attack budgets. Omitted budgets fit the available targets.
 * Six measure variants now use options on the base measure. For example, use `tiger.measure(graph, "number_spanning_trees", log=True)` for the logarithm of the tree count. Use `laplacian="normalized"` for `algebraic_connectivity`, `relative=True` for `spectral_gap`, `normalized=True` for `largest_connected_component` or `reachable_pairs`, and `source` and `target` for `effective_resistance`. Saved plans keep their original result labels.

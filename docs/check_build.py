@@ -258,7 +258,9 @@ def check_api(root, pages):
     models.update(graph_tiger.get_simulations(timeline=True, details=True))
     assert column(catalog, 2) == set(models)
     for row in catalog.select('tbody tr'):
-        _, key, score, roles = [cell.get_text(strip=True) for cell in row.select('td')]
+        where, key, score, roles = [cell.get_text(strip=True) for cell in row.select('td')]
+        assert models[key]['timeline'] == (where in ('Either', 'Timeline only'))
+        assert models[key]['standalone'] == (where in ('Either', 'Standalone only'))
         assert score == (models[key]['default_output'] or '—')
         assert roles == (', '.join(models[key]['edge_roles']) or '—')
 

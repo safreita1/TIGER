@@ -4,7 +4,7 @@ from inspect import Parameter, signature
 
 from graph_tiger._direction import discovery_graph, policy_details
 from graph_tiger._metrics import labeled_measure, measure_details, selections
-from graph_tiger._validation import check_seed, integer
+from graph_tiger._validation import check_trial_seed, integer
 from graph_tiger.measures import run_measure
 
 
@@ -33,7 +33,7 @@ def get_measures(graph=None, target='all', *, details=False, **options):
     keys = get_measures(graph=graph, target=target, **options)
     directed = graph.is_directed() if graph is not None else options.get('directed', False)
     fields = options.get('edge_fields')
-    return _discover(keys, details, lambda key: measure_details(key, directed, fields))
+    return _discover(keys, details, lambda key: measure_details(key, directed, fields, target))
 
 
 def get_attacks(graph=None, target='all', *, details=False, **options):
@@ -45,7 +45,8 @@ def get_attacks(graph=None, target='all', *, details=False, **options):
 def get_defenses(graph=None, target='all', *, details=False, **options):
     """List defense policies for nodes, edges or both."""
     from graph_tiger.defenses import get_defense_methods
-    return _discover(get_defense_methods(graph=graph, target=target, **options), details, policy_details)
+    keys = get_defense_methods(graph=graph, target=target, **options)
+    return _discover(keys, details, lambda key: policy_details(key, options.get('edge_fields')))
 
 
 def get_generators(*, details=False):
@@ -63,7 +64,7 @@ def get_generators(*, details=False):
 def get_datasets(*, details=False):
     """List the empirical network keys used by load_graph."""
     from graph_tiger.graphs import datasets, _DIRECTED_DATASETS
-    return _discover(datasets, details, lambda key: dict(directed=key in _DIRECTED_DATASETS))
+    return _discover(datasets, details, lambda key: dict(directed=key in _DIRECTED_DATASETS, required=()))
 
 
 def get_simulations(graph=None, *, timeline=False, details=False, edge_fields=None):
@@ -80,7 +81,7 @@ def get_simulations(graph=None, *, timeline=False, details=False, edge_fields=No
     elif fields and not timeline:
         # Timelines can use weights for other events and measures.
         models.pop('lateral_movement')
-    return _discover(sorted(models), details, lambda key: _simulation_details(key, graph))
+    return _discover(sorted(models), details, lambda key: _simulation_details(key, graph, timeline))
 
 
 def attack(method, budget=1, **options):
@@ -181,17 +182,26 @@ class Result(dict):
         history = self.history(case, trial)
         xlabel = 'Step'
         if 'curve' in self:
-            if metric is not None and metric not in self.scores:
+            if metric not in (None, 'process') and metric not in self.scores:
                 raise ValueError('unknown simulation output')
             metric = next(iter(self.scores))
             x, y = range(len(history)), history
         else:
-            metric = metric or 'nodes'
             x = [frame['time'] for frame in history]
-            if 'scores' in history[0] and x[0] == x[-1]:
+            if x[0] == x[-1]:
                 x, xlabel = range(len(history)), 'Event'
-            y = [frame.get('scores', {}).get(metric, frame[metric] if metric in ('nodes', 'edges')
-                                            else frame['outcomes'].get(metric)) for frame in history]
+            if metric == 'process' and not any(metric in frame.get('scores', {}) for frame in history):
+                from graph_tiger.simulations import _timeline_output
+
+                metric = _timeline_output(frame['event'] for frame in history)
+            if metric is not None and any(metric in frame.get('scores', {}) for frame in history):
+                y = [frame['scores'].get(metric) for frame in history]
+                if metric in ('nodes', 'edges', 'time'):
+                    metric += ' (score)'
+            else:
+                metric = metric or 'nodes'
+                y = [frame[metric] if metric in ('nodes', 'edges', 'time') else frame['outcomes'].get(metric)
+                     for frame in history]
             if all(value is None for value in y):
                 raise ValueError('select nodes, edges or a recorded outcome, or request trace="metrics"')
         if ax is None:
@@ -201,7 +211,7 @@ class Result(dict):
         return ax
 
 
-def evaluate(graph, plan=None, metrics=None, scenarios=..., *, timeline=None, **options):
+def evaluate(graph, plan=None, metrics=None, scenarios=..., *, timeline=None, trial_seed=None, **options):
     """Replay the saved objective and scenarios. Explicit scenarios=None evaluates without outages."""
     from graph_tiger.evaluation import evaluate
 
@@ -222,7 +232,8 @@ def evaluate(graph, plan=None, metrics=None, scenarios=..., *, timeline=None, **
         scenarios = None
     if (scenarios is not None or timeline is not None) and not metadata.get('aggregate'):
         options.setdefault('aggregate', 'mean')
-    return Result(evaluate(graph, plan, metrics=metrics, scenarios=scenarios, timeline=timeline, **options))
+    return Result(evaluate(graph, plan, metrics=metrics, scenarios=scenarios, timeline=timeline,
+                           trial_seed=trial_seed, **options))
 
 
 def simulate(graph, model, *, keep_trials=False, trial_seed=None, **options):
@@ -233,11 +244,10 @@ def simulate(graph, model, *, keep_trials=False, trial_seed=None, **options):
     if not isinstance(keep_trials, bool):
         raise TypeError('keep_trials must be a boolean')
     if trial_seed is not None:
-        if 'seed' in options or options.get('trials', options.get('runs', 1)) != 1:
-            raise ValueError('trial_seed replays one trial. Omit seed and use trials=1')
+        trials = options.get('trials', options.get('runs', 1))
+        options['_trial_seed'] = check_trial_seed(trial_seed, options.get('seed'), trials)
         if 'runs' not in options:
             options['trials'] = 1
-        options['_trial_seed'] = check_seed(trial_seed)
 
     cls = _models().get(model)
     if cls is None:

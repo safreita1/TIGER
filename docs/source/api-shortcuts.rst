@@ -18,9 +18,9 @@ Networks and measures
   ``target="edge"`` to narrow the results.
 * All six :doc:`discovery functions <capability-discovery>` accept
   ``details=True``. The result maps names to descriptions. ``directed``
-  indicates support for directed graphs. Generators, measures and models
-  list their required arguments in ``required``. Measures and policies give
-  their ``target`` and ``edge_roles``. For policies, ``recalculate`` indicates
+  indicates support for directed graphs. ``required`` lists the arguments
+  you need to supply. Measures and policies give the selected ``target``,
+  all supported ``targets`` and ``edge_roles``. For policies, ``recalculate`` indicates
   whether you can update the ranking after each removal. Pass the same
   ``edge_fields`` you will use in the calculation. For instance, with
   conductances mapped, ``relative_conductance`` requires a common
@@ -140,11 +140,12 @@ With ``details=True``, ``standalone`` and ``timeline`` give both options for eac
 measure can read additional weights. For ``coupled``, supply at least
 one of the arguments in ``one_of`` (``dependencies`` or ``solver``).
 For ``linear_threshold``, pass ``threshold`` if the nodes lack that attribute.
-``default_output`` identifies the standalone score before normalization.
-It is ``None`` for the timeline-only ``coupled`` model. ``outcomes`` lists
-the model's built-in timeline metrics. Use ``metrics`` to select them
-explicitly. By default, evaluation reports the largest connected component,
-or ``reached`` for directed lateral movement.
+For lateral movement on a single node, specify ``source``.
+
+The table shows the score each model records by default in ``simulate``.
+On a timeline, request that score with ``metrics="process"`` in ``evaluate``.
+The result uses the name in the table, available as ``default_output`` in
+discovery. For other built-in process scores, check ``outcomes``.
 
 .. simulation-table::
 
@@ -193,8 +194,8 @@ Use ``attack_budget=1`` to trigger a single failure. A standalone defense
 starts with zero attacks and zero defenses. Set ``defense_budget`` to act.
 
 A zero budget gives a baseline with that intervention disabled. TIGER
-checks policy names even at zero and warns when you explicitly select
-an attack or defense with a zero budget. Use ``attack=None`` or
+checks policy names and betweenness sample counts even at zero, and warns
+when you explicitly select a disabled policy. Use ``attack=None`` or
 ``defense=None`` to disable a policy without selecting a method.
 In an epidemic simulation the intervention budget is ``k``. Setting it to
 zero also disables the selected intervention.
@@ -226,10 +227,22 @@ step when transmission is certain and no one recovers.
    graph = nx.path_graph(4)
    events = [tiger.start("SIS", infected=[0], transmission=1, recovery=0),
              tiger.advance(2)]
-   result = tiger.evaluate(graph, timeline=events, metrics="infected_count", trace="graph")
-   assert result.scores["infected_count"] == 3
+   result = tiger.evaluate(graph, timeline=events, metrics=["process", "reachable_pairs"],
+                           trace="graph")
+   assert result.scores == {"infected_count": 3, "reachable_pairs": 6}
    assert result.history()[-1]["time"] == 2
    assert len(result.graph()) == 4
+
+Here the infection spreads while all six node pairs remain connected.
+Omitting ``metrics`` reports the largest connected component for this
+timeline. Directed lateral movement defaults to ``reached``. Evaluating
+a saved plan uses its objective.
+
+You can also use ``maximize="process"`` or ``minimize="process"`` with a
+decision on the timeline. All scenarios must have the same model score.
+For different scores or a ``coupled`` process, choose a common metric
+explicitly. An existing measure label or reducer named ``process``
+retains its meaning.
 
 For several timelines, pass ``scenarios=[{"timeline": events}, ...]``
 in place of ``timeline``. See :ref:`timeline-results` for available
@@ -264,10 +277,12 @@ Crucitti always reports network efficiency.
   scenarios, read ``result.case(i).standard_error`` for each
   repeated experiment.
 * ``result.plot()`` returns Matplotlib axes for the mean curve or the
-  number of nodes in an evaluation trace. Choose ``metric="edges"``,
-  a process outcome such as ``"infected_count"`` or a measure recorded
-  with :ref:`trace="metrics" <metric-history>`.
-  Supply ``case`` and ``trial`` as for history, and ``ax`` to reuse axes.
+  number of nodes in an evaluation trace. Use ``result.plot("process")``
+  for the model score, or select a recorded outcome by name. For graph
+  scores, request :ref:`trace="metrics" <metric-history>` when evaluating.
+  If you label a score ``nodes``, ``plot("nodes")`` selects that score
+  and ``plot()`` still counts nodes. Supply ``case`` and ``trial`` as for
+  history, and ``ax`` to reuse axes.
 
 .. _trial-replay:
 
@@ -293,13 +308,37 @@ two trials, ``standard_error`` estimates the uncertainty in that mean.
    replay = tiger.simulate(graph, "SIR", trial_seed=run.seed, **settings)
    assert replay.history() == run.history()
 
-Use ``seed`` to repeat an experiment. Use ``trial_seed`` alone to repeat
-one saved simulation trial with the same graph, model and settings.
-Seeds are integers from 0 through 4,294,967,295. Trial order is independent
-of worker count.
+Use ``seed`` to repeat the experiment. Use ``trial_seed`` alone to repeat
+one trial with the same graph and settings. Seeds are integers from
+0 through 4,294,967,295. Trial order is independent of worker count.
 
-Evaluation draws a seed for each scenario and trial. To reproduce a sampled
-measure on the same graph, pass ``result.trial(i).seed`` as the ``seed``
-to ``tiger.measure``. To reproduce a process started on a timeline without
-other events, pass that seed as ``seed`` to ``simulate`` with ``trials=1``.
-The process then initializes its own random stream.
+``evaluate`` records each trial seed automatically. Replaying the entire
+timeline repeats the random events leading up to the final score.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(8)
+   model = dict(infected=[0], transmission=.6, recovery=.1)
+   events = [tiger.start("SIR", **model), tiger.advance(12)]
+   settings = dict(timeline=events, metrics="process", trace="metrics")
+   result = tiger.evaluate(graph, trials=10, seed=7, **settings)
+   run = result.trial(2)
+   replay = tiger.evaluate(graph, trial_seed=run.seed, **settings)
+   assert replay.scores == run.scores
+   assert replay.history() == run.history()
+
+   direct = tiger.simulate(graph, "SIR", seed=run.seed, steps=12, trials=1, **model)
+   assert direct.scores == run.scores
+
+A timeline trial includes every event. Its seed initializes the process,
+which then draws its own simulation seed. For a timeline with just
+``start`` and ``advance``, the last two lines compare the process with
+a single standalone run using the same initial conditions. Use
+``trial_seed`` to replay a trial through the function that recorded it.
+
+For multiple scenarios, select the original scenario with ``scenarios=cases[i]``
+and its seed with ``result.trial(j, case=i).seed``. To reproduce a sampled
+measure on the same graph, pass the trial seed as ``seed`` to ``tiger.measure``.

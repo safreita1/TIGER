@@ -70,9 +70,13 @@ plans can only check the topology and node order. If a saved plan used
 a former name for a measure variant, replay applies the corresponding
 options and keeps the original result label.
 
-New plans also check the attributes used for node capacities and linear
-thresholds. A change to one of those values can change the result even
-when every edge stays in place. To test the same edits on changed inputs,
+New plans also check node capacities, linear thresholds and the edge
+attributes that set each message's transmission probability in a competitive
+cascade. For example, ``probability={1: "red", 2: "blue"}`` makes replay
+check both ``red`` and ``blue`` on every edge. Older plans can only check
+the inputs recorded when they were created.
+
+To test the same edits on changed inputs,
 pass ``{"actions": plan["actions"]}`` and supply the new experiment settings.
 TIGER cannot infer the attributes read by a custom callback.
 
@@ -88,7 +92,19 @@ or callback. Keep callbacks deterministic. For a directed graph the
 arguments are source and target, in that order. Pass ``edge_attributes``
 again to change the assumptions for links created by the timeline.
 
-The default score is the largest component,
+For a timeline, ``metrics="process"`` selects the model's
+:ref:`default score <simulation-names>`. Use ``maximize="process"`` or
+``minimize="process"`` to optimize that score. The plan stores its
+resolved name. Each scenario must supply the same score. In joint
+search, ``floors={"process": 1}`` requires that score to be at least
+one in every scenario.
+
+Use ``seed`` to repeat all trials or ``trial_seed`` to
+:ref:`replay one trial <trial-replay>` of one scenario. A trial seed
+overrides the plan's saved seed and trial count. Omit ``seed`` and
+leave ``trials`` unset or set it to one.
+
+Without an explicit selection or saved objective, the usual score is the largest component,
 using weak connectivity on a directed graph. Set ``connectivity_kind="strong"``
 to use mutually reachable groups for component scores, ``connectivity``
 constraints and ``disconnected`` observations. A plan retains that choice
@@ -168,12 +184,23 @@ to repeat the same disruptions. An empty iterator during replay raises
 an error because a consumed outage list could otherwise look like an
 intact network. Use ``[]`` for a deliberately empty list of failures.
 
-Choose the process in ``start`` and request a score that reads its
-state. For example, two outages can remove the same number of sites
-yet lose different amounts of work. In that case, follow ``lost_load``.
+A process starts on the network that exists at the ``start`` event.
+An unknown seed is an input error. If an earlier decision removes a
+required infection or influence seed, ``evaluate`` rejects that decision.
+``optimize`` skips it and continues with the remaining candidates.
+
+For ``initial_state``, ``threshold``, ``initial_load`` and ``capacities``,
+you can supply a mapping for all original nodes or just the operating
+nodes. Every operating node needs a value. A voter model also needs
+at least one node in the tracked state when it starts.
+
+Choose a score that measures the outcome of interest. For example, two
+outages can remove the same number of sites yet lose different amounts
+of work. In that case, follow ``lost_load``.
 
 * ``motter_lai`` fixes each capacity at (1 + ``r``) times its starting load.
-  ``crucitti`` also reports ``network_efficiency`` for weighted routes.
+  In ``crucitti``, ``network_efficiency`` averages over current nodes.
+  ``original_pair_efficiency`` uses the :ref:`original endpoints <original-pair-efficiency>`.
 * ``local_load_sharing`` accepts ``initial_load``, ``capacities``,
   ``allocation``, ``beta`` and ``overload_tolerance``. The last defaults to
   zero. A positive value multiplies the larger of one and capacity in
@@ -251,6 +278,10 @@ Each explicit timeline must contain one ``decision`` event, even if the
 budget is zero or no candidates are available. Set ``at`` to require a
 particular name. See :doc:`timelines` for an example.
 
+A zero budget still checks any candidate list you supply. TIGER checks
+the form of each action up front. Whether the action can be applied
+depends on which nodes and edges are available at the decision.
+
 All three rewiring modes accept directed graphs. A replacement
 exchanges one arc for another. A fixed-endpoint edit preserves the
 source or the target in the same position. A degree-preserving swap
@@ -306,6 +337,11 @@ name for a partial. A callable instance defaults to its class name.
 * ``metadata`` records the search method, seed, restrictions, number of
   evaluations and numerical options. Interpret ``optimal`` only within
   the candidate pool and constraints actually searched.
+
+The optimizer compares integer scores exactly. A change of one unit can
+matter even for a large total. For floating-point scores, differences
+within a relative tolerance of ``1e-12`` count as ties. Log spanning tree
+scores also allow for rounding near zero. Ties retain candidate order.
 
 For unrestricted unit-cost edits with ``connectivity="require"``, joining
 :math:`c` undirected or weakly connected components needs at least :math:`c-1` new
@@ -380,7 +416,8 @@ to which change you intend.
   action before starting a process. Reference populations exclude relays.
 * ``attributes`` is a list of dictionaries in the order of ``added``.
   ``capacity`` holds triples of endpoints and a positive increment to
-  an existing link capacity. ``repaired`` restores a previously failed
+  an existing link capacity. Both the original and updated capacity
+  must be finite, nonnegative numbers. ``repaired`` restores a previously failed
   edge and its attributes if both endpoints survive.
   ``repaired_nodes`` restores failed sites and their surviving incident links.
   A running built-in process can restore its original sites. Independently failed links require their own

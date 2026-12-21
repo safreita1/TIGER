@@ -30,7 +30,7 @@ class SimulationTable(Directive):
         models = get_simulations(details=True)
         models.update(get_simulations(timeline=True, details=True))
         html = ['<table class="support-table" id="simulation-models">',
-                '<thead><tr><th>Where to run</th><th>Model</th><th>Default standalone score</th>'
+                '<thead><tr><th>Where to run</th><th>Model</th><th>Default score</th>'
                 '<th>Edge roles</th></tr></thead><tbody>']
         for key, info in sorted(models.items()):
             label = 'Either' if info['timeline'] else 'Standalone only'

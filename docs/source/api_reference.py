@@ -70,7 +70,7 @@ COMMON = {
 # The package supports Python versions without type hints on these functions.
 TYPES = {
     'NetworkX graph': 'graph reference',
-    'int': ('n m k q dim size count runs steps step seed i block_size distance_block_size '
+    'int': ('n m k q dim size count runs steps step seed trial_seed i block_size distance_block_size '
             'min_gpu_nodes max_tries swaps limit k_a k_d attack_approx hops failures budget '
             'hubs peers beam_width trials trial max_evaluations probes modes minimum_degree per_end '
             'retirement_cap case offset fa_iter'),

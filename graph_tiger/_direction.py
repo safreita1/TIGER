@@ -42,7 +42,7 @@ def policy_method(name, recalculate=False):
     return method
 
 
-def policy_details(name):
+def policy_details(name, fields=None):
     method = policy_method(name)
     roles = ()
     if method in BETWEENNESS_POLICIES:
@@ -50,7 +50,9 @@ def policy_details(name):
     elif (method in DEGREE_POLICIES | RANK_POLICIES | PERRON_POLICIES | {'ns_node'}
           and name not in ('degree', 'edge_degree_product') and not method.endswith('_line_edge')):
         roles = ('strength',)
-    return dict(target='node' if method.endswith('_node') else 'edge', edge_roles=roles,
+    target = 'node' if method.endswith('_node') else 'edge'
+    required = ('edge_attributes',) if fields and method.startswith(('add_edge', 'rewire_edge')) else ()
+    return dict(target=target, targets=(target,), required=required, edge_roles=roles,
                 directed=method not in UNDIRECTED_POLICIES, recalculate=method in RECALCULATED)
 
 

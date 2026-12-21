@@ -20,6 +20,11 @@ The ``Attack`` class records a score after any advance defense and
 then after each removal attempt. A protected target can leave the
 score unchanged. The :doc:`attack guide <attacks>` explains how each rule selects its next target.
 
+For sampled betweenness, ``attack_samples`` counts source nodes. Use
+``approx`` in ``run_attack_method``. Supply a positive integer, with at
+least two sources for sampled node betweenness. Omit the setting to use
+all sources. TIGER validates it even for a zero attack budget.
+
 For :ref:`weighted rankings <edge-weight-roles>`, ``weighted_degree`` uses
 ``strength`` and shortest-path betweenness uses ``distance``. The
 :doc:`attack tutorial <tutorial-removals>` compares fixed and recalculated

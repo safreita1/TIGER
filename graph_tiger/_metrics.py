@@ -135,7 +135,11 @@ _EDGE_ROLES.update(available_capacity_fraction=('capacity',), core_number=(), ve
                    edge_score=('distance', 'strength'))
 
 
-def measure_details(label, directed=False, fields=None):
+def measure_targets(label):
+    return SCALAR_TARGETS.get(label, (TARGETS.get(label, SELECTORS.get(label, 'graph')),))
+
+
+def measure_details(label, directed=False, fields=None, selected=None):
     """Describe the inputs to measure(), including vector defaults and named variants."""
     name, defaults = ALIASES.get(label, (label, {}))
     target = TARGETS.get(label)
@@ -152,10 +156,11 @@ def measure_details(label, directed=False, fields=None):
     roles = _EDGE_ROLES.get(label, _EDGE_ROLES.get(name, ()))
     # Evaluation supplies the intact graph and needs one scalar per trial.
     scalar = [key for key in required if key != 'reference']
-    info = dict(target=target or SELECTORS.get(label, 'graph'), required=tuple(required),
+    targets = measure_targets(label)
+    info = dict(target=selected if selected in targets else targets[0], targets=targets, required=tuple(required),
                 directed=label in DIRECTED, edge_roles=roles)
-    if name in SCALAR_TARGETS:
-        info['scalar_one_of'] = SCALAR_TARGETS[name]
+    if len(targets) > 1:
+        info['scalar_one_of'] = targets
     elif target:
         scalar.append(target)
     info['scalar_required'] = tuple(scalar)

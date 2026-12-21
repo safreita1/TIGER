@@ -4,6 +4,7 @@ import sys
 from collections.abc import Mapping
 from numbers import Integral, Real
 
+import networkx as nx
 import numpy as np
 
 
@@ -69,6 +70,19 @@ def validated_graph(graph, edge_fields):
                     result = graph.copy()
                 result[u][v].update(checked)
     return result, fields
+
+
+def routing_graph(graph):
+    """Visit neighbors in node order, even after NetworkX rebuilds adjacency lists."""
+    if graph.is_multigraph():
+        raise nx.NetworkXNotImplemented('routes require a simple graph')
+    directed = graph.is_directed()
+    ordered = nx.DiGraph() if directed else nx.Graph()
+    ordered.add_nodes_from(graph)
+    rank = {node: i for i, node in enumerate(graph)}
+    ordered.add_edges_from((u, v, graph[u][v]) for u in graph for v in sorted(graph[u], key=rank.get)
+                           if directed or rank[u] <= rank[v])
+    return ordered
 
 
 def attribute_source(edge_attributes, fields, directed=False):

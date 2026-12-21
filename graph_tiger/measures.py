@@ -129,12 +129,15 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     return _run_score(graph, name, options, fields, backend, seed, raw, reference, {}, timeout, errors)
 
 
+_REQUIRES_CONNECTED = {'diameter', 'average_distance'}
+
+
 def _run_score(graph, measure, options, fields, backend, seed, raw, reference, cache, timeout, errors=None):
     from graph_tiger._metrics import calculate
 
     if reference is not None:
         # Observations record undefined scores without interrupting later steps.
-        if measure in ('diameter', 'average_distance') and (not graph or not fully_connected(graph)):
+        if measure in _REQUIRES_CONNECTED and (not graph or not fully_connected(graph)):
             return None
     args = graph, measure, options, fields, backend, seed, raw, reference, cache
     executor = None if timeout is None else ThreadPoolExecutor(max_workers=1)
@@ -285,13 +288,15 @@ def get_measures(include_options=False, directed=False, target=None, graph=None,
     if not isinstance(include_options, bool):
         raise TypeError('include_options must be a boolean')
     from graph_tiger._direction import _connected_support, discovery_graph
-    from graph_tiger._metrics import DIRECTED, SCALAR_TARGETS, SELECTORS, TARGETS, names
+    from graph_tiger._metrics import DIRECTED, SELECTORS, measure_targets, names
     if target not in (None, 'node', 'edge', 'graph', 'all'):
         raise ValueError('target must be node, edge, graph or all')
     graph, fields, directed = discovery_graph(graph, edge_fields, directed)
     full = include_options or target is not None or graph is not None
     keys = sorted(names()) if full else list(measures)
     if graph is not None:
+        if not graph or not fully_connected(graph):
+            keys = [key for key in keys if key not in _REQUIRES_CONNECTED]
         if directed and not _connected_support(graph, fields.get('strength')):
             keys.remove('eigenvector')
         if 'capacity' not in fields:
@@ -299,8 +304,7 @@ def get_measures(include_options=False, directed=False, target=None, graph=None,
     if full and not include_options:
         keys = [key for key in keys if key not in SELECTORS]
     if target not in (None, 'all'):
-        keys = [key for key in keys if TARGETS.get(key, SELECTORS.get(key, 'graph')) == target
-                or target in SCALAR_TARGETS.get(key, ())]
+        keys = [key for key in keys if target in measure_targets(key)]
     return [name for name in keys if not directed or
             (name in DIRECTED and (full or name != 'number_spanning_trees'))]
 

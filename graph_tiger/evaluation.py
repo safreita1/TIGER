@@ -1,6 +1,6 @@
 """Replay graph decisions and compare outcomes on matched scenarios."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from copy import deepcopy
 from functools import partial
@@ -20,11 +20,11 @@ from graph_tiger.defenses import get_defense_category, run_defense_method
 from graph_tiger.edge_manipulation import _apply_edge_edit
 from graph_tiger.measures import _run_score
 from graph_tiger._metrics import DEMAND, ROUTES, labeled_measure, names, prepare, saved_options, selections
-from graph_tiger.service import _positive, _trips
-from graph_tiger.simulations import _models, _parameters, _PROCESS_OUTPUTS
+from graph_tiger.service import _trips
+from graph_tiger.simulations import _models, _parameters, _process_metric, _PROCESS_OUTPUTS
 from graph_tiger.structure import _binary_connectivity
 from graph_tiger.utils import _items
-from graph_tiger._validation import check_seed, check_trace, integer, probability
+from graph_tiger._validation import check_seed, check_trace, check_trial_seed, integer, positive, probability
 
 
 class _Infeasible(ValueError):
@@ -66,21 +66,25 @@ def _callback_copy(value, graph):
     return deepcopy(value, {id(node): node for node in graph})
 
 
-def _node_fields(scenarios, measure_options):
-    """Only fingerprint node attributes read by built-in measures and processes."""
-    keys = {options['node_capacity'] for options in (measure_options or {}).values()
-            if isinstance(options, dict) and options.get('node_capacity') is not None}
-    cases = [scenarios] if isinstance(scenarios, dict) else scenarios or []
+def _input_fields(cases, measure_options):
+    """Collect attributes read outside the shared edge_fields mapping."""
+    nodes = {options['node_capacity'] for options in (measure_options or {}).values()
+             if isinstance(options, dict) and options.get('node_capacity') is not None}
+    edges = set()
     for case in cases:
         for event in case.get('timeline', []):
             if event.get('start') == 'linear_threshold':
                 key = event.get('threshold', 'threshold')
                 if isinstance(key, str):
-                    keys.add(key)
-    return tuple(sorted(keys, key=repr))
+                    nodes.add(key)
+            elif event.get('start') == 'competitive_cascade':
+                rates = event.get('probability')
+                if isinstance(rates, Mapping):
+                    edges.update(key for key in rates.values() if isinstance(key, str))
+    return tuple(sorted(nodes, key=repr)), tuple(sorted(edges))
 
 
-def _fingerprint(graph, edge_fields=None, legacy=False, node_fields=()):
+def _fingerprint(graph, edge_fields=None, legacy=False, node_fields=(), extra_edges=()):
     """Include the traversal order used by seeded edge draws and tie breaks."""
 
     order = {v: i for i, v in enumerate(graph)}
@@ -88,7 +92,7 @@ def _fingerprint(graph, edge_fields=None, legacy=False, node_fields=()):
     if legacy:
         edges.sort()
     fields = edge_fields or {}
-    keys = sorted(set(fields.values()) | {fields.get('capacity', 'capacity')})
+    keys = sorted(set(fields.values()) | set(extra_edges) | {fields.get('capacity', 'capacity')})
     nodes = list(graph)
     edges = [(i, j, tuple(graph[nodes[i]][nodes[j]].get(key) for key in keys)) for i, j in edges]
     topology = (tuple(graph), edges)
@@ -111,23 +115,43 @@ def _validate_graph(graph, edge_fields, scenarios, connectivity_kind, measure_op
     return graph, fields, scenarios, measure_options
 
 
+def _check_action(action):
+    """Check the action itself before testing availability at the decision."""
+    allowed = {'removed_nodes', 'removed', 'added', 'cost', 'protected_nodes', 'protected_edges', 'capacity',
+               'attributes', 'relays', 'repaired', 'repaired_nodes', 'blocked_nodes', 'blocked_edges', 'monitors'}
+    if not isinstance(action, Mapping) or set(action) - allowed or not any(
+            action.get(k) for k in allowed - {'cost', 'attributes'}):
+        raise ValueError('unknown or empty plan action')
+    for key in action.keys() - {'cost'}:
+        _items(action[key], key, key in ('added', 'removed', 'repaired', 'protected_edges', 'blocked_edges'))
+    if not integer(action.get('cost', 1)) or action.get('cost', 1) <= 0:
+        raise ValueError('action cost must be a positive integer')
+    if any(not positive(amount) for _, _, amount in action.get('capacity', [])):
+        raise ValueError('provide a positive capacity increment')
+    if any(u == v for u, v in action.get('added', [])):
+        raise ValueError('added edges must be distinct nonedges')
+
+
+def _update_capacity(data, fields, *, fraction=1, increment=0):
+    """Validate the original and updated limit, including an implicit capacity field."""
+    key = fields.get('capacity', 'capacity')
+    if key not in data:
+        raise ValueError('a capacity change requires an existing capacity')
+    roles = fields if 'capacity' in fields else dict(fields, capacity=key)
+    original = validate_data(data, roles)[key]
+    data[key] = original * native_number(fraction) + native_number(increment)
+    validate_data(data, roles)
+
+
 def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=None, state=None, connectivity_kind='weak'):
     """Commit edits to a private working copy, checking whole-action feasibility."""
 
     if connectivity not in ['allow', 'preserve', 'require']:
         raise ValueError('unknown connectivity rule')
     fields = edge_fields or {}
-    capacity = fields.get('capacity', 'capacity')
     edge_key = tuple if graph.is_directed() else frozenset
     for action in _items(actions, 'actions'):
-        allowed = {'removed_nodes', 'removed', 'added', 'cost', 'protected_nodes', 'protected_edges',
-                   'capacity', 'attributes', 'relays', 'repaired', 'repaired_nodes', 'blocked_nodes', 'blocked_edges', 'monitors'}
-        if set(action) - allowed or not any(action.get(k) for k in allowed - {'cost', 'attributes'}):
-            raise ValueError('unknown or empty plan action')
-        for key in action.keys() - {'cost'}:
-            _items(action[key], key, key in ('added', 'removed', 'repaired', 'protected_edges', 'blocked_edges'))
-        if not integer(action.get('cost', 1)) or action.get('cost', 1) <= 0:
-            raise ValueError('action cost must be a positive integer')
+        _check_action(action)
         nodes = action.get('removed_nodes', [])
         removed = action.get('removed', [])
         added = action.get('added', [])
@@ -178,14 +202,9 @@ def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=Non
         for (u, v), data in zip(added, attributes):
             graph[u][v].update(validate_data(data, fields))
         for u, v, amount in action.get('capacity', []):
-            if not _positive(amount):
-                raise ValueError('provide a positive capacity increment')
             if not graph.has_edge(u, v):
                 raise _Infeasible('capacity requires an operating edge')
-            if capacity not in graph[u][v]:
-                raise ValueError('an upgrade requires an existing capacity')
-            graph[u][v][capacity] = native_number(graph[u][v][capacity]) + native_number(amount)
-            validate_data(graph[u][v], fields)
+            _update_capacity(graph[u][v], fields, increment=amount)
         for key in ['blocked_nodes', 'blocked_edges', 'monitors']:
             for item in action.get(key, []):
                 edge = key == 'blocked_edges'
@@ -316,8 +335,8 @@ class _Coupling:
             minimum = rule.get('minimum', 1)
             delay = rule.get('delay', 0)
             if (not weights or len(weights) != len(providers) or rule['target'] in weights
-                    or not set(weights) <= reference or not all(map(_positive, weights.values()))
-                    or not _positive(minimum) or minimum > math.fsum(weights.values())
+                    or not set(weights) <= reference or not all(map(positive, weights.values()))
+                    or not positive(minimum) or minimum > math.fsum(weights.values())
                     or not integer(delay) or delay < 0):
                 raise ValueError('invalid support providers, minimum or delay')
             self.rules.append((rule['target'], weights, minimum, delay))
@@ -349,6 +368,36 @@ class _Coupling:
                 raise ValueError('provide named finite solver outcomes')
             self.outcomes = {'solver_' + k: native_number(v) for k, v in outcomes.items()}
         return nodes, edges
+
+
+def _initial_inputs(graph, known, options):
+    """Distinguish an unknown seed from one removed before the process starts."""
+    model = options['start']
+    seeds = []
+    if model in ('SIS', 'SIR') and options.get('infected') is not None:
+        seeds = _items(options['infected'], 'infected')
+    elif model in ('independent_cascade', 'linear_threshold') and options.get('seeds') is not None:
+        seeds = _items(options['seeds'], 'seeds')
+    elif model == 'competitive_cascade' and options.get('message_seeds'):
+        groups = options['message_seeds'].values()
+        seeds = chain.from_iterable(_items(group, 'message seeds') for group in groups)
+    required = set(seeds)
+    if not required <= known:
+        raise ValueError('initial infection or influence seeds must belong to the network')
+    if not required.issubset(graph):
+        raise _Infeasible('initial infection or influence seeds require operating nodes')
+
+    # Accept a map for the initial network or just the sites still operating.
+    if len(graph) == len(known):
+        return
+    for key in ('initial_state', 'threshold', 'initial_load', 'capacities'):
+        values = options.get(key)
+        if isinstance(values, Mapping) and set(values) == known:
+            options[key] = {v: values[v] for v in graph}
+            if key == 'initial_state':
+                tracked = options.get('tracked_state', 1)
+                if tracked in values.values() and tracked not in options[key].values():
+                    raise _Infeasible('no operating node has the tracked initial state')
 
 
 def _start_process(graph, event, seed, backend, fields, reference):
@@ -388,10 +437,6 @@ def _start_process(graph, event, seed, backend, fields, reference):
         _parameters(options, Diffusion._aliases)
         if set(options) - {'infected', 'b', 'c', 'd'}:
             raise ValueError('unknown epidemic option')
-        if options.get('infected') is not None:
-            options['infected'] = set(_items(options['infected'], 'infected'))
-            if not options['infected'] <= set(graph):
-                raise _Infeasible('initial infection requires operating nodes')
         process = Diffusion(graph, **common, **options)
         process.peak_infected = len(process.infected)
         return process
@@ -454,7 +499,7 @@ def _population(graph, **counts):
     return values
 
 
-def _outcomes(process, graph):
+def _outcomes(process, graph, reference):
     if process is None:
         return {}
     model = process.prm['model']
@@ -472,7 +517,8 @@ def _outcomes(process, graph):
                 'pending_load': sum(process.load[v] for v in process.graph_og
                                     if v not in graph and v not in process.processed)}
     if model == 'crucitti':
-        return {'network_efficiency': process.get_efficiency(graph)}
+        current, original = process._efficiencies(graph, reference)
+        return {'network_efficiency': current, 'original_pair_efficiency': original}
     if model == 'motter_lai':
         return {}
     return _population(graph, active=sum(process.state[v] == process.prm['tracked_state'] for v in graph))
@@ -513,11 +559,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
         current.remove_node(node)
 
     def process_outcomes():
-        scores = _outcomes(process, current)
-        if 'network_efficiency' in scores:
-            n = len(graph)
-            scores['original_pair_efficiency'] = (scores['network_efficiency'] * len(current) *
-                                                  (len(current) - 1) / (n * (n - 1))) if n > 1 else None
+        scores = _outcomes(process, current, graph)
         if coupling is not None:
             scores.update(coupling.outcomes)
         return scores
@@ -612,6 +654,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                     raise ValueError('trips require known endpoints')
                 options['trips'] = [(u, v, d) for u, v, d in trips if u in current and v in current]
             if event['start'] != 'coupled':
+                _initial_inputs(current, state['reference'], options)
                 process = _start_process(current, options, seed, backend, fields, graph)
             elif len(options) != 1:
                 raise ValueError('unknown coupled option')
@@ -689,8 +732,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                 if capacity not in current[u][v]:
                     raise ValueError('degradation requires edge capacities')
                 if edge_key((u, v)) not in protected[1]:
-                    current[u][v][capacity] = native_number(current[u][v][capacity]) * native_number(fraction)
-                    validate_data(current[u][v], fields)
+                    _update_capacity(current[u][v], fields, fraction=fraction)
                     if local_routes is not None:
                         local_routes[u][v].update(current[u][v])
         elif key == 'observe':
@@ -838,7 +880,7 @@ def _mean(values, weights):
     if math.inf in values or -math.inf in values:
         return math.inf if math.inf in values else -math.inf
     if min(values) == max(values):
-        return float(values[0])
+        return values[0] if integer(values[0]) else float(values[0])
     total = math.fsum(weights)
     try:
         return math.fsum(v * (w / total) for v, w in zip(values, weights))
@@ -851,13 +893,14 @@ def _mean(values, weights):
 def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=None,
              connectivity=None, disconnected=None, measure_options=None,
              seed=None, backend=None, trace=False, trials=None, reducers=None,
-             edge_fields=None, edge_attributes=None, n_jobs=1, connectivity_kind=None, *, timeline=None):
+             edge_fields=None, edge_attributes=None, n_jobs=1, connectivity_kind=None, *, timeline=None, trial_seed=None):
     """Replay an ordered plan on independent copies and measure final outcomes.
 
     :param graph: simple Graph or DiGraph. Each selected metric and policy must support the graph.
     :param plan: feasible result of optimize, or a dictionary with an actions list
     :param metrics: scalar names, graph callbacks or a mapping of names to options.
-        Defaults to largest component, or reached for directed lateral movement.
+        Use 'process' for the model's default score. Otherwise an omitted metric defaults
+        to largest component, or reached for directed lateral movement.
     :param scenarios: fixed outages or ordered timelines, optionally weighted. Use plan['scenarios']
         to repeat selection scenarios that contained single-use iterators.
     :param aggregate: mean (weighted), min or max, required for multiple cases
@@ -868,6 +911,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     :param disconnected: by_measure, raise or largest_component at observation
     :param measure_options: per-measure keywords. Delivery metrics default to the delivered options
     :param seed: local seed for policy selections and sampled measures
+    :param trial_seed: replay one recorded trial on a single scenario, without drawing a new seed
     :param backend: cpu, auto or gpu for supported measures and policies
     :param trace: True for event histories, 'metrics' for per-event scores or 'graph' for graph snapshots
     :param n_jobs: CPU workers across cases and trials, 1 for serial or -1 for all available CPUs
@@ -888,6 +932,8 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     metadata = plan.get('metadata', {})
     inherited = saved_options(metadata)
     metrics, measure_options = selections(metrics, measure_options, inherited=inherited)
+    if measure_options is None:
+        measure_options = inherited or {}
     if connectivity is None:
         connectivity = metadata.get('connectivity', 'allow')
     if disconnected is None:
@@ -911,18 +957,24 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     if 'reference' in metadata:
         reference = metadata['reference']
         if reference != _fingerprint(graph, fields, legacy=not str(reference).startswith('v2:'),
-                                     node_fields=metadata.get('node_fields', ())):
+                                     node_fields=metadata.get('node_fields', ()),
+                                     extra_edges=metadata.get('extra_edge_fields', ())):
             raise ValueError('the plan was selected for a different reference graph, node order or edge order, or changed node inputs')
     at = metadata.get('at') if at is None else at
-    seed = check_seed(metadata.get('seed') if seed is None else seed)
+    if trial_seed is None:
+        seed = check_seed(metadata.get('seed') if seed is None else seed)
+        if trials is None:
+            trials = metadata.get('trials', 1)
+    else:
+        if trials is None:
+            trials = 1
+        trial_seed = check_trial_seed(trial_seed, seed, trials)
     if aggregate is None:
         aggregate = metadata.get('aggregate')
-    if trials is None:
-        trials = metadata.get('trials', 1)
-    if measure_options is None:
-        measure_options = inherited or {}
     cases = [{}] if scenarios is None else scenarios
     cases = [cases] if isinstance(cases, dict) else cases
+    if trial_seed is not None and len(cases) != 1:
+        raise ValueError('select one scenario to replay a trial')
     if metrics is None:
         lateral = graph.is_directed() and all(any(event.get('start') == 'lateral_movement'
                                                   for event in case.get('timeline', [])) for case in cases)
@@ -934,6 +986,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         raise TypeError('metrics requires names, callbacks or a mapping of names to options')
     if not isinstance(measure_options, dict):
         raise ValueError('measure_options must map names to option dictionaries')
+    metrics = [_process_metric(m, cases, measure_options, reducers) for m in metrics]
     if connectivity not in ['allow', 'preserve', 'require']:
         raise ValueError('unknown connectivity rule')
     if disconnected not in ['by_measure', 'raise', 'largest_component']:
@@ -988,7 +1041,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
 
     if not integer(trials) or trials < 1:
         raise ValueError('trials must be a positive integer')
-    if any(not _positive(case.get('weight', 1)) for case in cases):
+    if any(not positive(case.get('weight', 1)) for case in cases):
         raise ValueError('scenario weights must be positive and finite')
     if len(cases) == trials == 1 and jobs > 1:
         for label in selected:
@@ -1035,8 +1088,11 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
                 'termination': termination, 'period': period, 'decision_feasible': decision_feasible}, labels
 
     # Draw the same seeds in case-major order regardless of worker scheduling.
-    rng = Random(seed)
-    tasks = ((case, rng.randrange(2**31)) for case in cases for _ in range(trials))
+    if trial_seed is None:
+        rng = Random(seed)
+        tasks = ((case, rng.randrange(2**31)) for case in cases for _ in range(trials))
+    else:
+        tasks = [(cases[0], trial_seed)]
     results = (restore_labels(run, keys, labels) for _, (run, keys) in ordered(trial, tasks, jobs))
     records = []
     for case in cases:

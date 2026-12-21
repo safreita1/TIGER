@@ -4,21 +4,22 @@ from bisect import bisect_right
 from collections import defaultdict
 from itertools import combinations, islice, permutations
 from math import fsum, isfinite
-from numbers import Integral, Real
+from numbers import Real
 from random import Random
 
 import networkx as nx
 import numpy as np
 
 from graph_tiger._direction import check_policy, components, degree_view, fully_connected, oriented
-from graph_tiger._edge_fields import require_undirected, normalized_strength, validated_graph
+from graph_tiger._edge_fields import require_undirected, normalized_strength, routing_graph, validated_graph
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.measures import _betweenness, _normalized, _bound, _positive_reference
 from graph_tiger.utils import _items
+from graph_tiger._validation import integer
 
 
 def _count(value, minimum=1):
-    if not isinstance(value, Integral) or isinstance(value, bool) or value < minimum:
+    if not integer(value) or value < minimum:
         raise ValueError('expected an integer >= {}'.format(minimum))
     return value
 
@@ -97,7 +98,7 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
 
     Each pair (ordered on digraphs) divides one unit equally among its selected paths.
     Internal vertices and all traversed edges receive credit. Unreachable
-    pairs contribute zero. Graph order can break ties at the route cutoff.
+    pairs contribute zero. Neighbors are visited in node order to break ties at the route cutoff.
 
     :param graph: simple graph, using hops or the mapped distance
     :param node: optional vertex to score
@@ -129,6 +130,7 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
             return None
 
     n = len(graph)
+    graph = routing_graph(graph)
     divisor = 1 if graph.is_directed() else 2
     total = n * (n - 1) // divisor
     sampled = q is not None and q < total

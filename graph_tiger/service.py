@@ -3,17 +3,13 @@
 from collections import defaultdict
 from itertools import islice
 import math
-from numbers import Real
 
 import networkx as nx
 import numpy as np
 
-from graph_tiger._edge_fields import native_number, validated_graph
+from graph_tiger._edge_fields import native_number, routing_graph, validated_graph
+from graph_tiger._validation import finite, integer, nonnegative, positive
 from graph_tiger.utils import _items
-
-
-def _positive(value):
-    return isinstance(value, Real) and math.isfinite(value) and value > 0
 
 
 def service_over_time(demand, served, target, durations=None, deadline=None):
@@ -32,7 +28,7 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
 
     def number(value):
         value = native_number(value)
-        if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
+        if not finite(value):
             raise ValueError('service observations and references must be finite numbers')
         return value
 
@@ -69,7 +65,7 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
 def _trips(trips):
     result = []
     for u, v, amount in _items(trips, 'trips'):
-        if u == v or isinstance(amount, bool) or not _positive(amount):
+        if u == v or not positive(amount):
             raise ValueError('trips require distinct endpoints and positive demand')
         result.append((u, v, native_number(amount)))
     return result
@@ -93,7 +89,8 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
     :return: dictionary with requested, reachable_demand, delivered, lost_demand, delivery_fraction
         and paths. The fraction is None for zero requested demand.
 
-    Paths use the first available alternative. Each routed demand receives
+    Automatic routes visit neighbors in node order to break ties. Explicit routes
+    use the first available alternative. Each routed demand receives
     the smallest proportional share on its route. Unused capacity is not
     reassigned in a second pass.
     """
@@ -121,22 +118,23 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
         if (shared_capacity and graph.has_edge(v, u)
                 and data.get(capacity, math.inf) != graph[v][u].get(capacity, math.inf)):
             raise ValueError('opposite arcs sharing capacity must have equal limits')
-        if capacity in data and not (_positive(data[capacity]) or data[capacity] == 0):
+        if capacity in data and not nonnegative(data[capacity]):
             raise ValueError('capacities must be finite and nonnegative')
 
     if node_capacity is not None:
         for _, data in graph.nodes(data=True):
             value = data.get(node_capacity)
-            if isinstance(value, bool) or not (_positive(value) or value == 0):
+            if not nonnegative(value):
                 raise ValueError('each site needs a finite nonnegative capacity')
 
+    network = routing_graph(graph) if routes is None and trips else graph
     load, site_load, paths = defaultdict(float), defaultdict(float), []
     for i, (u, v, amount) in enumerate(trips):
         path = []
         if routes is None:
             if u in graph and v in graph:
                 try:
-                    path = nx.shortest_path(graph, u, v, weight=weight)
+                    path = nx.shortest_path(network, u, v, weight=weight)
                 except nx.NetworkXNoPath:
                     pass
         else:
@@ -175,12 +173,13 @@ def alternative_paths(graph, source, target, count=3, edge_fields=None):
     :return: list of vertex lists, empty when no route exists
     """
 
-    if not isinstance(count, int) or count < 0:
+    if not integer(count) or count < 0:
         raise ValueError('count must be a nonnegative integer')
     graph, fields = validated_graph(graph, edge_fields)
     weight = fields.get('distance')
     try:
-        return list(islice(nx.shortest_simple_paths(graph, source, target, weight=weight), count))
+        paths = nx.shortest_simple_paths(routing_graph(graph), source, target, weight=weight)
+        return list(islice(paths, int(count)))
     except nx.NetworkXNoPath:
         return []
 
@@ -200,8 +199,9 @@ def pair_service(reference, graph, edge_fields=None, stretch=1.5, block_size=256
     from scipy.sparse import csr_matrix
     from scipy.sparse.csgraph import dijkstra
 
-    if not _positive(stretch) or stretch < 1 or not isinstance(block_size, int) or block_size < 1:
+    if not positive(stretch) or stretch < 1 or not integer(block_size) or block_size < 1:
         raise ValueError('stretch must be at least one and block_size a positive integer')
+    block_size = int(block_size)
     n = len(reference)
     nodes = list(reference) + [v for v in graph if v not in reference]
 

@@ -14,7 +14,7 @@ from matplotlib.lines import Line2D
 from matplotlib import animation
 from matplotlib.colors import LinearSegmentedColormap
 
-from graph_tiger._direction import (BETWEENNESS_POLICIES, COMPONENT_SCORES, DEGREE_POLICIES, RANK_POLICIES,
+from graph_tiger._direction import (COMPONENT_SCORES, DEGREE_POLICIES, RANK_POLICIES,
                                     check_direction, policy_method)
 from graph_tiger._edge_fields import require_undirected, validated_graph
 from graph_tiger._parallel import restore_labels, simulation_batches, simulation_workers, trace_labels
@@ -83,11 +83,15 @@ def _attack_budget(graph, model, method='degree'):
     return min(limit, available)
 
 
-def _simulation_details(model, graph):
+def _simulation_details(model, graph, timeline=False):
     info = _MODELS[model].copy()
     if model == 'linear_threshold' and graph is not None and any('threshold' not in graph.nodes[v] for v in graph):
         info['required'] = ('threshold',)
-    if 'attack_budget' in info:
+    if model == 'lateral_movement' and graph is not None and len(graph) == 1:
+        info['required'] = ('source',)
+    if timeline:
+        info.pop('attack_budget', None)
+    elif 'attack_budget' in info:
         info['attack_budget'] = _attack_budget(graph, model)
     return info
 
@@ -97,6 +101,32 @@ def _default_output(model, normalized=False):
     if normalized and name and name.endswith('_count'):
         return name[:-6] + '_fraction'
     return name
+
+
+def _timeline_output(events):
+    """Return the registered score of a single process."""
+    models = [event['start'] for event in events if 'start' in event]
+    if len(models) != 1 or models[0] not in _MODELS or not _MODELS[models[0]]['timeline']:
+        raise ValueError('process requires one timeline model in each scenario')
+    output = _default_output(models[0])
+    if output is None:
+        raise ValueError('choose an explicit metric when the process has no default output')
+    return output
+
+
+def _process_metric(name, cases, settings, reducers):
+    """Expand the process shorthand without replacing an existing result label."""
+    if not isinstance(name, str) or name != 'process' or name in (reducers or {}):
+        return name
+    if settings is not None and name in settings:
+        if settings[name] != {}:
+            return name
+        # Inline selections use an empty options dictionary on the private snapshot.
+        settings.pop(name)
+    outputs = {_timeline_output(case.get('timeline', [])) for case in cases}
+    if len(outputs) != 1:
+        raise ValueError('choose an explicit metric when scenarios have no common process output')
+    return outputs.pop()
 
 
 def _parameters(options, aliases):
@@ -359,13 +389,14 @@ class Simulation:
             policy_method(self.prm[policy], options['recalculate'])
         if 'robust_measure' in self.prm:
             from graph_tiger._metrics import selections
-            from graph_tiger.attacks import get_attack_category
+            from graph_tiger.attacks import get_attack_category, _check_attack_samples
             from graph_tiger.defenses import get_defense_category
 
             for key, category in [('attack', get_attack_category), ('defense', get_defense_category)]:
                 method = self.prm[key]
                 if method is not None and category(method) is None:
                     raise ValueError(f"unknown {key} method {method!r}")
+            _check_attack_samples(self.graph_og, policy_method(self.prm['attack']), self.prm.get('attack_approx'))
             self.prm['robust_measure'], self.prm['measure_options'] = selections(
                 self.prm['robust_measure'], self.prm.get('measure_options'), single=True)
         if self.prm.get('measure_options') is not None:
@@ -386,8 +417,6 @@ class Simulation:
             if not local and not methods.intersection(DEGREE_POLICIES | RANK_POLICIES):
                 raise ValueError('direction requires a directional policy or local load sharing')
             check_direction(self.graph_og, options['direction'], not methods.intersection(RANK_POLICIES))
-        if self.prm.get('attack_approx') is not None and policy_method(self.prm.get('attack')) not in BETWEENNESS_POLICIES:
-            raise ValueError('attack_approx requires a betweenness attack')
 
     def _policy_direction(self, key):
         if policy_method(self.prm[key]) in DEGREE_POLICIES | RANK_POLICIES:

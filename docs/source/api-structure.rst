@@ -356,9 +356,9 @@ For a scalar objective set ``measure_options={'alternative_betweenness':
 ``'edge': (0, 1)``. Pass ``seed`` at the top level of ``evaluate`` or
 ``optimize``. The direct function uses its seed as supplied. The plan API
 uses the recorded trial seed. Node order determines which pairs the
-sample selects. When routes tie at the ``k`` cutoff, neighbor order can
-affect which routes receive credit. A graph copy can preserve node
-order and change neighbor order. See :ref:`sampled-alternative-betweenness`.
+sample selects. When routes tie at the ``k`` cutoff, TIGER visits neighbors
+in node order. A copy with the same node order gives the same credit.
+See :ref:`sampled-alternative-betweenness`.
 
 There are ``M = n(n-1)/2`` unordered
 pairs. With a positive integer ``q`` below M, TIGER samples that many

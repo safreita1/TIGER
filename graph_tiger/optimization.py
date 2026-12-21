@@ -1,5 +1,6 @@
 """Bounded searches over graph interventions scored by the public evaluator."""
 
+from collections.abc import Mapping
 from itertools import combinations, islice, permutations
 import math
 import warnings
@@ -11,9 +12,10 @@ import numpy as np
 from graph_tiger._direction import COMPONENT_SCORES
 from graph_tiger._edge_fields import attribute_source, edge_changes, validate_data
 from graph_tiger._parallel import ordered, workers
-from graph_tiger.evaluation import (evaluate, _apply, _fingerprint, _Infeasible, _metric_name, _node_fields, _scenarios,
-                                    _snapshot, _timeline, _validate_graph)
+from graph_tiger.evaluation import (evaluate, _apply, _check_action, _fingerprint, _Infeasible, _metric_name, _input_fields,
+                                    _scenarios, _snapshot, _timeline, _validate_graph)
 from graph_tiger.edge_manipulation import _verified_swaps, _trial_swap, _fiedler, _swap_filter
+from graph_tiger.simulations import _process_metric
 from graph_tiger.utils import _items, _natural_connectivity, get_laplacian
 from graph_tiger.indices import resistance_estimates, _low_rank_scores
 from graph_tiger.measures import _validate_references, _normalized
@@ -104,8 +106,7 @@ def _pool(graph, action, mode, candidates):
         if candidates is None:
             raise ValueError('supply a finite portfolio of candidate actions')
         for move in candidates:
-            if not isinstance(move, dict) or not integer(move.get('cost', 1)) or move.get('cost', 1) < 1:
-                raise ValueError('each portfolio action requires a positive integer cost')
+            _check_action(move)
             yield dict(move, cost=int(move.get('cost', 1)))
         return
 
@@ -134,6 +135,8 @@ def _pool(graph, action, mode, candidates):
 
     if candidates is not None:
         for candidate in candidates:
+            if not isinstance(candidate, Mapping) or not {'removed', 'added'} <= candidate.keys():
+                raise ValueError('a replacement requires removed and added edges')
             old, new = candidate['removed'], candidate['added']
             size = 2 if mode == 'degree_preserving' else 1
             if len(old) != size or len(new) != size:
@@ -152,6 +155,7 @@ def _pool(graph, action, mode, candidates):
             move = {'removed': list(old), 'added': list(new)}
             if 'attributes' in candidate:
                 move['attributes'] = candidate['attributes']
+            _check_action(move)
             yield move
     elif mode == 'degree_preserving':
         for (u, v), (x, y) in combinations(edges, 2):
@@ -235,20 +239,27 @@ def _sets(pool, budget, cost, scores, sign, exact, width, limit, edge_key):
             if total < budget and subset[-1] + 1 < len(pool):
                 pending.append(((subset, total), value))
         if width:
-            pending.sort(key=lambda entry: math.inf if entry[1] is None else -sign * entry[1])
+            pending.sort(key=lambda entry: -sign * math.inf if entry[1] is None else entry[1], reverse=sign > 0)
             pending = pending[:width]
         frontier = [item for item, value in pending]
+
+
+def _tied(left, right, abs_tol):
+    """Preserve exact count differences even beyond floating-point precision."""
+    if integer(left) and integer(right):
+        return left == right
+    return math.isclose(left, right, rel_tol=1e-12, abs_tol=abs_tol)
 
 
 def _rank(scores, sign, abs_tol=0.):
     """Retain proposal order for numerical ties without rounding reported gains."""
 
-    ordered = sorted(range(len(scores)), key=lambda i: -sign * scores[i][1])
+    ordered = sorted(range(len(scores)), key=lambda i: scores[i][1], reverse=sign > 0)
     start = 0
     while start < len(ordered):
         stop = start + 1
         top = scores[ordered[start]][1]
-        while stop < len(ordered) and math.isclose(scores[ordered[stop]][1], top, rel_tol=1e-12, abs_tol=abs_tol):
+        while stop < len(ordered) and _tied(scores[ordered[stop]][1], top, abs_tol):
             stop += 1
         for i in sorted(ordered[start:stop]):
             yield scores[i]
@@ -382,9 +393,9 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     graph, fields, scenarios, measure_options = _validate_graph(
         graph, edge_fields, scenarios, connectivity_kind, measure_options, streams)
     # Validate the decision even when the search never proposes an edit.
-    if scenarios is not None:
-        for case in [scenarios] if isinstance(scenarios, dict) else scenarios:
-            _timeline(case, at, True)
+    cases = [scenarios] if isinstance(scenarios, dict) else scenarios or []
+    for case in cases:
+        _timeline(case, at, True)
     resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     edge_key = tuple if graph.is_directed() else frozenset
     if numerics is not None and not isinstance(numerics, dict):
@@ -434,6 +445,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     low_rank = numerics.get('update') == 'low_rank'
     if measure_options is not None and not isinstance(measure_options, dict):
         raise ValueError('measure_options must map names to option dictionaries')
+    objective = _process_metric(objective, cases, measure_options, reducers)
     objective_options = (measure_options or {}).get(objective, {}) if isinstance(objective, str) else {}
     if not isinstance(objective_options, dict):
         raise ValueError('each measure requires a dictionary of options')
@@ -478,7 +490,11 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         candidates = _snapshot(list(islice(candidates, max_evaluations + 1)))
         if action in ('add_edge', 'remove_edge', 'protect_edge'):
             _items(candidates, 'candidates', edges=True)
-    floors = _snapshot(floors)
+    if floors:
+        limits = {_process_metric(key, cases, measure_options, reducers): value for key, value in floors.items()}
+        if len(limits) != len(floors):
+            raise ValueError('supply only one floor per metric')
+        floors = limits
     if not isinstance(objective, str) and not callable(objective):
         raise ValueError('objective must be a metric name or graph callback')
     name = _metric_name(objective)
@@ -492,11 +508,12 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                    measure_options=measure_options, seed=seed, backend=backend, trials=trials)
     sign = 1 if direction == 'maximize' else -1
     size = budget // cost
-    node_fields = _node_fields(scenarios, measure_options)
+    node_fields, extra_edges = _input_fields(cases, measure_options)
     metadata = dict(method=method, objective=name, direction=direction, at=at, seed=seed,
                     restricted=candidates is not None, evaluations=0, candidates=0,
                     optimal=False, skipped=0, updates=0, fallbacks=0, numerics=numerics, budget_unit=budget_unit,
-                    reference=_fingerprint(graph, fields, node_fields=node_fields), node_fields=node_fields,
+                    reference=_fingerprint(graph, fields, node_fields=node_fields, extra_edges=extra_edges),
+                    node_fields=node_fields, extra_edge_fields=extra_edges,
                     trials=trials, aggregate=aggregate,
                     solver=(solver or 'enumerate') if method == 'joint' else None,
                     beam_width=beam_width if solver == 'beam' else None, floors=floors or {},
@@ -595,6 +612,10 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         metadata['candidates'] += len(pool)
         return pool
 
+    # Check an explicit list even when no edit will be scored. Never generate a default pool for zero budget.
+    if not size and candidates is not None:
+        pool_for(graph)
+
     if method == 'edgerewire':
         if (mode != 'degree_preserving' or kernel != 'algebraic_connectivity'
                 or direction != 'maximize' or scenarios is not None or candidates is not None
@@ -620,7 +641,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         abs_tol = 8 * np.finfo(float).eps * (1 if objective_options.get('normalized') else len(graph))
 
     def improves(value):
-        return sign * (value - best) > 0 and not math.isclose(value, best, rel_tol=1e-12, abs_tol=abs_tol)
+        better = value > best if sign > 0 else value < best
+        return better and not _tied(value, best, abs_tol)
 
     best, selected, spent = before, [], 0
     reason = 'budget'
