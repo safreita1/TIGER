@@ -72,10 +72,11 @@ order and the attributes used by the plan, including node capacities
 and thresholds. For example, ``probability={1: "red", 2: "blue"}`` in a
 competitive cascade makes replay check both ``red`` and ``blue`` on every edge.
 
-New plans accept equal numeric attributes such as ``1``, ``1.0`` and
-``np.int64(1)``. Older plans use the reference checks recorded when they
-were created. If a saved plan used a former name for a measure variant,
-replay applies the corresponding options and keeps the original result label.
+New plans accept equivalent numeric attributes, including ``1`` and
+``np.int64(1)``, or ``0.5`` and ``Fraction(1, 2)``. Older plans use the
+reference checks recorded when they were created. If a saved plan used
+a former name for a measure variant, replay applies the corresponding
+options and keeps the original result label.
 
 To test the same edits on changed inputs,
 pass ``{"actions": plan["actions"]}`` and supply the new experiment settings.
@@ -400,11 +401,11 @@ name for a partial. A callable instance defaults to its class name.
   evaluations and numerical options. Interpret ``optimal`` only within
   the candidate pool and constraints actually searched.
 
-For integer scores, the optimizer compares trial means and weighted
-scenario means exactly. An improvement of one unit in just one of two
-equally likely scenarios counts as a gain of half a unit. TIGER reports
-whole means as integers and fractional means as floats. For very large
-counts, rounding can make two different means look equal in the report.
+TIGER compares counts, service shares and their means before rounding.
+For example, scenario weights of ``0.3``, ``0.1`` and ``0.2`` give the
+first scenario as much weight as the other two combined. Using ``3``,
+``1`` and ``2`` preserves that tie. Two different scores can also look
+equal in the report when rounding hides a small difference.
 
 For floating-point scores, differences within a relative tolerance of
 ``1e-12`` count as ties. Log spanning tree scores also allow for rounding
@@ -482,7 +483,12 @@ Joint enumeration evaluates sets in the supplied pool. Beam search keeps
 up to ``beam_width`` partial sets per step. Only ``method="joint"`` with
 ``solver="beam"`` accepts this setting. Its default is 10. Pruning these
 sets can miss a feasible plan. Joint ``floors`` are lower bounds on each case's trial mean.
-Check ``plan["feasible"]`` before replaying the selected edits.
+A floor of one requires full service even if a small shortfall would
+round away in the report. Check ``plan["feasible"]`` before replaying
+the selected edits.
+
+You can supply ``floors``, ``measure_options`` and ``numerics`` as
+dictionaries or other Python mappings, including read-only mappings.
 
 Building and repairing links
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~

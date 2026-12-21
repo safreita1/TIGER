@@ -5,7 +5,7 @@ import networkx as nx
 from collections import defaultdict
 from itertools import combinations, permutations
 
-from graph_tiger._direction import check_policy, degree_view, oriented, policy_keys, policy_method
+from graph_tiger._direction import check_policy, degree_function, oriented, policy_keys, policy_method
 from graph_tiger._edge_fields import attribute_source, degree_factors, validated_graph
 from graph_tiger.graphs import graph_loader
 from graph_tiger.utils import _items
@@ -429,7 +429,8 @@ def add_edge_pref(graph, k=3, excluded=None, edge_fields=None, edge_attributes=N
         if len(available) == 0:
             raise _PolicyUnavailable('k exceeds the number of available nonedges')
 
-        degree = dict(degree_view(graph_, direction)(weight=strength))
+        score = degree_function(graph_, direction, strength)
+        degree = {v: score(v) for v in graph_}
         edge = min(available, key=lambda e: (degree[e[0]] + degree[e[1]],
                                              max(degree[e[0]], degree[e[1]]),
                                              order[e[0]], order[e[1]]))
@@ -583,7 +584,7 @@ def rewire_edge_pref(graph, k=3, rng=None, excluded=None, edge_fields=None, edge
                 raise _PolicyUnavailable('not enough nonedges are available for rewiring')
             raise _PolicyUnavailable('not enough edges are available for rewiring')
 
-        u = max(nodes, key=dict(degree_view(graph_, direction)(weight=strength)).get)
+        u = max(nodes, key=degree_function(graph_, direction, strength))
         nbrs = [v for v in available[u] if v in anchors]
         nbr = nbrs[int(rng.choice(len(nbrs)))]
         removed = (u, nbr)
@@ -627,7 +628,7 @@ def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None, edge_fields=None, 
 
     # Sample original links without replacement. Each edit can change which endpoints are viable.
     order = list(reversed(rng.choice(len(edges), len(edges), replace=False)))
-    degree = degree_view(graph_, direction)
+    degree = degree_function(graph_, direction, strength)
     for _ in range(k):
         for i in reversed(range(len(order))):
             u, v = edges[order[i]]
@@ -639,7 +640,7 @@ def rewire_edge_pref_rnd(graph, k=3, rng=None, excluded=None, edge_fields=None, 
         else:
             raise _PolicyUnavailable('not enough nonedges are available for rewiring')
 
-        du, dv = degree(u, weight=strength), degree(v, weight=strength)
+        du, dv = degree(u), degree(v)
         if source and target and du == dv:
             anchor = (u, v)[int(rng.choice(2))]
         else:

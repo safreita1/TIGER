@@ -25,16 +25,12 @@ def canonical_number(value):
     return value
 
 
-def exact_number(value):
-    """Keep integer counts and the exact ratios of fractional inputs during arithmetic."""
-    value = canonical_number(value)
-    return Fraction(*value.as_integer_ratio()) if isinstance(value, (float, np.floating)) else value
-
-
 @lru_cache(maxsize=256, typed=True)
-def threshold_number(value):
-    """Compare sums in the decimal units supplied, keeping integral counts and ratios exact."""
+def exact_number(value):
+    """Use decimal units for decisions, preserving integer counts and explicit fractions."""
     value = canonical_number(value)
+    if isinstance(value, Fraction) and value.denominator == 1:
+        return value.numerator
     return Fraction(str(value)) if isinstance(value, (float, np.floating)) else value
 
 

@@ -6,7 +6,7 @@ import numpy as np
 from scipy.sparse.linalg import eigsh
 
 from graph_tiger._direction import (BETWEENNESS_POLICIES, RECALCULATED, _largest_group, check_policy, components,
-                                    degree_view, oriented, policy_keys, policy_method)
+                                    degree_function, oriented, policy_keys, policy_method)
 from graph_tiger._edge_fields import require_undirected, degree_factors, normalized_strength, validated_graph
 from graph_tiger.simulations import Simulation, _attack_budget, _budget_report, _simulation_options
 from graph_tiger._validation import _PolicyUnavailable, check_backend, check_k, check_seed
@@ -373,8 +373,8 @@ def get_node_id(graph,  k=3, edge_fields=None, direction=None):
 
     k = check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
-    centrality = dict(degree_view(graph, direction)(weight=(edge_fields or {}).get('strength')))
-    nodes = heapq.nlargest(k, centrality, key=centrality.get)
+    centrality = degree_function(graph, direction, edge_fields.get('strength'))
+    nodes = heapq.nlargest(k, graph, key=centrality)
 
     return nodes
 

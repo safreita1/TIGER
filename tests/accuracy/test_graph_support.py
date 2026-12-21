@@ -316,7 +316,56 @@ def checks(g, fields, attrs):
         yield 'metric', name, reject, lambda: evaluate(g, metrics=options or name, seed=4, **opts)
 
 
+def check_answer(g, fields, family, name, result):
+    """Record which successful calls have an independent answer or a replay check."""
+    if family == 'metric' and name in ('component_count', 'reachable_pairs', 'pair_share',
+                                        'specified_pair_reachability', 'degree', 'weighted_degree'):
+        if name == 'component_count':
+            expected = nx.number_connected_components(g.to_undirected())
+        elif name == 'specified_pair_reachability':
+            expected = (1 + 3 * nx.has_path(g, 0, 6)) / 4
+        elif name in ('degree', 'weighted_degree'):
+            expected = g.degree(1, weight=fields.get('strength') if name == 'weighted_degree' else None)
+        else:
+            expected = reachable(g)
+            if name == 'pair_share':
+                expected /= len(g) * (len(g) - 1) // (1 if g.is_directed() else 2)
+        assert result['scores'][name] == expected
+        return 'reference'
+    if family in ('attack', 'defense'):
+        method = NAMED_POLICIES.get(name, name)
+        if method in ('id_node', 'rd_node', 'id_edge', 'rd_edge'):
+            key = None if name in ('degree', 'edge_degree_product') else fields.get('strength')
+            degree = dict(g.degree(weight=key))
+            if method.endswith('_node'):
+                expected = max(g, key=degree.get)
+            else:
+                expected = max(g.edges, key=lambda e: degree[e[0]] * degree[e[1]])
+            assert result == [expected]
+            return 'reference'
+    if family == 'simulation' and name == 'linear_threshold':
+        # Every strength on these graphs is at least one. The threshold is one half.
+        distances = nx.single_source_shortest_path_length(g, 0)
+        assert result == [sum(d <= step for d in distances.values()) for step in range(3)]
+        return 'reference'
+    if family in ('ranked', 'greedy', 'enumerate', 'beam', 'budget'):
+        replay = evaluate(g, result, trace='graph')
+        final = replay['cases'][0]['trace'][-1]['graph']
+        assert result['after'] == replay['scores']['reachable_pairs'] == reachable(final)
+        return 'reference+equivalence'
+    if family in ('miobi', 'edgerewire', 'numerics'):
+        score = evaluate(g, result)['scores'][result['metadata']['objective']]
+        assert np.isclose(score, result['after'])
+        return 'equivalence'
+    return 'support'
+
+
 def check_value(g, fields, family, name, result):
+    status = check_support(g, fields, family, name, result)
+    return status, check_answer(g, fields, family, name, result)
+
+
+def check_support(g, fields, family, name, result):
     connected = nx.is_strongly_connected(g) if g.is_directed() else nx.is_connected(g)
     if family == 'metric':
         value = result['scores'][name]
@@ -332,10 +381,6 @@ def check_value(g, fields, family, name, result):
                 assert value == -np.inf
             if name == 'link_resistance':
                 assert value == np.inf
-            if name in ('component_count', 'reachable_pairs'):
-                groups = list(nx.connected_components(g.to_undirected()))
-                expected = len(groups) if name == 'component_count' else reachable(g)
-                assert value == expected
         if name not in measures.measures:
             return status
         result = value
@@ -375,6 +420,12 @@ def check_value(g, fields, family, name, result):
                 assert result['attributes'] == [dict.fromkeys(fields.values(), 1)]
     elif family == 'simulation':
         assert len(result) == 3 and np.all(np.isfinite(result))
+        if name != 'crucitti':
+            assert all(0 <= v <= len(g) and int(v) == v for v in result)
+        if name in ('SIR', 'independent_cascade', 'linear_threshold', 'competitive_cascade'):
+            assert result == sorted(result)
+        if name == 'SIR':
+            assert result[0] == 0
     elif family in ('ranked', 'greedy', 'enumerate', 'beam', 'miobi', 'edgerewire', 'numerics', 'budget'):
         assert 0 <= result['spent'] <= 1 and np.isfinite(result['after'])
         assert result['after'] >= result['before'] - 1e-10
@@ -384,7 +435,16 @@ def check_value(g, fields, family, name, result):
             count -= 1
         assert result['scores']['component_count'] == (1 if name == 'largest_component' else count)
     elif family == 'timeline':
-        assert all(np.isfinite(v) for v in result['scores'].values())
+        scores = result['scores']
+        assert all(np.isfinite(v) for v in scores.values())
+        assert all(0 <= v <= len(g) for key, v in scores.items() if key.endswith('_count'))
+        if name in ('SIR', 'SIS'):
+            assert scores['infected_count'] + scores['recovered_count'] <= len(g)
+            assert scores['prevalence'] == scores['infected_count'] / len(g)
+            assert scores['infected_count'] <= scores['peak_infected'] <= len(g)
+        if name == 'local_load_sharing':
+            initial = sum(d for _, d in g.degree(weight=fields.get('strength')))
+            assert np.isclose(sum(scores.values()), initial)
     elif family == 'aggregate':
         a, b = [c['scores']['reachable_pairs'] for c in result['cases']]
         expected = dict(mean=.25*a + .75*b, min=min(a, b), max=max(a, b))
@@ -431,14 +491,25 @@ def audit(weights=WEIGHTS):
             if reject:
                 with np.testing.assert_raises_regex(ValueError, reject, msg=str(key)):
                     call()
-                status = 'rejected'
+                status, check = 'rejected', 'support'
             else:
                 try:
-                    status = check_value(g, fields, family, name, call())
+                    status, check = check_value(g, fields, family, name, call())
                 except Exception as error:
                     raise AssertionError(key) from error
             assert nx.utils.graphs_equal(g, original), key
-            yield (*key, status)
+            yield (*key, status, check)
+
+
+def test_incorrect_results():
+    # Plausible shapes alone cannot establish correctness.
+    graph, fields, _ = network('connected', 'plain')
+    wrong = dict(scores={'reachable_pairs': -77}, cases=[dict(status={'reachable_pairs': 'ok'})])
+    for family, name, result in [('attack', 'degree', [5]), ('defense', 'degree', [5]),
+                                 ('simulation', 'SIR', [90, 95, 100]), ('simulation', 'SIR', [0, 2, 1]),
+                                 ('metric', 'reachable_pairs', wrong)]:
+        with np.testing.assert_raises(AssertionError):
+            check_value(graph, fields, family, name, result)
 
 
 def test_capability_matrix():
@@ -489,19 +560,21 @@ def write_audit(filename):
     from itertools import combinations
 
     combos = [roles for k in range(2, len(ROLES)) for roles in combinations(ROLES, k)]
-    counts = Counter()
+    counts, checks = Counter(), Counter()
     with open(filename, 'w', newline='', encoding='utf8') as stream:
         writer = csv.writer(stream)
-        writer.writerow(['family', 'operation', 'graph', 'weights', 'outcome'])
-        for family, name, shape, weight, status in audit([*WEIGHTS, *combos]):
+        writer.writerow(['family', 'operation', 'graph', 'weights', 'outcome', 'check'])
+        for family, name, shape, weight, status, check in audit([*WEIGHTS, *combos]):
             label = '+'.join(weight) if isinstance(weight, tuple) else weight
-            writer.writerow([family, name, shape, label, status])
+            writer.writerow([family, name, shape, label, status, check])
+            checks[check] += 1
             counts[shape, label] += 1
 
     # Fail if a graph, field combination or group of operations disappears.
     assert len(counts) == len(SHAPES) * (2 ** len(ROLES) + 2)
     assert min(counts.values()) >= 317, counts.most_common()[-1]
-    print(sum(counts.values()), 'graph support cases checked')
+    assert all(checks[key] for key in ('support', 'reference', 'equivalence', 'reference+equivalence'))
+    print(sum(counts.values()), 'graph support cases checked', dict(checks))
 
 
 def test_bad_fields_fail_before_scoring():
@@ -595,6 +668,7 @@ def main():
     test_direction_checked_at_entry()
     test_no_implicit_unit_weights()
     test_positive_strength_support()
+    test_incorrect_results()
     test_capability_matrix()
     test_policy_orders()
     test_bad_fields_fail_before_scoring()

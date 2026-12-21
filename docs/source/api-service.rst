@@ -42,10 +42,15 @@ A list and a mapping with the same routes in trip order can share
 settings across measures. A finite iterator shared by several trips
 is read once and reused.
 
-Capacities must be finite and nonnegative. TIGER combines proportional
-shares before rounding, including when trips mix whole and fractional
-requests. The optimizer compares those shares with the required minimum
-and ranks plans before converting the results to display values.
+Capacities must be finite and nonnegative. Splitting one request into
+several trips on the same route should leave the total unchanged.
+For example, requests of ``0.1`` and ``0.2`` fit a link of capacity ``0.3``.
+TIGER uses the decimal representation of each supplied float for these
+calculations and keeps explicit fractions exact. A capacity just below
+``0.3`` still leaves demand unmet.
+
+The optimizer compares the shares with the required minimum and ranks
+plans before rounding the results for display.
 Use ``lost_demand`` to sum individual trip shortfalls.
 Subtracting two rounded network totals can hide a small unmet request.
 
@@ -174,7 +179,9 @@ fraction, so even one missing unit falls short of full service.
 For a floating target, equality with the supplied decimal or its
 corresponding simple fraction is sufficient. TIGER recognizes a
 fraction only if its denominator is at most one million and it rounds
-to the same float. This rule also applies to ``delivery_fraction`` floors.
+to the same float. The same rule applies to
+optimization floors for delivery, available capacity and the share of
+specified demand that can reach its destination.
 Use ``fractions.Fraction`` to specify an exact ratio directly.
 
 .. py:module:: graph_tiger.service

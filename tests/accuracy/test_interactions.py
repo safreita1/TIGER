@@ -127,16 +127,23 @@ def test_service_decisions():
 def test_service_targets():
     from graph_tiger.service import service_over_time
 
-    for demand in range(1, 33):
+    graph = nx.path_graph(2)
+    for demand in range(1, 41):
         for served in range(demand + 1):
-            for scale in (1, 1 / 128):
+            for unit in (1, 10, 100, 128):
                 target = served / demand
-                result = service_over_time([demand * scale], [served * scale], target)
-                assert result['availability'] == 1, (demand, served, scale)
+                amount, capacity = demand / unit, served / unit
+                result = service_over_time([amount], [capacity], target)
+                assert result['availability'] == 1, (demand, served, unit)
+                graph[0][1]['capacity'] = capacity
+                plan = tiger.optimize(graph, 'protect_edge', 0, method='joint',
+                                      maximize={'delivery_fraction': dict(trips=[(0, 1, amount)])},
+                                      floors={'delivery_fraction': target})
+                assert plan['feasible'] and plan['after'] == target, (demand, served, unit)
                 assert service_over_time([1], [target], target)['availability'] == 1
                 if target < 1:
                     higher = np.nextafter(target, 1.)
-                    assert service_over_time([demand * scale], [served * scale], higher)['availability'] == 0
+                    assert service_over_time([amount], [capacity], higher)['availability'] == 0
 
 
 def check_threshold(graph, seed, scale, cast, wrapper, container, prepared, split):
@@ -166,6 +173,7 @@ def check_threshold(graph, seed, scale, cast, wrapper, container, prepared, spli
     report = tiger.evaluate(network, timeline=events, metrics='process', trial_seed=seed, edge_fields=fields, trace='both')
     actual = [row['scores']['active_count'] for row in report.history()]
     assert actual == expected, (actual, expected)
+    return actual
 
 
 def check_draw(seed, directed, labels, *options):
@@ -203,6 +211,20 @@ def check_interactions(order, seed, draws=0):
     return i + 1 + draws
 
 
+def test_threshold_boundaries():
+    # Incoming totals of 3, 4 and 5 straddle the threshold. Two later rounds
+    # require contributions from different sources, including a prior round.
+    for cls, cast, scale in product((nx.Graph, nx.DiGraph), (np.float64, Fraction), (.1, .25)):
+        graph = cls()
+        graph.add_weighted_edges_from([(0, 1, 3), (0, 2, 4), (0, 3, 5), (2, 4, 1), (3, 4, 3),
+                                       (0, 5, 2), (4, 5, 2), (5, 6, 4)], weight='units')
+        graph = nx.relabel_nodes(graph, {v: ('site', v) for v in graph})
+        for prepared, wrapper, container, split in [(False, dict, list, (4,)),
+                                                     (True, MappingProxyType, iter, (2, 1, 1))]:
+            history = check_threshold(graph, 17, scale, cast, wrapper, container, prepared, split)
+            assert history == [1, 3, 4, 5, 6]
+
+
 def test_interactions():
     check_interactions(2, 17)
 
@@ -214,6 +236,7 @@ def main():
     test_delayed_plans()
     test_service_decisions()
     test_service_targets()
+    test_threshold_boundaries()
     draws = int(sys.argv[1]) if len(sys.argv) > 1 else 0
     seed = int(sys.argv[2]) % (2**31) if len(sys.argv) > 2 else 17
     print('Input seed', seed)

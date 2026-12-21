@@ -142,8 +142,8 @@ def test_connectivity_against_enumeration():
 
 def test_required_decision():
     graph = nx.Graph([(0, 1), (2, 3)])
-    with warnings.catch_warnings():
-        warnings.simplefilter('error', OptimizationWarning)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', OptimizationWarning)
         for method in ('greedy', 'ranked', 'joint'):
             plan = optimize(graph, 'add_edge', 1, minimize='reachable_pairs', connectivity='require',
                             method=method, max_evaluations=1)
@@ -154,6 +154,7 @@ def test_required_decision():
             plan = optimize(graph, 'add_edge', 1, minimize='algebraic_connectivity',
                             connectivity='require', method=method)
             assert plan['after'] > plan['before'] and plan['spent'] == 1
+    assert not any(issubclass(w.category, OptimizationWarning) for w in caught)
     assert graph.size() == 2
 
 

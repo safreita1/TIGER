@@ -408,7 +408,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     delayed = any(len(case['timeline']) > 1 for case in prefixes)
     resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     edge_key = tuple if graph.is_directed() else frozenset
-    if numerics is not None and not isinstance(numerics, dict):
+    if numerics is not None and not isinstance(numerics, Mapping):
         raise TypeError('numerics must be a dictionary')
     if graph.is_directed() and (method in ('miobi', 'edgerewire') or
                                 (numerics and (numerics.get('screen') or numerics.get('update') == 'low_rank'))):
@@ -450,7 +450,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         beam_width = int(beam_width)
     if action == 'portfolio' and candidates is None:
         raise ValueError('supply candidates for portfolio search')
-    if floors is not None and not isinstance(floors, dict):
+    if floors is not None and not isinstance(floors, Mapping):
         raise TypeError('floors must map measure names to finite numbers')
     if floors and (not all(finite(v) for v in floors.values()) or method != 'joint'):
         raise ValueError('finite scenario floors require joint search')
@@ -568,8 +568,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             if None in values:
                 return (value if not actions else None), False, True
             minimum = min(values)
-            # Preserve exact equality when the capacity itself supplied the floating target.
-            if minimum != floor and (measure_options or {}).get(key, {}).get('measure', key) == 'delivery_fraction':
+            # Compare exact service shares and means with the same target as service_over_time.
+            if isinstance(minimum, Fraction):
                 floor = _target_fraction(floor)
             if minimum < floor:
                 feasible = False

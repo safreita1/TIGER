@@ -101,7 +101,7 @@ graphs. They also check expected rejections for NetShield on digraphs.
 Extended checks on pull requests
 --------------------------------
 
-Two longer checks run once per pull request on Python 3.12. To match
+The extended checks run on Python 3.12 for each pull request. To match
 CI, install the reference versions from the repository root.
 
 .. code-block:: console
@@ -122,7 +122,16 @@ configurations. It tests every subset of the seven roles plus plain
 and unit-weight controls. The ``graph-support`` artifact contains a CSV
 with 329,680 outcomes across eight graphs and 317 operations. Each row
 records a result, an expected rejection, an undefined score or an
-infinite value. To generate the same file locally, run
+infinite value. The ``check`` column tells you what evidence each
+row provides.
+
+* ``support`` checks whether TIGER handles the input as expected.
+* ``reference`` also compares the result with an independent calculation.
+* ``equivalence`` compares two ways of running the experiment.
+* ``reference+equivalence`` checks both, for example by counting reachable
+  pairs on the graph produced by replaying a plan.
+
+To generate the same file locally, run
 
 .. code-block:: console
 
@@ -135,6 +144,8 @@ Two equivalent descriptions of an experiment should lead to the same
 decision. For example, changing the units of demand and capacity together
 should preserve the chosen upgrade. The pull request tests check these
 relationships against small networks with independently calculated answers.
+They also test inputs just below, at and above an activation threshold
+and compare every round of the simulation with a timeline replay.
 
 The nightly run covers every four-way combination of the threshold
 experiment settings and adds random networks. The first argument is the
@@ -144,10 +155,11 @@ number of extra draws. Supply the seed from the job log to repeat a run.
 
    python -m tests.accuracy.test_interactions 256 17
 
-A weekly check introduces one deliberate error at a time in a temporary
-copy of TIGER. It first checks that the original tests pass, then runs the
-test responsible for detecting each change. If the test still passes,
-the job reports the change for review.
+On pull requests and each week, the mutation job checks whether the tests
+detect deliberate errors. It first runs the original tests, then changes
+one line at a time in a temporary copy of TIGER. Each change must make
+the selected test fail an assertion. A passing test, an unexpected
+exception or an invalid run fails the job.
 
 .. code-block:: console
 

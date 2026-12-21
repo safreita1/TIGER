@@ -62,7 +62,7 @@ jobs:
             netshield.json
 
   mutations:
-    if: github.event.schedule == '45 6 * * 0' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || github.event.schedule == '45 6 * * 0' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -159,7 +159,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -e '.[test]' -c tests/constraints.txt
-      - name: Check every combination of edge fields
+      - name: Check graph support, reference answers and replay across edge fields
         run: |
           python -c "from tests.accuracy.test_graph_support import write_audit; write_audit('graph-support.csv')" > graph-support.log
           tail -n 1 graph-support.log

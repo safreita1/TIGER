@@ -67,6 +67,9 @@ uses full precision and raises errors by default. An undefined
 value, an infinite resistance and a measured zero have different meanings.
 When summing path lengths or degrees, TIGER widens fixed-width NumPy
 edge values without changing the attributes on the input graph.
+Weighted degree scores and rankings add whole strengths as integers.
+A link with strength one still breaks a tie between two large totals,
+even when the input file stores those strengths as floats.
 See :ref:`divisors for each measure <measure-normalization>` for a
 comparison on graphs of different sizes.
 
@@ -518,8 +521,12 @@ It is undefined for an empty reference graph.
 ``operating_edge_fraction`` divides the number of surviving original
 links by the original link count. It is undefined if there were no links.
 ``available_capacity_fraction`` credits at most each link's original
-capacity and divides by the positive original total. Use
-the :ref:`service history example <service-history-example>` to calculate
+capacity and divides by the positive original total. The optimizer
+checks these shares before rounding. For example, losing one unit of
+capacity always violates a floor of one, even if the reported fraction
+rounds to one.
+
+Use the :ref:`service history example <service-history-example>` to calculate
 availability, recovery time and unmet demand over several intervals.
 At a target of one, the full requested amount must be served. Boolean
 observations are invalid. Rescale the inputs if the absolute unmet amount

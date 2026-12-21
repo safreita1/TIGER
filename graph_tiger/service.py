@@ -12,13 +12,13 @@ import numpy as np
 
 from graph_tiger._edge_fields import distance_scale, require_graph, route_weight, routing_graph, validated_graph
 from graph_tiger._validation import (_Ratio, canonical_number, check_bool, exact_number, finite, integer, native_number,
-                                     nonnegative, positive, reported_number, threshold_number)
+                                     nonnegative, positive, reported_number)
 from graph_tiger.utils import _items
 
 
 def _target_fraction(target):
     """Recover a ratio such as 5/6 only if it rounds back to the supplied target."""
-    fraction = threshold_number(target)
+    fraction = exact_number(target)
     if isinstance(target, (float, np.floating)) and 0 < target < 1:
         ratio = fraction.limit_denominator()
         if float(ratio) == target:
@@ -47,7 +47,8 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
             raise ValueError('service observations and references must be finite numbers')
         return value
 
-    demand, served = list(map(number, demand)), list(map(number, served))
+    demand = [exact_number(number(d)) for d in demand]
+    served = [exact_number(number(s)) for s in served]
     durations = [1] * len(demand) if durations is None else list(map(number, durations))
     target = number(target)
     deadline = None if deadline is None else number(deadline)
@@ -61,7 +62,7 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
     for d, s, dt in zip(demand, served, durations):
         if d <= 0 or dt <= 0 or not 0 <= s <= d:
             raise ValueError('positive demand and duration and a served amount within demand are required')
-        available.append(threshold_number(s) >= threshold_number(d) * fraction)
+        available.append(s >= d * fraction)
     # Only ratios require total duration and demand. Express both in bounded units.
     time_scale, amount_scale = max(durations), max(demand)
     elapsed = math.fsum(dt / time_scale for dt in durations)
@@ -69,7 +70,7 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
     requested = math.fsum(d / amount_scale for d in demand)
     try:
         recovery = math.fsum(durations[:available.index(True)]) if any(available) else None
-        unmet = math.fsum(exact_number(d) - exact_number(s) for d, s in zip(demand, served))
+        unmet = math.fsum(d - s for d, s in zip(demand, served))
     except OverflowError as error:
         raise ValueError('rescale amounts or durations to represent service totals') from error
     ratio = recovery / deadline if recovery is not None and deadline is not None else None
@@ -160,12 +161,13 @@ def _delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), blo
     if routes is not None and len(routes) != len(trips):
         raise ValueError('supply one list of routes per trip')
     capacity = fields.get('capacity', 'capacity')
-    for u, v, data in graph.edges(data=True):
-        if (shared_capacity and graph.has_edge(v, u)
-                and data.get(capacity, math.inf) != graph[v][u].get(capacity, math.inf)):
-            raise ValueError('opposite arcs sharing capacity must have equal limits')
+    for _, _, data in graph.edges(data=True):
         if capacity in data and not nonnegative(data[capacity]):
             raise ValueError('capacities must be finite and nonnegative')
+    if shared_capacity and graph.is_directed():
+        for u, v, data in graph.edges(data=True):
+            if graph.has_edge(v, u) and exact_number(data.get(capacity)) != exact_number(graph[v][u].get(capacity)):
+                raise ValueError('opposite arcs sharing capacity must have equal limits')
 
     if node_capacity is not None:
         for _, data in graph.nodes(data=True):
@@ -201,10 +203,12 @@ def _delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), blo
             load[resource(a, b)] += amount
 
     def share(amount, limit, total):
-        limit = native_number(limit)
+        if limit == math.inf:
+            return amount
+        limit = exact_number(limit)
         if limit >= total:
             return amount
-        return Fraction(amount * exact_number(limit), total)
+        return Fraction(amount * limit, total)
 
     reachable = served = lost = 0
     for path, (_, _, amount) in zip(paths, trips):

@@ -9,13 +9,13 @@ import networkx as nx
 import numpy as np
 
 from graph_tiger._direction import check_direction, components
-from graph_tiger._validation import check_bool, native_number
+from graph_tiger._validation import _Ratio, check_bool, exact_number, native_number
 from graph_tiger._edge_fields import distance_scale, require_undirected
 from graph_tiger.indices import cut_indices, _resistance_decrease
 from graph_tiger.measures import (measures, _DIRECTED_MEASURES, _GPU_CAPABLE_MEASURES, _in_bound_units,
                                   _betweenness, _normalized, _reference_role, _validate_references)
 from graph_tiger.service import _delivery, pair_service
-from graph_tiger.structure import _degree_score, _vertex_scores, structural_scores
+from graph_tiger.structure import _degree_score, _specified_pair_reachability, _vertex_scores, structural_scores
 
 
 # Sign of the change under edge addition for the standard, exact score.
@@ -243,7 +243,7 @@ def selections(metrics, options, single=False, inherited=None):
         return metrics, options
     if single and len(metrics) != 1:
         raise ValueError('select exactly one measure')
-    if options is not None and not isinstance(options, dict):
+    if options is not None and not isinstance(options, Mapping):
         raise ValueError('measure_options must map names to option dictionaries')
     settings = dict((inherited or {}) if options is None else options)
     for name, values in metrics.items():
@@ -457,7 +457,7 @@ def _comparison(graph, reference, name, fields):
             total += len(targets) if retained else len(reference) - 1
             if u in graph:
                 count += len(nx.descendants(graph, u).intersection(targets))
-        return count / total if total else (None if retained else 0.)
+        return _Ratio(count, total) if total else (None if retained else 0.)
     elif name == 'reachable_pair_retention':
         total = _pairs(reference)
         base = {v: i for i, component in enumerate(nx.connected_components(reference)) for v in component}
@@ -468,14 +468,14 @@ def _comparison(graph, reference, name, fields):
                 if v in base:
                     connected += counts.get(base[v], 0)
                     counts[base[v]] = counts.get(base[v], 0) + 1
-        value = connected / total if total else None
+        value = _Ratio(connected, total) if total else None
     elif name == 'reference_pair_fraction':
         total = len(reference) * (len(reference) - 1) // 2
         reached = 0
         for component in nx.connected_components(graph):
             count = sum(v in reference for v in component)
             reached += count * (count - 1) // 2
-        value = reached / total if total else 0.
+        value = _Ratio(reached, total) if total else 0.
     elif name == 'reference_efficiency_ratio':
         scale = distance_scale(fields.get('distance'), reference, graph)
 
@@ -489,18 +489,18 @@ def _comparison(graph, reference, name, fields):
         value = efficiency_sum(graph) / original if original else None
     elif name == 'operating_edge_fraction':
         count = sum(graph.has_edge(u, v) for u, v in reference.edges())
-        value = count / reference.number_of_edges() if reference.number_of_edges() else None
+        value = _Ratio(count, reference.number_of_edges()) if reference.number_of_edges() else None
     elif name == 'available_capacity_fraction':
         key = fields['capacity']
-        scale = max((data[key] for _, _, data in reference.edges(data=True)), default=0)
-        value = None
-        if scale:
-            installed = math.fsum(data[key] / scale for _, _, data in reference.edges(data=True))
-            available = math.fsum(min(data[key], graph[u][v][key]) / scale
-                                  for u, v, data in reference.edges(data=True) if graph.has_edge(u, v))
-            value = available / installed
+        installed = available = 0
+        for u, v, data in reference.edges(data=True):
+            capacity = exact_number(data[key])
+            installed += capacity
+            if graph.has_edge(u, v):
+                available += min(capacity, exact_number(graph[u][v][key]))
+        value = _Ratio(available, installed) if installed else None
     elif name == 'operating_fraction':
-        value = len(set(graph) & set(reference)) / len(reference) if reference else None
+        value = _Ratio(len(set(graph) & set(reference)), len(reference)) if reference else None
     return value
 
 
@@ -509,7 +509,14 @@ def calculate(graph, name, options, fields, backend, seed, raw, reference, cache
     if name in measures:
         if name == 'generalized_robustness_index' and 'k' not in options:
             options = dict(options, k=math.inf)
-        return measures[name](graph, raw=raw, backend=backend, seed=seed, edge_fields=fields, **options)
+        # Keep normalized counts exact through search, without changing the direct measure API.
+        divisor = None
+        if raw and options.get('normalized') and len(graph) > 1 and name in (
+                'largest_connected_component', 'node_connectivity', 'edge_connectivity'):
+            divisor = len(graph) if name == 'largest_connected_component' else len(graph) - 1
+            options = dict(options, normalized=False)
+        value = measures[name](graph, raw=raw, backend=backend, seed=seed, edge_fields=fields, **options)
+        return _Ratio(value, divisor) if divisor else value
     if name in _DEGREES:
         weights = fields if name.startswith('weighted_') else {}
         return _degree_score(graph, _DEGREES[name], weights, **options)
@@ -537,8 +544,10 @@ def calculate(graph, name, options, fields, backend, seed, raw, reference, cache
         if limit not in cache:
             cache[limit] = cut_indices(graph, limit=limit, edge_fields=fields)
         value = cache[limit][name]
-        return value / len(graph) if options.get('normalized') else value
+        return _Ratio(value, len(graph)) if options.get('normalized') else value
     if name in structural_scores:
+        if name == 'specified_pair_reachability':
+            return _specified_pair_reachability(graph, **options)
         if name == 'vertex_score' and 'node' not in options:
             if options['kind'] == 'betweenness':
                 options = dict(options, seed=seed)
@@ -566,16 +575,16 @@ def calculate(graph, name, options, fields, backend, seed, raw, reference, cache
     if name == 'reachable_pairs':
         count = _pairs(graph)
         pairs = n * (n - 1) if graph.is_directed() else n * (n - 1) // 2
-        return count / pairs if options.get('normalized') and n > 1 else count
+        return _Ratio(count, pairs) if options.get('normalized') and n > 1 else count
     if name == 'component_count':
         count = sum(1 for _ in components(graph, options.get('connectivity_kind', 'weak')))
         if options.get('normalized'):
-            return (count - 1) / (n - 1) if n > 1 else None
+            return _Ratio(count - 1, n - 1) if n > 1 else None
         return count
     if name in ('bridges', 'articulation_points'):
         count = sum(1 for _ in (nx.bridges(graph) if name == 'bridges' else nx.articulation_points(graph)))
         if options.get('normalized'):
             population = graph.number_of_edges() if name == 'bridges' else n
-            return count / population if population else None
+            return _Ratio(count, population) if population else None
         return count
     raise ValueError(f'unknown graph measure {name}')

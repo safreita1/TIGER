@@ -6,16 +6,18 @@ from collections.abc import Mapping
 from itertools import combinations, islice, permutations
 from math import fsum, isfinite
 from random import Random
+import sys
 
 import networkx as nx
 import numpy as np
 
-from graph_tiger._direction import check_policy, components, degree_view, fully_connected, oriented
+from graph_tiger._direction import check_policy, components, degree_function, degree_view, fully_connected, oriented
 from graph_tiger._edge_fields import require_undirected, normalized_strength, route_weight, routing_graph, validated_graph
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.measures import _betweenness, _normalized, _bound, _positive_reference
 from graph_tiger.utils import _items
-from graph_tiger._validation import check_bool, integer, native_number, nonnegative
+from graph_tiger._validation import (_Ratio, canonical_number, check_bool, exact_number, integer, native_number,
+                                     nonnegative, reported_number)
 
 
 def _count(value, minimum=1):
@@ -33,6 +35,10 @@ def specified_pair_reachability(graph, pairs):
     :return: fraction in [0, 1], or None for zero total demand
     """
 
+    return reported_number(_specified_pair_reachability(graph, pairs))
+
+
+def _specified_pair_reachability(graph, pairs):
     directed = graph.is_directed()
     if directed:
         by_origin = defaultdict(list)
@@ -47,19 +53,20 @@ def specified_pair_reachability(graph, pairs):
         demand = native_number(pair[2]) if len(pair) == 3 else 1
         if u == v or not nonnegative(demand):
             raise ValueError('expected distinct endpoints and nonnegative finite demand')
+        demand = exact_number(demand)
         total += demand
         if directed:
             if u in graph and v in graph:
                 by_origin[u].append((v, demand))
         elif u in groups and groups[u] == groups.get(v):
             reached += demand
-    if not integer(total) and not isfinite(total):
+    if total > sys.float_info.max:
         raise ValueError('rescale demand to represent the requested total')
     if directed:
         for u, requests in by_origin.items():
             destinations = nx.descendants(graph, u)
             reached += sum(amount for v, amount in requests if v in destinations)
-    return reached / total if total else None
+    return _Ratio(reached, total) if total else None
 
 
 def disjoint_paths(graph, source, target, kind='vertex'):
@@ -189,22 +196,11 @@ def _degree_score(graph, kind, fields, node=None, edge=None, direction='total', 
     """Scale by the maximum possible degree in the current graph and direction."""
 
     scaled = _normalized(graph, dict(options, edge_fields=fields), 'strength', directed=True)
-    degree = degree_view(graph, direction)
     limit = (len(graph) - 1) * (2 if graph.is_directed() and direction == 'total' else 1)
     key = fields.get('strength')
     bound = _bound(options)
 
-    def incident(v, exclude=None):
-        if not key or (not scaled and exclude is None):
-            return degree(v, weight=key)
-        # Exclude the scored link before summing to preserve small neighboring weights.
-        views = [graph.edges]
-        if graph.is_directed():
-            views = {'total': [graph.in_edges, graph.out_edges], 'in': [graph.in_edges],
-                     'out': [graph.out_edges]}[direction]
-        values = (w for edges in views for a, b, w in edges(v, data=key)
-                  if (a, b) != exclude and (graph.is_directed() or (b, a) != exclude))
-        return fsum(w / bound for w in values) if scaled else sum(values)
+    incident = degree_function(graph, direction, key, bound if scaled else None)
 
     if kind == 'node':
         def score(v):
@@ -226,7 +222,7 @@ def _degree_score(graph, kind, fields, node=None, edge=None, direction='total', 
         total = values[node]
         if (direction == 'in' and node == u) or (direction == 'out' and node == v):
             return total
-        weight = graph[u][v][key]
+        weight = canonical_number(graph[u][v][key])
         if scaled:
             weight /= bound
         # At most one edge can dominate a finite sum. Only rescan for that edge.
@@ -238,7 +234,7 @@ def _degree_score(graph, kind, fields, node=None, edge=None, direction='total', 
         if kind == 'degree':
             if scaled and not maximum:
                 return None
-            value = other(u, u, v) + other(v, u, v) if key else degree(u) + degree(v) - shared
+            value = other(u, u, v) + other(v, u, v) if key else incident(u) + incident(v) - shared
             return value / maximum if scaled else value
         a, b = (values[u], values[v]) if values is not None else (incident(u), incident(v))
         if scaled:
@@ -286,9 +282,9 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
         if len(graph) == 1:
             return 1
         direction = options.get('direction', 'total')
-        degree = degree_view(graph, direction)
+        degree = degree_function(graph, direction, fields.get('strength'))
         limit = (len(graph) - 1) * (2 if graph.is_directed() and direction == 'total' else 1)
-        return degree(node, weight=fields.get('strength')) / limit
+        return degree(node) / limit
     return _vertex_scores(graph, fields, kind, **options)[node]
 
 

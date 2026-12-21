@@ -6,7 +6,7 @@ import numpy as np
 from matplotlib.colors import ListedColormap
 
 from graph_tiger._validation import (native_number, positive, probability as valid_probability, reported_number,
-                                     threshold_number)
+                                     exact_number)
 from graph_tiger.simulations import Simulation, _simulation_options
 from graph_tiger.utils import _items, counter_random, select_backend
 
@@ -280,14 +280,14 @@ class Influence(Simulation):
                 # A timeline can change links after the source has contributed.
                 total = self._received.get(target)
                 if total is None:
-                    total = threshold_number(self.influence[target])
-                self._received[target] = total + threshold_number(self._strength(source, target))
+                    total = exact_number(self.influence[target])
+                self._received[target] = total + exact_number(self._strength(source, target))
                 self.influence[target] = reported_number(self._received[target])
 
         activated = {
             node for node in self.node_order
             if node not in self.active
-            and self._received.get(node, self.influence[node]) >= threshold_number(self._threshold(node))
+            and self._received.get(node, self.influence[node]) >= exact_number(self._threshold(node))
         }
         self.active.update(activated)
         self.frontier = activated
@@ -436,10 +436,10 @@ class Influence(Simulation):
                         incoming = self.graph.pred if self.graph.is_directed() else self.graph.adj
                         for i in indices.tolist():
                             node = self.node_order[i]
-                            total = sum(threshold_number(self._strength(v, node)) for v in incoming[node]
+                            total = sum(exact_number(self._strength(v, node)) for v in incoming[node]
                                         if previous[self.node_index[v]])
                             influence[i] = reported_number(total)
-                            activated[i] = total >= threshold_number(self._threshold(node))
+                            activated[i] = total >= exact_number(self._threshold(node))
 
             active = active | activated
             frontier = activated

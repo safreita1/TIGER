@@ -7,6 +7,7 @@ from types import MappingProxyType
 import networkx as nx
 
 import graph_tiger as tiger
+from graph_tiger.evaluation import _validate_graph
 from graph_tiger.service import service_over_time
 
 
@@ -133,6 +134,8 @@ def test_single_scenario_mapping():
     graph = nx.path_graph(5)
     for wrapper in (dict, UserDict, MappingProxyType):
         scenario = wrapper({'remove_nodes': [1]})
+        _, _, prepared, _ = _validate_graph(graph, None, scenario, 'weak', None, {})
+        assert prepared == {'remove_nodes': [1]}
         for cases in ([scenario], scenario):
             assert tiger.evaluate(graph, metrics='reachable_pairs', scenarios=cases).scores['reachable_pairs'] == 3
             plan = tiger.optimize(graph, 'protect_node', 1, maximize='reachable_pairs', scenarios=cases)

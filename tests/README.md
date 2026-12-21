@@ -103,6 +103,8 @@ bounded searches, nine process models and serial versus two-worker replay.
 The second command expands the regular graph support test to all 128
 subsets of the seven edge roles plus plain and unit-weight controls.
 The `graph-support` job saves the 329,680 outcomes as a CSV artifact.
+Its `check` column distinguishes input support, independent reference
+calculations, comparisons between interfaces and cases that check both.
 The `scientific-results` artifact contains the JUnit reports.
 
 For numerical changes, run
@@ -218,7 +220,8 @@ human understanding or set a performance target.
 
 ### Input combinations and mutation tests
 
-Pull requests run `tests/integration/test_decision_equivalence.py` with the core suite
+Pull requests run `tests/integration/test_decision_equivalence.py` and
+`tests/integration/test_decision_precision.py` with the core suite
 and `tests/accuracy/test_interactions.py` with the scientific suite. The latter
 checks policy edits under relabeling, enumerates delayed plans, and compares
 threshold histories with an integer calculation. To vary the nightly inputs,
@@ -231,10 +234,11 @@ python -m tests.regression.mutations
 
 The first command covers every four-way interaction in the threshold matrix
 and adds 256 random draws. A failed comparison reports a smaller graph, its
-settings and the seed. The second runs the weekly checks on an isolated copy.
-Each deliberate defect must match one source location and fail its designated
-test. When refactoring, update the corresponding entry in `CHANGES` and
-confirm that the original test still detects the fault.
+settings and the seed. The second runs on pull requests and weekly in an
+isolated copy. Each deliberate defect must match one source location and
+trigger an assertion in its designated test. The job fails if the test passes,
+raises another exception or cannot run. When refactoring, update `CHANGES`
+and confirm that the original test still detects the fault.
 
 ### Browser and guide checks
 

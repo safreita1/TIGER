@@ -29,8 +29,7 @@ from graph_tiger.simulations import (_budget_report, _check_parameters, _default
 from graph_tiger.structure import _binary_connectivity
 from graph_tiger.utils import _items
 from graph_tiger._validation import (_PolicyUnavailable, canonical_number, check_seed, check_trace, check_trial_seed,
-                                     exact_number, integer, native_number, positive, probability, reported_number,
-                                     threshold_number)
+                                     exact_number, integer, native_number, positive, probability, reported_number)
 
 
 class _Infeasible(ValueError):
@@ -107,11 +106,13 @@ def _input_fields(cases, measure_options):
     return tuple(sorted(nodes, key=repr)), tuple(sorted(edges))
 
 
-def _fingerprint(graph, edge_fields=None, version=3, node_fields=(), extra_edges=()):
+def _fingerprint(graph, edge_fields=None, version=4, node_fields=(), extra_edges=()):
     """Include the traversal order used by seeded edge draws and tie breaks."""
 
     def attribute(data, key):
         value = data.get(key)
+        if version >= 4 and isinstance(value, Real) and -math.inf < value < math.inf:
+            return exact_number(value)
         return canonical_number(value) if version >= 3 else value
 
     order = {v: i for i, v in enumerate(graph)}
@@ -145,7 +146,7 @@ def _validate_graph(graph, edge_fields, scenarios, connectivity_kind, measure_op
 
 def _plan_actions(plan):
     """Apply the same feasibility rule to saved plans and policy responses."""
-    if not isinstance(plan, dict) or 'actions' not in plan:
+    if not isinstance(plan, Mapping) or 'actions' not in plan:
         raise ValueError('plan must contain actions')
     if plan.get('feasible', True) is not True:
         raise ValueError("replay requires a feasible plan. To inspect partial edits, pass {'actions': plan['actions']}")
@@ -197,7 +198,7 @@ def _update_capacity(data, fields, *, fraction=1, increment=0):
     value = exact_number(original) * exact_number(fraction) + exact_number(increment)
     # Keep a ratio only when converting it back to float would change the capacity.
     rounded = reported_number(value)
-    data[key] = rounded if rounded == value else value
+    data[key] = rounded if exact_number(rounded) == value else value
     validate_data(data, roles)
 
 
@@ -401,8 +402,8 @@ class _Coupling:
                     or not set(weights) <= reference or not all(map(positive, weights.values()))
                     or not positive(minimum) or not integer(delay) or delay < 0):
                 raise ValueError('invalid support providers, minimum or delay')
-            weights = {v: threshold_number(w) for v, w in weights.items()}
-            minimum = threshold_number(minimum)
+            weights = {v: exact_number(w) for v, w in weights.items()}
+            minimum = exact_number(minimum)
             if minimum > sum(weights.values()):
                 raise ValueError('invalid support providers, minimum or delay')
             self.rules.append((rule['target'], weights, minimum, delay))
@@ -421,14 +422,14 @@ class _Coupling:
 
         if self.solver is not None:
             result = self.solver(_callback_copy(graph, graph), step)
-            if not isinstance(result, dict) or set(result) - {'failed_nodes', 'failed_edges', 'outcomes'}:
+            if not isinstance(result, Mapping) or set(result) - {'failed_nodes', 'failed_edges', 'outcomes'}:
                 raise ValueError('invalid solver result')
             nodes.update(result.get('failed_nodes', []))
             edges = list(result.get('failed_edges', []))
             if not nodes.issubset(graph) or any(not graph.has_edge(u, v) for u, v in edges):
                 raise ValueError('solver failures must identify operating assets')
             outcomes = result.get('outcomes', {})
-            if not isinstance(outcomes, dict) or any(
+            if not isinstance(outcomes, Mapping) or any(
                     not isinstance(k, str) or not k or not isinstance(v, Real) or not math.isfinite(v)
                     for k, v in outcomes.items()):
                 raise ValueError('provide named finite solver outcomes')
@@ -831,7 +832,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
             if observed is None or 'budget' not in event:
                 raise ValueError('a policy requires an explicit observation and budget')
             moves = value(_callback_copy(observed[0], state['reference']))
-            if isinstance(moves, dict):
+            if isinstance(moves, Mapping):
                 moves = _plan_actions(moves)
             moves = _snapshot(list(moves))
             if sum(native_number(move.get('cost', 1)) for move in moves) > event['budget']:
@@ -993,7 +994,7 @@ def _mean(values, weights=None, exact=False):
             total, count = sum(values), len(values)
         else:
             # Preserve exact ratios when integer counts have nonuniform scenario weights.
-            weights = [int(w) if integer(w) else Fraction(*w.as_integer_ratio()) for w in weights]
+            weights = list(map(exact_number, weights))
             total = sum(v * w for v, w in zip(values, weights))
             count = sum(weights)
         if total % count == 0:
@@ -1104,7 +1105,7 @@ def _evaluate(graph, plan, metrics, scenarios, aggregate, at, connectivity, disc
         raise ValueError('replay requires the original edge_fields')
     if 'reference' in metadata:
         reference = metadata['reference']
-        version = {'v3': 3, 'v2': 2}.get(str(reference).rpartition(':')[0], 1)
+        version = {'v4': 4, 'v3': 3, 'v2': 2}.get(str(reference).rpartition(':')[0], 1)
         if reference != _fingerprint(graph, fields, version=version,
                                      node_fields=metadata.get('node_fields', ()),
                                      extra_edges=metadata.get('extra_edge_fields', ())):
