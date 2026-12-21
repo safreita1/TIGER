@@ -197,7 +197,7 @@ def test_directed_registry():
     assert 'netmelt_edge' not in weighted and 'eig_line_edge' in weighted
     assert 'add_edge_netgel' not in get_defense_methods(graph=graph, edge_fields={'strength': 's'})
     scores = get_measures(include_options=True, directed=True)
-    assert {'vertex_score', 'edge_score', 'reachable_pairs', 'reachable_pair_fraction'} <= set(scores)
+    assert {'vertex_score', 'edge_score', 'reachable_pairs'} <= set(scores)
     assert {'number_spanning_trees', 'edge_expansion', 'conductance'} <= set(scores)
     assert not {'natural_connectivity', 'spectral_gap'}.intersection(scores)
 
@@ -246,9 +246,12 @@ def test_directed_components_and_distances():
     g = nx.DiGraph([(0, 1), (1, 0), (1, 2), (2, 3)])
     strong = dict(connectivity_kind='strong')
     for name, expected in [('component_count', 3), ('largest_connected_component', 2),
-                           ('largest_component_fraction', .5), ('binary_connectivity', 0)]:
+                           ('binary_connectivity', 0)]:
         assert run_measure(g, name, **strong) == expected
         assert evaluate(g, metrics=name, **strong)['scores'][name] == expected
+    name = 'largest_connected_component'
+    assert run_measure(g, name, normalized=True, **strong) == .5
+    assert evaluate(g, metrics={name: dict(normalized=True)}, **strong)['scores'][name] == .5
     assert evaluate(g, metrics='diameter', disconnected='largest_component', **strong)['scores']['diameter'] == 1
     with pytest.raises(ValueError, match='connected'):
         evaluate(g, disconnected='raise', **strong)
@@ -267,7 +270,8 @@ def test_directed_components_and_distances():
 def test_directed_endpoints():
     g = nx.path_graph(3, create_using=nx.DiGraph)
     assert Attack(g, steps=2, runs=1, normalized=True).run_simulation() == [1., .5, 1.]
-    assert evaluate(g, metrics='largest_component_fraction', scenarios={'remove_nodes': [0, 1]})['scores']['largest_component_fraction'] == 1
+    name = 'largest_connected_component'
+    assert evaluate(g, metrics={name: dict(normalized=True)}, scenarios={'remove_nodes': [0, 1]})['scores'][name] == 1
     for name in ['node_connectivity', 'edge_connectivity']:
         empty = nx.DiGraph()
         assert run_measure(empty, name) == evaluate(empty, metrics=name)['scores'][name] is None

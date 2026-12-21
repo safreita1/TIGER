@@ -53,18 +53,19 @@ def test_weighted_normalization():
     nx.set_edge_attributes(graph, 2, 'x')
     fields = dict(distance='x', conductance='x', strength='x')
     expected = dict(node_connectivity=1 / 3, edge_connectivity=1 / 3, largest_connected_component=1,
-                    effective_resistance=5 / 6, log_spanning_trees=math.log(8) / 4,
+                    effective_resistance=5 / 6, number_spanning_trees=math.log(8) / 4,
                     average_vertex_betweenness=1 / 3, average_edge_betweenness=5 / 9)
     options = {name: {'normalized': True} for name in expected}
+    options['number_spanning_trees']['log'] = True
     scores = evaluate(graph, metrics=list(expected), edge_fields=fields, measure_options=options)['scores']
     for name, value in expected.items():
         assert math.isclose(scores[name], value), name
     # A weighted tree sum can be below one. Its logarithm is still a valid score.
     light = nx.path_graph(4)
     nx.set_edge_attributes(light, 0.25, 'x')
-    name = 'log_spanning_trees'
+    name = 'number_spanning_trees'
     plan = optimize(light, 'add_edge', 1, name, 'maximize', edge_fields={'conductance': 'x'},
-                    edge_attributes={'x': 0.25}, measure_options={name: {'normalized': True}},
+                    edge_attributes={'x': 0.25}, measure_options={name: dict(normalized=True, log=True)},
                     numerics={'update': 'low_rank'})
     assert math.isclose(plan['after'], math.log(4 * 0.25 ** 3) / 4)
     assert plan['metadata']['fallbacks'] == 0
@@ -93,10 +94,11 @@ def test_weighted_shortlists_and_updates():
         return {'x': 4 + (u * v) % 5}
 
     options = dict(edge_fields=fields, edge_attributes=attributes, seed=23)
-    for name in ['effective_resistance', 'log_spanning_trees', 'number_spanning_trees']:
+    for name, log in [('effective_resistance', False), ('number_spanning_trees', True),
+                      ('number_spanning_trees', False)]:
         direction = 'minimize' if name == 'effective_resistance' else 'maximize'
         for action, mode in [('add_edge', None), ('remove_edge', None), ('rewire_edge', 'fixed_endpoint')]:
-            args = (graph, action, 1, name, direction)
+            args = (graph, action, 1, {name: dict(log=True)} if log else name, direction)
             exact = optimize(*args, mode=mode, connectivity='require', **options)
             update = optimize(*args, mode=mode, connectivity='require', numerics={'update': 'low_rank'}, **options)
             assert math.isclose(exact['after'], update['after'], rel_tol=1e-8)
@@ -106,9 +108,10 @@ def test_weighted_shortlists_and_updates():
                 plan = optimize(*args, numerics={'screen': screen, 'update': 'low_rank'}, **options)
                 value = evaluate(graph, plan, metrics=name)['scores'][name]
                 assert math.isclose(plan['after'], value)
-                if name != 'number_spanning_trees':
-                    scaled = optimize(*args, numerics={'screen': screen, 'update': 'low_rank'},
-                                      measure_options={name: {'normalized': True}}, **options)
+                if log or name == 'effective_resistance':
+                    settings = dict(log=True, normalized=True) if log else dict(normalized=True)
+                    scaled = optimize(graph, action, 1, {name: settings}, direction,
+                                      numerics={'screen': screen, 'update': 'low_rank'}, **options)
                     divisor = 21 if name == 'effective_resistance' else 7
                     assert scaled['metadata']['updates'] > 0 and not scaled['metadata']['fallbacks']
                     assert math.isclose(scaled['after'], value / divisor)

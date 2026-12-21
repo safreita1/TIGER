@@ -184,11 +184,13 @@ Boolean values are valid only for flags.
      - ``attack_approx``
      - Sample size for attack rankings that support sampling.
 
-On small graphs, set ``attack_budget`` to fit the number of available
-nodes or edges. Standalone attacks default to 50 removals and cascades
-start with 10. For example, use ``attack_budget=1`` to trigger a cascade
-with a single failure. A standalone defense defaults to zero attacks
-and zero defenses. Set ``defense_budget`` to apply a defense.
+When you omit ``attack_budget``, a standalone attack attempts up to 50
+removals and a cascade starts with up to 10. The limit is the number
+of nodes for node attacks or the number of edges for edge attacks.
+For example, a five-node path has four edges, so the default edge attack
+attempts four removals. Asking for five explicitly raises an error.
+Use ``attack_budget=1`` to trigger a single failure. A standalone defense
+starts with zero attacks and zero defenses. Set ``defense_budget`` to act.
 
 A zero budget gives a baseline with that intervention disabled. TIGER
 checks policy names even at zero and warns when you explicitly select
@@ -262,6 +264,42 @@ Crucitti always reports network efficiency.
   scenarios, read ``result.case(i).standard_error`` for each
   repeated experiment.
 * ``result.plot()`` returns Matplotlib axes for the mean curve or the
-  number of nodes in an evaluation trace. Use ``metric="edges"`` or
-  an outcome such as ``metric="infected_count"`` to choose another trace.
+  number of nodes in an evaluation trace. Choose ``metric="edges"``,
+  a process outcome such as ``"infected_count"`` or a measure recorded
+  with :ref:`trace="metrics" <metric-history>`.
   Supply ``case`` and ``trial`` as for history, and ``ax`` to reuse axes.
+
+.. _trial-replay:
+
+Repeating a trial
+-----------------
+
+An average can hide large differences between runs. With ``keep_trials=True``,
+``simulate`` retains each curve and its seed. The default keeps only the
+mean curve and summary statistics. For a finite final mean from at least
+two trials, ``standard_error`` estimates the uncertainty in that mean.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(8)
+   settings = dict(infected=[0], transmission=.6, recovery=.1, steps=12)
+   result = tiger.simulate(graph, "SIR", trials=10, seed=7, keep_trials=True, **settings)
+   print(result.scores, result.standard_error)
+
+   run = result.trial(2)
+   replay = tiger.simulate(graph, "SIR", trial_seed=run.seed, **settings)
+   assert replay.history() == run.history()
+
+Use ``seed`` to repeat an experiment. Use ``trial_seed`` alone to repeat
+one saved simulation trial with the same graph, model and settings.
+Seeds are integers from 0 through 4,294,967,295. Trial order is independent
+of worker count.
+
+Evaluation draws a seed for each scenario and trial. To reproduce a sampled
+measure on the same graph, pass ``result.trial(i).seed`` as the ``seed``
+to ``tiger.measure``. To reproduce a process started on a timeline without
+other events, pass that seed as ``seed`` to ``simulate`` with ``trials=1``.
+The process then initializes its own random stream.

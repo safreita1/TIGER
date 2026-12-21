@@ -2,6 +2,7 @@ import math
 from collections import defaultdict
 from collections.abc import Mapping
 from numbers import Real
+from random import Random
 
 import networkx as nx
 import numpy as np
@@ -70,7 +71,7 @@ def place_credentials(graph, hygiene='medium', targets=(), seed=None):
     for name, value in settings.items():
         _probability(value, name)
     targets = _nodes(graph, targets, 'targets')
-    rng = nx.utils.create_py_random_state(check_seed(seed))
+    rng = seed if isinstance(seed, Random) else nx.utils.create_py_random_state(check_seed(seed))
     servers = _servers(graph)
     computers = [v for v in graph if v not in targets]
     workstations = [v for v in computers if v not in servers]

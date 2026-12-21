@@ -284,23 +284,14 @@ def get_measures(include_options=False, directed=False, target=None, graph=None,
 
     if not isinstance(include_options, bool):
         raise TypeError('include_options must be a boolean')
-    if not isinstance(directed, bool):
-        raise TypeError('directed must be a boolean')
-    from graph_tiger._direction import _connected_support
+    from graph_tiger._direction import _connected_support, discovery_graph
     from graph_tiger._metrics import DIRECTED, SCALAR_TARGETS, SELECTORS, TARGETS, names
     if target not in (None, 'node', 'edge', 'graph', 'all'):
         raise ValueError('target must be node, edge, graph or all')
-    if graph is None and edge_fields is not None:
-        raise ValueError('edge_fields requires a graph')
+    graph, fields, directed = discovery_graph(graph, edge_fields, directed)
     full = include_options or target is not None or graph is not None
     keys = sorted(names()) if full else list(measures)
     if graph is not None:
-        if graph.is_multigraph() or nx.number_of_selfloops(graph):
-            raise ValueError('measure lookup requires a simple graph without loops')
-        graph, fields = validated_graph(graph, edge_fields)
-        if directed and not graph.is_directed():
-            raise ValueError('directed=True requires a directed graph')
-        directed = graph.is_directed()
         if directed and not _connected_support(graph, fields.get('strength')):
             keys.remove('eigenvector')
         if 'capacity' not in fields:
@@ -923,7 +914,7 @@ def num_spanning_trees(graph, k=np.inf, log=False, weight_unit=None, **kwargs):
     graph = _measure_input(graph, 'number_spanning_trees', kwargs, k=k, log=log)
     if graph.is_directed():
         graph = oriented(graph, kwargs.get('direction'), 'out')
-        value = _electrical(graph, 'log_spanning_trees', kwargs['edge_fields'].get('conductance'),
+        value = _electrical(graph, 'number_spanning_trees', kwargs['edge_fields'].get('conductance'),
                             normalized=kwargs.get('normalized', False), weight_unit=weight_unit, root=kwargs['root'])
         if not log:
             value = np.exp(value) if value is not None else 0.
@@ -931,7 +922,7 @@ def num_spanning_trees(graph, k=np.inf, log=False, weight_unit=None, **kwargs):
                 value = round(value)
         return _value(value, kwargs) if value is not None else None
     if log:
-        value = _electrical(graph, 'log_spanning_trees', kwargs['edge_fields'].get('conductance'),
+        value = _electrical(graph, 'number_spanning_trees', kwargs['edge_fields'].get('conductance'),
                             normalized=kwargs.get('normalized', False), weight_unit=weight_unit)
         return _value(value, kwargs) if value is not None else None
     _require_unnormalized(kwargs)
@@ -967,7 +958,7 @@ def effective_resistance(graph, k=np.inf, source=None, target=None, **kwargs):
         kwargs.update(source=source, target=target)
     graph = _measure_input(graph, 'effective_resistance', kwargs, k=k)
     if source is not None:
-        value = _electrical(graph, 'pair_resistance', kwargs['edge_fields'].get('conductance'), source, target)
+        value = _electrical(graph, 'effective_resistance', kwargs['edge_fields'].get('conductance'), source, target)
         return _value(value, kwargs) if value is not None else None
     normalized = _normalized(graph, kwargs)
     if len(graph) <= 1:

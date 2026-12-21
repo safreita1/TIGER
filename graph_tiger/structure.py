@@ -562,9 +562,7 @@ def _laplacian_connectivity(graph, edge_fields=None):
 structural_scores = {
     'triangle_support': _triangle_support,
     'weighted_transitivity': _weighted_transitivity,
-    'normalized_laplacian_connectivity': _laplacian_connectivity,
     'binary_connectivity': _binary_connectivity,
-    'largest_component_fraction': lambda g: max(map(len, components(g))) / len(g) if g else 0.,
     'specified_pair_reachability': specified_pair_reachability,
     'disjoint_paths': disjoint_paths,
     'eccentricity': _eccentricity,

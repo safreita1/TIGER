@@ -9,7 +9,9 @@ A single run records one possible sequence of events. Averaging several
 runs estimates the typical outcome at each step.
 
 Use :ref:`tiger.simulate <simulation-names>` for the mean curve and
-final score. The model classes accept the same descriptive names,
+final score. Set ``keep_trials=True`` to inspect each trajectory with
+``result.trial(i).history()``. See :ref:`trial-replay` to repeat a run.
+The model classes accept the same descriptive names for model settings,
 including ``trials`` for ``runs``.
 
 Call ``run_single_sim()`` to inspect one realization. Read its

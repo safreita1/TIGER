@@ -128,6 +128,7 @@ the processes you can start on a :doc:`timeline <timelines>`.
    :class: example-sequence
 
    models = tiger.get_simulations(graph, details=True)
+   print(models["attack"]["attack_budget"])        # 3
    print(models["SIR"]["timeline"])                 # True
    print(models["SIR"]["default_output"])           # recovered_count
    print(models["SIR"]["outcomes"])
@@ -139,6 +140,13 @@ its default settings. ``outcomes`` lists the process values available on
 a timeline. For example, to count current infections in an SIR timeline,
 pass ``metrics="infected_count"`` to ``evaluate``. You can also request
 graph measures, even when the process has no outcomes of its own.
+
+The default standalone attack budget fits the network. On this three-node
+graph an attack can target at most three nodes. For a weighted network,
+pass the same ``edge_fields`` to ``get_simulations`` and ``simulate``.
+Discovery checks the mapping against every edge and leaves out standalone
+models that reject it. For example, lateral movement uses topology alone.
+It remains available on a timeline where other events or measures use weights.
 
 An attack can run on its own or occur as an event during another
 process. On a timeline, use ``tiger.attack`` for the event. See

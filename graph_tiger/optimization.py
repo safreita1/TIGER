@@ -11,14 +11,14 @@ import numpy as np
 from graph_tiger._direction import COMPONENT_SCORES
 from graph_tiger._edge_fields import attribute_source, edge_changes, validate_data
 from graph_tiger._parallel import ordered, workers
-from graph_tiger.evaluation import (evaluate, _apply, _fingerprint, _Infeasible, _metric_name, _scenarios,
+from graph_tiger.evaluation import (evaluate, _apply, _fingerprint, _Infeasible, _metric_name, _node_fields, _scenarios,
                                     _snapshot, _timeline, _validate_graph)
 from graph_tiger.edge_manipulation import _verified_swaps, _trial_swap, _fiedler, _swap_filter
 from graph_tiger.utils import _items, _natural_connectivity, get_laplacian
 from graph_tiger.indices import resistance_estimates, _low_rank_scores
 from graph_tiger.measures import _validate_references, _normalized
 from graph_tiger._metrics import EDGE_MONOTONICITY, labeled_measure, resolve as resolve_measure, selections
-from graph_tiger._validation import check_seed, integer
+from graph_tiger._validation import check_seed, finite, integer
 
 
 class OptimizationWarning(UserWarning):
@@ -31,8 +31,6 @@ def _monotonicity(action, name, direction, options):
         return
     if options.get('laplacian') == 'normalized' or options.get('k', math.inf) != math.inf:
         return
-    if name == 'log_spanning_trees':
-        name = 'number_spanning_trees'
     delta = EDGE_MONOTONICITY.get(name, 0) * (1 if action == 'add_edge' else -1)
     if delta == (1 if direction == 'minimize' else -1):
         edit = 'Adding' if action == 'add_edge' else 'Removing'
@@ -389,6 +387,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             _timeline(case, at, True)
     resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     edge_key = tuple if graph.is_directed() else frozenset
+    if numerics is not None and not isinstance(numerics, dict):
+        raise TypeError('numerics must be a dictionary')
     if graph.is_directed() and (method in ('miobi', 'edgerewire') or
                                 (numerics and (numerics.get('screen') or numerics.get('update') == 'low_rank'))):
         raise ValueError('spectral shortcuts require an undirected graph')
@@ -421,10 +421,16 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         raise ValueError('beam_width must be a positive integer')
     if action == 'portfolio' and candidates is None:
         raise ValueError('supply candidates for portfolio search')
-    if floors and (not all(math.isfinite(v) for v in floors.values()) or method != 'joint'):
+    if floors is not None and not isinstance(floors, dict):
+        raise TypeError('floors must map measure names to finite numbers')
+    if floors and (not all(finite(v) for v in floors.values()) or method != 'joint'):
         raise ValueError('finite scenario floors require joint search')
     numerics = _snapshot(numerics or {})
     screen = numerics.get('screen')
+    if screen is not None and not isinstance(screen, dict):
+        raise TypeError('screen must be a dictionary')
+    if screen and 'probes' in screen and (not integer(screen['probes']) or screen['probes'] < 1):
+        raise ValueError('probes must be a positive integer')
     low_rank = numerics.get('update') == 'low_rank'
     if measure_options is not None and not isinstance(measure_options, dict):
         raise ValueError('measure_options must map names to option dictionaries')
@@ -435,14 +441,13 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     if isinstance(objective, str):
         metric, objective_options = labeled_measure(objective, objective_options, reducers)
         kernel, objective_options = resolve_measure(metric, objective_options)
-        if kernel == 'number_spanning_trees' and objective_options.get('log'):
-            kernel = 'log_spanning_trees'
+    log_trees = kernel == 'number_spanning_trees' and objective_options.get('log', False)
     custom_options = (len(measure_options or {}) > 1 or
                       set(objective_options) - {'normalized', 'weight_bound', 'weight_unit', 'log'})
     if low_rank and (method != 'greedy' or scenarios is not None or custom_options
                      or backend != 'cpu' or disconnected != 'by_measure'
                      or action not in ['add_edge', 'remove_edge', 'rewire_edge']
-                     or kernel not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']):
+                     or kernel not in ['effective_resistance', 'number_spanning_trees']):
         raise ValueError('low_rank requires direct CPU tree or resistance edge search')
     if method == 'miobi':
         if (kernel != 'natural_connectivity' or action not in ['add_edge', 'remove_edge']
@@ -454,7 +459,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         raise ValueError('unsupported update or verification option')
     if screen is not None and screen.get('method') == 'probes':
         if (method != 'greedy' or scenarios is not None or action != 'add_edge'
-                or kernel not in ['effective_resistance', 'number_spanning_trees', 'log_spanning_trees']
+                or kernel not in ['effective_resistance', 'number_spanning_trees']
                 or set(screen) - {'method', 'keep', 'probes'} or not integer(screen.get('keep'))
                 or screen['keep'] < 1 or custom_options or backend != 'cpu'):
             raise ValueError('probe screening requires a direct CPU resistance or tree addition search')
@@ -487,10 +492,12 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                    measure_options=measure_options, seed=seed, backend=backend, trials=trials)
     sign = 1 if direction == 'maximize' else -1
     size = budget // cost
+    node_fields = _node_fields(scenarios, measure_options)
     metadata = dict(method=method, objective=name, direction=direction, at=at, seed=seed,
                     restricted=candidates is not None, evaluations=0, candidates=0,
                     optimal=False, skipped=0, updates=0, fallbacks=0, numerics=numerics, budget_unit=budget_unit,
-                    reference=_fingerprint(graph, fields), trials=trials, aggregate=aggregate,
+                    reference=_fingerprint(graph, fields, node_fields=node_fields), node_fields=node_fields,
+                    trials=trials, aggregate=aggregate,
                     solver=(solver or 'enumerate') if method == 'joint' else None,
                     beam_width=beam_width if solver == 'beam' else None, floors=floors or {},
                     edge_fields=fields,
@@ -609,7 +616,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
 
     # A log determinant near zero can lose a few ulps per term to cancellation.
     abs_tol = 0.
-    if kernel == 'log_spanning_trees':
+    if log_trees:
         abs_tol = 8 * np.finfo(float).eps * (1 if objective_options.get('normalized') else len(graph))
 
     def improves(value):
@@ -778,7 +785,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 if low_rank and pool:
                     try:
                         updated = _low_rank_scores(current, pool, kernel, best, fields,
-                                                   normalized=objective_options.get('normalized', False))
+                                                   normalized=objective_options.get('normalized', False), log=log_trees)
                     except (np.linalg.LinAlgError, RuntimeError):
                         # LAPACK and SuperLU may reject a numerically singular update.
                         updated = None

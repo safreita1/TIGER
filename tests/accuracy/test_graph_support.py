@@ -19,10 +19,10 @@ DIRECTED = {'spectral_radius', 'average_distance', 'diameter', 'average_inverse_
             'average_vertex_betweenness', 'average_edge_betweenness', 'node_connectivity',
             'edge_connectivity', 'largest_connected_component', 'average_clustering_coefficient'}
 UNDIRECTED_METRICS = (set(measures.measures) - DIRECTED - {'number_spanning_trees'}) | {
-    'triangle_support', 'weighted_transitivity', 'normalized_laplacian_connectivity', 'transitivity',
+    'triangle_support', 'weighted_transitivity', 'scaled_laplacian', 'transitivity',
     'toughness', 'vertex_integrity', 'scattering_number',
-    'vertex_tenacity', 'pair_resistance', 'resistance_decrease', 'bridges',
-    'articulation_points', 'relative_spectral_gap', 'relative_conductance',
+    'vertex_tenacity', 'link_resistance', 'resistance_decrease', 'bridges',
+    'articulation_points', 'relative_gap', 'relative_conductance',
     'k_truss_size', 'k_vertex_connected_size', 'k_edge_connected_size'
 }
 NAMED_POLICIES = dict(degree='id_node', weighted_degree='id_node', betweenness='ib_node',
@@ -273,11 +273,17 @@ def checks(g, fields, attrs):
                 triangle_support=dict(edge=(0, 1)), delivered=dict(trips=trips), detection_delay=dict(miss=10),
                 fault_tolerant_routes=dict(hops=7, failures=1), subgraph_size=dict(kind='core', k=2),
                 boundary_size=dict(group=[0, 1]), modularity=dict(communities=[[0, 1, 2], [3, 4, 5, 6]]),
-                pair_resistance=dict(source=0, target=6))
+                link_resistance=dict(measure='effective_resistance', source=0, target=6),
+                log_count=dict(measure='number_spanning_trees', log=True),
+                relative_gap=dict(measure='spectral_gap', relative=True),
+                scaled_laplacian=dict(measure='algebraic_connectivity', laplacian='normalized'),
+                pair_share=dict(measure='reachable_pairs', normalized=True),
+                component_share=dict(measure='largest_connected_component', normalized=True))
     if 'conductance' in fields:
         args['relative_conductance'] = dict(weight_bound=3)
     if directed:
-        args.update(number_spanning_trees=dict(root=0), log_spanning_trees=dict(root=0))
+        args['number_spanning_trees'] = dict(root=0)
+        args['log_count']['root'] = 0
     nodes = ('degree', 'weighted_degree', 'eigenvector', 'katz', 'pagerank', 'harmonic', 'betweenness', 'core_number')
     edges = ['edge_betweenness']
     for prefix in ('edge_degree', 'weighted_edge_degree'):
@@ -294,10 +300,10 @@ def checks(g, fields, attrs):
         args[name] = dict(source=0, target=6)
     extra = ('reachable_pair_retention reachable_pairs operating_fraction component_count delivered lost_demand '
              'reachable_demand delivery_fraction retained_efficiency detour_fraction detection_delay edge_expansion '
-             'toughness vertex_integrity scattering_number vertex_tenacity pair_resistance log_spanning_trees '
-             'resistance_decrease bridges articulation_points relative_spectral_gap relative_conductance '
-             'operating_edge_fraction available_capacity_fraction reference_pair_fraction reachable_pair_fraction '
-             'reference_efficiency_ratio').split()
+             'toughness vertex_integrity scattering_number vertex_tenacity link_resistance log_count '
+             'resistance_decrease bridges articulation_points relative_gap relative_conductance '
+             'operating_edge_fraction available_capacity_fraction reference_pair_fraction pair_share '
+             'reference_efficiency_ratio scaled_laplacian component_share').split()
     for name in [*measures.measures, *structure.structural_scores, *extra, *nodes, *edges, *sizes, *paths]:
         reject = undirected if name in UNDIRECTED_METRICS else None
         if name == 'eigenvector' and directed:
@@ -322,9 +328,9 @@ def check_value(g, fields, family, name, result):
                 assert (value is not None) == any(len(nx.descendants(g, u)) == len(g) - 1 for u in sources)
             if name in ('relative_conductance', 'resistance_decrease'):
                 assert value is None
-            if name == 'log_spanning_trees' and len(nx.descendants(g, 0)) < len(g) - 1:
+            if name == 'log_count' and len(nx.descendants(g, 0)) < len(g) - 1:
                 assert value == -np.inf
-            if name == 'pair_resistance':
+            if name == 'link_resistance':
                 assert value == np.inf
             if name in ('component_count', 'reachable_pairs'):
                 groups = list(nx.connected_components(g.to_undirected()))

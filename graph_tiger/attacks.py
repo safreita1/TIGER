@@ -8,7 +8,7 @@ from scipy.sparse.linalg import eigsh
 from graph_tiger._direction import (BETWEENNESS_POLICIES, check_policy, components, degree_view,
                                     oriented, policy_keys, policy_method)
 from graph_tiger._edge_fields import require_undirected, degree_factors, normalized_strength, validated_graph
-from graph_tiger.simulations import Simulation, _simulation_options
+from graph_tiger.simulations import Simulation, _attack_budget, _simulation_options
 from graph_tiger._validation import check_backend, check_k, check_seed
 from graph_tiger.measures import _betweenness
 from graph_tiger.graphs import graph_loader
@@ -675,7 +675,9 @@ class Attack(Simulation):
     _batch_history = 'last'
 
     @_simulation_options
-    def __init__(self, graph, runs=10, steps=50, attack='id_node', defense=None, k_d=0, **kwargs):
+    def __init__(self, graph, runs=10, steps=..., attack='id_node', defense=None, k_d=0, **kwargs):
+        if steps is ...:
+            steps = _attack_budget(graph, 'attack', attack)
         super().__init__(graph, runs, steps, k_d=k_d, **kwargs)
         self.graph = self.graph_og.copy()
 

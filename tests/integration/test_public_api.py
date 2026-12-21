@@ -281,7 +281,7 @@ def test_discovery_details():
     assert scores['degree']['required'] == () and scores['degree']['target'] == 'node'
     assert scores['weighted_degree']['edge_roles'] == ('strength',)
     assert scores['delivered']['required'] == ('trips',)
-    assert scores['pair_resistance']['required'] == ('source', 'target')
+    assert scores['effective_resistance']['required'] == ()
     assert scores['operating_fraction']['required'] == ('reference',)
     assert scores['relative_conductance']['required'] == ()
     assert tiger.get_measures(details=True)['available_capacity_fraction']['required'] == ('reference', 'edge_fields')
@@ -412,7 +412,7 @@ def test_disabled_policies():
                 tiger.simulate(graph, model, trials=1, attack_budget=0, defense_budget=0, **invalid)
         if model != 'defense':
             with np.testing.assert_raises_regex(ValueError, 'attack_budget'):
-                tiger.simulate(graph, model, trials=1)
+                tiger.simulate(graph, model, trials=1, attack_budget=len(graph) + 1)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always')
         baseline = tiger.simulate(graph, 'defense', defense='degree', trials=1, steps=1)

@@ -9,6 +9,9 @@ below before comparing results with 0.8.0.
 
 ### Experiment API
 
+* Record graph measures at each event with `trace="metrics"`. Simulation results report final standard errors. Use `keep_trials=True` to retain curves and `trial_seed` to repeat a realization.
+* Check node capacities and threshold attributes on plan replay. Validate seeds, tracing, search settings and floors before execution. Simulation discovery accepts `edge_fields` and reports default attack budgets. Omitted budgets fit the available targets.
+* Six measure variants now use options on the base measure. For example, use `tiger.measure(graph, "number_spanning_trees", log=True)` for the logarithm of the tree count. Use `laplacian="normalized"` for `algebraic_connectivity`, `relative=True` for `spectral_gap`, `normalized=True` for `largest_connected_component` or `reachable_pairs`, and `source` and `target` for `effective_resistance`. Saved plans keep their original result labels.
 * Keep full precision from the initial observation of `tiger.simulate`, including repeated and parallel trials. Explicit `raw` settings and the model classes' defaults are unchanged.
 * Reuse labeled measures for direct calculations, simulations and accelerated searches. Discovery lists scalar inputs, simulation defaults and timeline outcomes.
 * Check policy names even with zero budgets and warn about disabled selections. Accept mixed node and edge failures as a timeline event. Access evaluation results with `result.case(i)` and `result.trial(case=i, trial=j)`.
@@ -98,7 +101,7 @@ below before comparing results with 0.8.0.
 - Use `spectral_gap` with `normalized=True` for the adjacency gap on
   [0, 1]. The score multiplies the relative gap by (n − 1)/n and needs
   no strength bound. It returns `None` without a positive radius or
-  at least two nodes. The default gap and `relative_spectral_gap`
+  at least two nodes. The default gap and `spectral_gap` with `relative=True`
   retain their previous scales.
 
 - Apply the selected scale throughout simulation curves, including repeated
@@ -116,7 +119,7 @@ below before comparing results with 0.8.0.
 
 Use `normalized=True` for supported `run_measure` scores, or set it per metric
 in `measure_options` for evaluation and optimization. The latter also
-supports `log_spanning_trees` per node. Defaults are unchanged. See
+supports per-node logarithms with `number_spanning_trees` and `log=True`. Defaults are unchanged. See
 [the measure guide](docs/source/measures.rst) for divisors, edge roles
 and the difference between current and original graph size.
 

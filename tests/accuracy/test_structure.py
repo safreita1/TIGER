@@ -16,19 +16,21 @@ def score(graph, name, **options):
 
 def test_three_pair_populations_and_repair():
     graph = nx.Graph([(0, 1), (2, 3)])
-    names = ['reachable_pair_fraction', 'reference_pair_fraction', 'reachable_pair_retention',
-             'largest_component_fraction', 'binary_connectivity', 'reference_efficiency_ratio']
-    removed = evaluate(graph, scenarios={'timeline': [{'remove_nodes': [3]}]}, metrics=names)
+    names = ['reachable_pairs', 'reference_pair_fraction', 'reachable_pair_retention',
+             'largest_connected_component', 'binary_connectivity', 'reference_efficiency_ratio']
+    settings = dict(reachable_pairs=dict(normalized=True), largest_connected_component=dict(normalized=True))
+    removed = evaluate(graph, scenarios={'timeline': [{'remove_nodes': [3]}]}, metrics=names,
+                       measure_options=settings)
     assert removed['scores'] == dict(zip(names, [1/3, 1/6, .5, 2/3, 0, .5]))
     plan = optimize(graph, 'add_edge', 1, 'reference_pair_fraction', 'maximize', method='joint')
-    result = evaluate(graph, plan, metrics=names)
+    result = evaluate(graph, plan, metrics=names, measure_options=settings)
     assert result['scores'] == pytest.approx(dict(zip(names, [1, 1, 1, 1, 1, 13/6])))
     assert score(graph, 'specified_pair_reachability', pairs=[(1, 0, 2), (0, 3), (1, 9)]) == .5
     assert score(graph, 'specified_pair_reachability', pairs=[]) is None
     for n in (0, 1):
         g = nx.empty_graph(n)
-        assert score(g, 'reachable_pair_fraction') == score(g, 'reference_pair_fraction') == 0
-        assert score(g, 'binary_connectivity') == score(g, 'largest_component_fraction') == n
+        assert score(g, 'reachable_pairs', normalized=True) == score(g, 'reference_pair_fraction') == 0
+        assert score(g, 'binary_connectivity') == score(g, 'largest_connected_component', normalized=True) == n
         assert score(g, 'reference_efficiency_ratio') is None
 
 
@@ -49,12 +51,14 @@ def test_structural_scores_and_replay():
                    boundary_size=dict(group=[1, 2]), subgraph_size=dict(kind='core', k=2),
                    disjoint_paths=dict(source=0, target=1),
                    fault_tolerant_routes=dict(hops=2, failures=1))
-    expected = dict(binary_connectivity=1, largest_component_fraction=1, specified_pair_reachability=1,
+    options.update(largest_connected_component=dict(normalized=True),
+                   algebraic_connectivity=dict(laplacian='normalized'))
+    expected = dict(binary_connectivity=1, largest_connected_component=1, specified_pair_reachability=1,
                     eccentricity=2, radius=2, vertex_score=2/3, edge_score=1/3, alternative_betweenness=.5,
                     modularity=0, boundary_size=2, subgraph_size=4, disjoint_paths=2,
                     fault_tolerant_routes=1, transitivity=0, conductance=.5,
-                    triangle_support=0, weighted_transitivity=0, normalized_laplacian_connectivity=1)
-    assert set(expected) == set(structural_scores)
+                    triangle_support=0, weighted_transitivity=0, algebraic_connectivity=1)
+    assert set(expected) == set(structural_scores) | {'largest_connected_component', 'algebraic_connectivity'}
     assert evaluate(graph, metrics=list(expected), measure_options=options)['scores'] == pytest.approx(expected)
     for name in expected:
         plan = optimize(graph, 'add_edge', 1, name, 'maximize', measure_options=options, spend='exact')

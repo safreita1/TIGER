@@ -43,15 +43,17 @@ def test_reference_and_relative_scores():
     options = dict(spectral_gap=dict(normalized=True),
                    average_inverse_distance=dict(normalized=True, ideal_efficiency=1),
                    average_clustering_coefficient=dict(normalized=True, weight_bound=4),
-                   log_spanning_trees=dict(normalized=True, weight_unit=2),
+                   number_spanning_trees=dict(log=True, normalized=True, weight_unit=2),
+                   relative_gap=dict(measure='spectral_gap', relative=True),
+                   scaled_laplacian=dict(measure='algebraic_connectivity', laplacian='normalized'),
                    relative_conductance=dict(weight_bound=4))
     expected = dict(spectral_gap=1, average_inverse_distance=0.5, average_clustering_coefficient=0.5,
-                    log_spanning_trees=math.log(16) / 4, relative_spectral_gap=4 / 3,
-                    relative_conductance=0.5, normalized_laplacian_connectivity=4 / 3)
+                    number_spanning_trees=math.log(16) / 4, relative_gap=4 / 3,
+                    relative_conductance=0.5, scaled_laplacian=4 / 3)
     scores = evaluate(graph, metrics=list(expected), measure_options=options, edge_fields=fields)['scores']
     for key, value in expected.items():
         assert math.isclose(scores[key], value), key
-    assert evaluate(nx.empty_graph(3), metrics='relative_spectral_gap')['scores']['relative_spectral_gap'] is None
+    assert evaluate(nx.empty_graph(3), metrics={'spectral_gap': dict(relative=True)})['scores']['spectral_gap'] is None
     with np.testing.assert_raises(ValueError):
         run_measure(graph, 'average_inverse_distance', normalized=True, ideal_efficiency=0)
 
@@ -82,10 +84,10 @@ def test_normalized_spectral_gap():
 
     graph = nx.complete_graph(4)
     nx.set_edge_attributes(graph, 1e308, 's')
-    scores = evaluate(graph, metrics=[name, 'relative_spectral_gap'], edge_fields={'strength': 's'},
-                      measure_options={name: dict(normalized=True)})['scores']
+    scores = evaluate(graph, edge_fields={'strength': 's'}, metrics={
+        name: dict(normalized=True), 'relative_gap': dict(measure=name, relative=True)})['scores']
     assert math.isclose(scores[name], 1)
-    assert math.isclose(scores['relative_spectral_gap'], 4 / 3)
+    assert math.isclose(scores['relative_gap'], 4 / 3)
 
     for n in (5, 99, 100, 101):
         graph = nx.path_graph(n)
@@ -178,11 +180,12 @@ def test_rankings_depend_on_comparator():
     for link in [('D', 'E'), ('C', 'E')]:
         changed = graph.copy()
         changed.add_edge(*link)
-        row = evaluate(changed, metrics=['algebraic_connectivity', 'normalized_laplacian_connectivity'],
-                       measure_options={'algebraic_connectivity': {'normalized': True}})['scores']
+        row = evaluate(changed, metrics={
+            'algebraic_connectivity': dict(normalized=True),
+            'scaled_laplacian': dict(measure='algebraic_connectivity', laplacian='normalized')})['scores']
         scores.append(row)
     assert scores[0]['algebraic_connectivity'] > scores[1]['algebraic_connectivity']
-    assert scores[0]['normalized_laplacian_connectivity'] < scores[1]['normalized_laplacian_connectivity']
+    assert scores[0]['scaled_laplacian'] < scores[1]['scaled_laplacian']
 
 
 
@@ -210,12 +213,12 @@ def test_service_reference_populations():
 def test_unit_reference_and_screening():
     graph = nx.cycle_graph(4)
     nx.set_edge_attributes(graph, 0.25, 'g')
-    opt = {'log_spanning_trees': dict(normalized=True, weight_unit=.25)}
-    plan = optimize(graph, 'add_edge', 1, 'log_spanning_trees', 'maximize', measure_options=opt,
+    opt = {'number_spanning_trees': dict(log=True, normalized=True, weight_unit=.25)}
+    plan = optimize(graph, 'add_edge', 1, 'number_spanning_trees', 'maximize', measure_options=opt,
                     edge_fields={'conductance': 'g'}, edge_attributes={'g': .25}, numerics={'update': 'low_rank'})
     assert math.isclose(plan['before'], math.log(4) / 4)
     assert math.isclose(plan['after'], math.log(8) / 4)
-    assert math.isclose(evaluate(graph, plan, metrics='log_spanning_trees')['scores']['log_spanning_trees'],
+    assert math.isclose(evaluate(graph, plan, metrics='number_spanning_trees')['scores']['number_spanning_trees'],
                         plan['after'])
     with np.testing.assert_raises(ValueError):
         evaluate(graph, metrics='diameter', edge_fields={'distance': 'g'},
@@ -296,18 +299,18 @@ def test_signed_shares_and_missing_vertices():
 
 
 def test_log_tree_ties():
-    name = 'log_spanning_trees'
+    name = 'number_spanning_trees'
     for method, numerics in [('greedy', {}), ('greedy', {'update': 'low_rank'}), ('joint', {})]:
         for spend in ['up_to', 'exact']:
             graph = nx.path_graph(7)
             plan = optimize(graph, 'rewire_edge', 1, name, 'maximize', method=method, numerics=numerics,
                             mode='fixed_endpoint', connectivity='require', spend=spend,
-                            measure_options={name: dict(normalized=True)})
+                            measure_options={name: dict(log=True, normalized=True)})
             assert plan['before'] == plan['after'] == 0
             assert plan['spent'] == (spend == 'exact')
     for unit in [1e-150, 1., 1e150]:
         nx.set_edge_attributes(graph, unit, 'g')
-        options = {name: dict(normalized=True, weight_unit=unit)}
+        options = {name: dict(log=True, normalized=True, weight_unit=unit)}
         plan = optimize(graph, 'rewire_edge', 1, name, 'maximize', mode='fixed_endpoint',
                         edge_attributes={'g': unit}, edge_fields={'conductance': 'g'},
                         measure_options=options, connectivity='require')

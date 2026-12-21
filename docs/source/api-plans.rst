@@ -66,7 +66,16 @@ Two settings determine what happens when a change splits the graph.
 Replay the plan on the same reference graph with the same node and
 edge order. A seeded attack can select a different link if the links
 were loaded in a different order. New plans check both orders. Older
-plans can only check the topology and node order.
+plans can only check the topology and node order. If a saved plan used
+a former name for a measure variant, replay applies the corresponding
+options and keeps the original result label.
+
+New plans also check the attributes used for node capacities and linear
+thresholds. A change to one of those values can change the result even
+when every edge stays in place. To test the same edits on changed inputs,
+pass ``{"actions": plan["actions"]}`` and supply the new experiment settings.
+TIGER cannot infer the attributes read by a custom callback.
+
 A plan from ``optimize`` supplies its edge mapping, measurement options, seed, trial
 count, aggregation rule, connectivity rule, observation scope and
 backend. With ``graph_tiger.evaluation.evaluate``, pass ``metrics`` and
@@ -119,7 +128,9 @@ work for any number of trials. The underlying dictionary has these fields.
 * A single realization stores ``scores``, ``status``, ``observed_nodes``,
   ``reference_nodes``, ``seed``, ``termination``, ``period`` and ``trace``. With
   one trial these fields live directly on the case. The trace is empty
-  unless requested. Use ``trace='graph'`` to keep a graph at each event.
+  unless requested. Use ``trace=True`` for events and process outcomes,
+  ``trace="metrics"`` for the :ref:`scores at each event <metric-history>`,
+  or ``trace="graph"`` to keep an independent graph at each event.
 
 An undefined value or timeout prevents aggregation of that
 metric. A mean that includes both positive and negative infinity is

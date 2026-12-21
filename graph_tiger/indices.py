@@ -194,14 +194,14 @@ def resistance_estimates(graph, edges, probes=30, seed=None, modes=0, edge_field
 
 def _electrical(graph, name, weight, source=None, target=None, normalized=False, weight_unit=None, root=None):
     if weight_unit is not None:
-        if (name != 'log_spanning_trees' or not normalized or not weight or isinstance(weight_unit, bool)
+        if (name != 'number_spanning_trees' or not normalized or not weight or isinstance(weight_unit, bool)
                 or not isinstance(weight_unit, Real) or not math.isfinite(weight_unit) or weight_unit <= 0):
-            raise ValueError('weight_unit requires positive units and normalized weighted log_spanning_trees')
-    if not isinstance(normalized, (bool, np.bool_)) or (normalized and name != 'log_spanning_trees'):
-        raise ValueError('only log_spanning_trees accepts normalized=True here')
+            raise ValueError('weight_unit requires positive units and normalized weighted tree counts with log=True')
+    if not isinstance(normalized, (bool, np.bool_)) or (normalized and name != 'number_spanning_trees'):
+        raise ValueError('only tree counts with log=True accept normalized=True here')
     if not graph:
         return None
-    if name == 'pair_resistance':
+    if name == 'effective_resistance':
         if source not in graph or target not in graph or not nx.has_path(graph, source, target):
             return math.inf
         if source == target:
@@ -214,7 +214,7 @@ def _electrical(graph, name, weight, source=None, target=None, normalized=False,
         return -math.inf
     if len(graph) == 1:
         return 0.
-    if name == 'log_spanning_trees' and graph.number_of_edges() == len(graph) - 1:
+    if name == 'number_spanning_trees' and graph.number_of_edges() == len(graph) - 1:
         # A connected tree has exactly one spanning tree, regardless of its shape.
         if not weight:
             return 0.
@@ -238,7 +238,7 @@ def _electrical(graph, name, weight, source=None, target=None, normalized=False,
     else:
         matrix = get_laplacian(graph, fields)[:-1, :-1].tocsc()
     factor = splu(matrix, permc_spec='MMD_AT_PLUS_A')
-    if name == 'log_spanning_trees':
+    if name == 'number_spanning_trees':
         value = float(np.log(np.abs(factor.U.diagonal())).sum())
         if weight_unit is not None:
             value -= (len(graph) - 1) * math.log(weight_unit)
@@ -249,7 +249,7 @@ def _electrical(graph, name, weight, source=None, target=None, normalized=False,
     return float(b[:-1] @ factor.solve(b[:-1]))
 
 
-def _low_rank_scores(graph, pool, objective, baseline, edge_fields=None, normalized=False):
+def _low_rank_scores(graph, pool, objective, baseline, edge_fields=None, normalized=False, log=False):
     """Score signed edits by grounded Woodbury solves and the determinant lemma.
 
     If H is the inverse grounded Laplacian, the Kirchhoff index is
@@ -292,11 +292,11 @@ def _low_rank_scores(graph, pool, objective, baseline, edge_fields=None, normali
             ratio = np.prod(signs) * np.linalg.det(middle)
             if ratio <= 0:
                 return None
-            if objective == 'log_spanning_trees':
+            if log:
                 value = baseline + math.log(ratio) / (n if normalized else 1)
             else:
                 value = baseline * ratio
-        if not np.isfinite(value) or (objective in ['effective_resistance', 'number_spanning_trees'] and value <= 0):
+        if not np.isfinite(value) or (not log and objective != 'resistance_decrease' and value <= 0):
             return None
         results.append((move, value))
     return results

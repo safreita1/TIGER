@@ -15,11 +15,11 @@ def test_small_indices():
                                   'vertex_integrity': 3, 'vertex_tenacity': 1.5}
     with pytest.raises(ValueError):
         cut_indices(nx.path_graph(18))
-    assert evaluate(graph, metrics='pair_resistance', measure_options={
-        'pair_resistance': {'source': 0, 'target': 3}})['scores']['pair_resistance'] == pytest.approx(3)
-    assert evaluate(graph, metrics='log_spanning_trees')['scores']['log_spanning_trees'] == pytest.approx(0)
+    assert evaluate(graph, metrics='effective_resistance', measure_options={
+        'effective_resistance': {'source': 0, 'target': 3}})['scores']['effective_resistance'] == pytest.approx(3)
+    assert evaluate(graph, metrics={'number_spanning_trees': dict(log=True)})['scores']['number_spanning_trees'] == pytest.approx(0)
     graph.add_edge(0, 3)
-    assert evaluate(graph, metrics='log_spanning_trees')['scores']['log_spanning_trees'] == pytest.approx(math.log(4))
+    assert evaluate(graph, metrics={'number_spanning_trees': dict(log=True)})['scores']['number_spanning_trees'] == pytest.approx(math.log(4))
     for k in range(1, 5):
         low, high = natural_bounds(graph, k)
         direct = evaluate(graph, metrics='natural_connectivity')['scores']['natural_connectivity']

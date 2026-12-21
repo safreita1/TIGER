@@ -37,19 +37,20 @@ def test_normalized_observation_scope():
     from graph_tiger.optimization import optimize
 
     graph = nx.path_graph(4)
-    names = ['largest_connected_component', 'effective_resistance', 'log_spanning_trees', 'diameter']
+    names = ['largest_connected_component', 'effective_resistance', 'number_spanning_trees', 'diameter']
     options = {name: {'normalized': True} for name in names}
+    options['number_spanning_trees']['log'] = True
     args = dict(metrics=names, measure_options=options, scenarios=[{'remove_nodes': [1]}])
     scores = evaluate(graph, **args)['scores']
     assert scores == dict(largest_connected_component=2 / 3, effective_resistance=math.inf,
-                          log_spanning_trees=-math.inf, diameter=None)
+                          number_spanning_trees=-math.inf, diameter=None)
     scores = evaluate(graph, disconnected='largest_component', **args)['scores']
-    assert scores == dict(largest_connected_component=1, effective_resistance=1, log_spanning_trees=0, diameter=1)
+    assert scores == dict(largest_connected_component=1, effective_resistance=1, number_spanning_trees=0, diameter=1)
     for n in [0, 1]:
         scores = evaluate(nx.empty_graph(n), metrics=names, measure_options=options)['scores']
         assert scores['largest_connected_component'] == n
         assert scores['effective_resistance'] is None
-        assert scores['log_spanning_trees'] == (0 if n else None)
+        assert scores['number_spanning_trees'] == (0 if n else None)
         assert scores['diameter'] == (0 if n else None)
 
     # On a clique, removing a vertex reduces effective resistance but increases the mean per pair.
@@ -61,7 +62,7 @@ def test_normalized_observation_scope():
     plan = optimize(graph, 'remove_node', 1, name, 'minimize', measure_options=options, spend='exact')
     replay = evaluate(graph, plan, metrics=names)['scores']
     assert math.isclose(replay[name], 2 / 4) and math.isclose(plan['after'], replay[name])
-    assert math.isclose(replay['log_spanning_trees'], math.log(16) / 4)
+    assert math.isclose(replay['number_spanning_trees'], math.log(16) / 4)
 
 
 def test_atomic_replay():

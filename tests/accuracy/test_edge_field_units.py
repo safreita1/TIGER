@@ -38,10 +38,10 @@ def test_unsigned_conductance():
     graph = nx.complete_graph(4)
     nx.set_edge_attributes(graph, np.uint8(80), 'g')
     scores = evaluate(graph, edge_fields={'conductance': 'g'},
-                      metrics=['pair_resistance', 'effective_resistance', 'number_spanning_trees'],
-                      measure_options={'pair_resistance': {'source': 0, 'target': 1}})['scores']
+                      metrics=['link_resistance', 'effective_resistance', 'number_spanning_trees'],
+                      measure_options={'link_resistance': dict(measure='effective_resistance', source=0, target=1)})['scores']
     assert math.isclose(scores['effective_resistance'], 3 / 80)
-    assert math.isclose(scores['pair_resistance'], 2 / 320)
+    assert math.isclose(scores['link_resistance'], 2 / 320)
     assert math.isclose(scores['number_spanning_trees'], 16 * 80 ** 3)
 
 

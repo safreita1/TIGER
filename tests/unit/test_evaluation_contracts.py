@@ -48,7 +48,7 @@ def test_invalid_event_sequences(events, reason):
 @pytest.mark.parametrize('options,reason', [
     (dict(disconnected='ignore'), 'disconnected'), (dict(metrics=['diameter'] * 2), 'unique'),
     (dict(metrics='delivered'), 'supply trips'), (dict(metrics='detection_delay'), 'penalty'),
-    (dict(metrics='log_spanning_trees', edge_fields={'conductance': 'missing'}), 'conductance'),
+    (dict(metrics={'number_spanning_trees': dict(log=True)}, edge_fields={'conductance': 'missing'}), 'conductance'),
     (dict(metrics='resistance_decrease', edge_fields={'conductance': ''}), 'attribute'),
     (dict(metrics='transitivity', edge_fields={'strength': None}), 'attribute'),
     (dict(metrics='reference_efficiency_ratio', edge_fields={'distance': 'missing'}), 'distance'),

@@ -28,10 +28,9 @@ See :ref:`how the choice of population affects a score <structural-scores>`.
 
    * - Metric
      - Required inputs and conventions
-   * - ``binary_connectivity``, ``largest_component_fraction``
-     - Use ``connectivity_kind`` for directed components. The first returns one for a nonempty connected graph.
-       The second divides the largest component size by the observed order.
-       Both return zero on an empty graph.
+   * - ``binary_connectivity``
+     - One for a nonempty connected graph and zero otherwise. Use
+       ``connectivity_kind`` to choose weak or strong connectivity on a directed graph.
    * - ``specified_pair_reachability``
      - ``pairs`` of endpoints or triples with nonnegative demand. Zero
        total demand gives an undefined value.
@@ -55,9 +54,6 @@ See :ref:`how the choice of population affects a score <structural-scores>`.
      - Fraction of two-link paths closed into triangles, weighted by
        the mean strength of the two links. See the :ref:`worked example
        <weighted-wedges>`. Omit strength for ordinary transitivity.
-   * - ``normalized_laplacian_connectivity``
-     - Second eigenvalue of the normalized Laplacian. Uses optional
-       conductance and requires at least two nodes.
    * - ``transitivity``, ``modularity``
      - Transitivity needs no arguments. Modularity takes ``communities``
        whose intersections with the observed graph form a partition.

@@ -27,15 +27,19 @@ class SimulationTable(Directive):
     """Group model names by the entry points that accept them."""
 
     def run(self):
-        standalone = set(get_simulations())
-        timeline = set(get_simulations(timeline=True))
-        groups = [('Either', standalone & timeline), ('Standalone only', standalone - timeline),
-                  ('Timeline only', timeline - standalone)]
+        models = get_simulations(details=True)
+        models.update(get_simulations(timeline=True, details=True))
         html = ['<table class="support-table" id="simulation-models">',
-                '<thead><tr><th>Where to run</th><th>Models</th></tr></thead><tbody>']
-        for label, models in groups:
-            keys = ', '.join(f'<code>{escape(key)}</code>' for key in sorted(models))
-            html.append(f'<tr><td>{label}</td><td>{keys}</td></tr>')
+                '<thead><tr><th>Where to run</th><th>Model</th><th>Default standalone score</th>'
+                '<th>Edge roles</th></tr></thead><tbody>']
+        for key, info in sorted(models.items()):
+            label = 'Either' if info['timeline'] else 'Standalone only'
+            if not info['standalone']:
+                label = 'Timeline only'
+            score = escape(info['default_output'] or '—')
+            roles = ', '.join(info['edge_roles']) or '—'
+            html.append(f'<tr><td>{label}</td><td><code>{escape(key)}</code></td>'
+                        f'<td><code>{score}</code></td><td>{roles}</td></tr>')
         html.append('</tbody></table>')
         return [nodes.raw('', ''.join(html), format='html')]
 

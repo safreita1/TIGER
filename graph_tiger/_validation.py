@@ -1,8 +1,7 @@
 """Common scalar checks for experiment settings. A flag is never a count."""
 
+import math
 from numbers import Integral, Real
-
-import numpy as np
 
 
 def integer(value):
@@ -23,9 +22,20 @@ def probability(value):
 
 
 def check_seed(seed):
-    if isinstance(seed, (bool, np.bool_)):
-        raise ValueError('seed cannot be a boolean')
-    return int(seed) if isinstance(seed, Integral) else seed
+    if seed is None:
+        return None
+    if not integer(seed) or not 0 <= seed < 2**32:
+        raise ValueError('seed must be an integer between 0 and 2**32 - 1')
+    return int(seed)
+
+
+def check_trace(trace):
+    if not isinstance(trace, bool) and not (isinstance(trace, str) and trace in ('graph', 'metrics')):
+        raise ValueError("trace must be True, False, 'graph' or 'metrics'")
+
+
+def finite(value):
+    return isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def check_backend(backend, min_gpu_nodes=None):

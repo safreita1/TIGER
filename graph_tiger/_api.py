@@ -2,9 +2,9 @@
 
 from inspect import Parameter, signature
 
-from graph_tiger._direction import policy_details
+from graph_tiger._direction import discovery_graph, policy_details
 from graph_tiger._metrics import labeled_measure, measure_details, selections
-from graph_tiger._validation import integer
+from graph_tiger._validation import check_seed, integer
 from graph_tiger.measures import run_measure
 
 
@@ -66,20 +66,20 @@ def get_datasets(*, details=False):
     return _discover(datasets, details, lambda key: dict(directed=key in _DIRECTED_DATASETS))
 
 
-def get_simulations(graph=None, *, timeline=False, details=False):
+def get_simulations(graph=None, *, timeline=False, details=False, edge_fields=None):
     """List models for simulate or, with timeline=True, processes for start."""
-    import networkx as nx
     from graph_tiger.simulations import _models, _simulation_details
 
     if not isinstance(timeline, bool):
         raise TypeError('timeline must be a boolean')
     models = _models(timeline)
-    if graph is not None:
-        if graph.is_multigraph() or nx.number_of_selfloops(graph):
-            raise ValueError('simulation lookup requires a simple graph without loops')
-        if not graph:
-            models.pop('lateral_movement')
-            models.pop('voter')
+    graph, fields, _ = discovery_graph(graph, edge_fields)
+    if graph is not None and not graph:
+        models.pop('lateral_movement')
+        models.pop('voter')
+    elif fields and not timeline:
+        # Timelines can use weights for other events and measures.
+        models.pop('lateral_movement')
     return _discover(sorted(models), details, lambda key: _simulation_details(key, graph))
 
 
@@ -126,6 +126,13 @@ class Result(dict):
         return records[index]
 
     @property
+    def seed(self):
+        """The seed of an individual trial."""
+        if 'seed' not in self:
+            raise ValueError('select an individual trial to read its seed')
+        return self['seed']
+
+    @property
     def standard_error(self):
         """Standard errors for one scenario with repeated trials, when available."""
         record = self.case() if 'cases' in self else self
@@ -139,18 +146,23 @@ class Result(dict):
 
     def trial(self, trial=None, *, case=None):
         """Select a realization, whether the scenario ran once or several times."""
-        record = self.case(case)
+        if 'curve' in self:
+            if case is not None or 'trials' not in self:
+                raise ValueError('use keep_trials=True in simulate and select a trial without a case')
+            record = self
+        else:
+            record = self.case(case)
         return Result(self._select(record.get('trials', [record]), trial, 'trial'))
 
     def history(self, case=None, trial=None):
         """Return the mean simulation curve or the trace of one evaluation trial."""
         if 'curve' in self:
             if case is not None or trial is not None:
-                raise ValueError('simulate returns a mean curve. Use evaluate for individual trials')
+                return self.trial(trial, case=case)['curve']
             return self['curve']
         run = self.trial(trial, case=case)
         if not run['trace']:
-            raise ValueError('request trace=True or trace="graph" when evaluating')
+            raise ValueError('request trace=True, "metrics" or "graph" when evaluating')
         return run['trace']
 
     def graph(self, case=None, trial=None, step=-1):
@@ -167,6 +179,7 @@ class Result(dict):
         import matplotlib.pyplot as plt
 
         history = self.history(case, trial)
+        xlabel = 'Step'
         if 'curve' in self:
             if metric is not None and metric not in self.scores:
                 raise ValueError('unknown simulation output')
@@ -175,14 +188,16 @@ class Result(dict):
         else:
             metric = metric or 'nodes'
             x = [frame['time'] for frame in history]
-            y = [frame[metric] if metric in ('nodes', 'edges') else frame['outcomes'].get(metric)
-                 for frame in history]
+            if 'scores' in history[0] and x[0] == x[-1]:
+                x, xlabel = range(len(history)), 'Event'
+            y = [frame.get('scores', {}).get(metric, frame[metric] if metric in ('nodes', 'edges')
+                                            else frame['outcomes'].get(metric)) for frame in history]
             if all(value is None for value in y):
-                raise ValueError('select nodes, edges or a recorded process outcome')
+                raise ValueError('select nodes, edges or a recorded outcome, or request trace="metrics"')
         if ax is None:
             _, ax = plt.subplots()
-        ax.plot(x, y)
-        ax.set(xlabel='Step', ylabel=metric.replace('_', ' '))
+        ax.plot(x, y, marker='o' if len(y) == 1 else None)
+        ax.set(xlabel=xlabel, ylabel=metric.replace('_', ' '))
         return ax
 
 
@@ -210,9 +225,19 @@ def evaluate(graph, plan=None, metrics=None, scenarios=..., *, timeline=None, **
     return Result(evaluate(graph, plan, metrics=metrics, scenarios=scenarios, timeline=timeline, **options))
 
 
-def simulate(graph, model, **options):
-    """Run a model with its native defaults. Return the mean curve including time zero."""
+def simulate(graph, model, *, keep_trials=False, trial_seed=None, **options):
+    """Return the mean curve and optionally retain each realization for inspection or replay."""
+    from graph_tiger.evaluation import _standard_error
     from graph_tiger.simulations import _default_output, _models
+
+    if not isinstance(keep_trials, bool):
+        raise TypeError('keep_trials must be a boolean')
+    if trial_seed is not None:
+        if 'seed' in options or options.get('trials', options.get('runs', 1)) != 1:
+            raise ValueError('trial_seed replays one trial. Omit seed and use trials=1')
+        if 'runs' not in options:
+            options['trials'] = 1
+        options['_trial_seed'] = check_seed(trial_seed)
 
     cls = _models().get(model)
     if cls is None:
@@ -220,6 +245,17 @@ def simulate(graph, model, **options):
     if hasattr(cls, 'models'):
         options['model'] = model
     sim = cls(graph, _default_raw=True, **options)
-    curve = sim.run_simulation()
+    if keep_trials:
+        seeds, _ = sim._trial_seeds(sim.prm['runs'])
+    curves = sim._run_curves()
+    curve = sim._mean_curve(curves)
     name = sim.prm.get('robust_measure', _default_output(model, sim.normalized))
-    return Result(scores={getattr(sim, '_result_label', name): curve[-1]}, curve=curve)
+    name = getattr(sim, '_result_label', name)
+    result = Result(scores={name: curve[-1]}, curve=curve)
+    error = _standard_error([run[-1] for run in curves], curve[-1])
+    if error is not None:
+        result['standard_error'] = {name: error}
+    if keep_trials:
+        result['trials'] = [dict(seed=seed, scores={name: run[-1]}, curve=run)
+                            for seed, run in zip(seeds, curves)]
+    return result

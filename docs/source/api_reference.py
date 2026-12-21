@@ -287,7 +287,7 @@ def parameters(module, name, signature, fields):
         elif param.default is param.empty:
             defaults[key] = 'required'
         elif param.default is Ellipsis:
-            defaults[key] = {'probability': '0.1', 'b': '0.00208', 'c': '1'}[key]
+            defaults[key] = {'probability': '0.1', 'b': '0.00208', 'c': '1', 'steps': 'up to 50'}[key]
         else:
             defaults[key] = repr(param.default)
     if 'kwargs' in defaults:
@@ -297,6 +297,8 @@ def parameters(module, name, signature, fields):
         for key, value in keyword_defaults(module, name).items():
             defaults.setdefault(key, 'n' if value == 'n' else repr(value))
     for key, default in defaults.items():
+        if name == 'Cascading' and key == 'k_a':
+            default = 'up to 10'
         text = fields.get('param ' + key) or COMMON[key]
         if key == 'kwargs' and name in SIMULATIONS:
             text = 'Optional simulation settings listed below. Pass each by name.'

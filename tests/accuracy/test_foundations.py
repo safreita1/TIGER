@@ -47,7 +47,7 @@ def test_grounded_and_projected_identities():
         current.add_edge(u, v)
         rebuilt = nx.laplacian_matrix(current).toarray()
         assert np.allclose(lap + np.outer(b, b), rebuilt)
-        for metric, direction in [('effective_resistance', 'minimize'), ('log_spanning_trees', 'maximize')]:
+        for metric, direction in [('effective_resistance', 'minimize'), ({'number_spanning_trees': dict(log=True)}, 'maximize')]:
             plan = optimize(graph, 'add_edge', 1, metric, direction, candidates=[(u, v)],
                             numerics={'update': 'low_rank'})
             expected = (4 * np.trace(np.linalg.pinv(rebuilt)) if direction == 'minimize'

@@ -97,13 +97,13 @@ def check_search(page, url):
     page.locator('tr:target a').click()
     assert page.locator('#api-measures-avg_inverse_distance[open]').is_visible()
     page.goto(url + 'search.html')
-    page.locator('#doc-search').fill('log_spanning_trees')
+    page.locator('#doc-search').fill('log=True')
     assert first.get_attribute('href') == 'api-measures.html#api-measures-num_spanning_trees'
     assert page.locator('#search-results a[href="api-measures.html#api-measures-num_spanning_trees"]').count() == 1
     first.click()
-    page.locator('#api-filter').fill('log_spanning_trees')
+    page.locator('#api-filter').fill('log=True')
     option = page.locator('details.api-entry:target[open] .measure-options')
-    assert option.is_visible() and 'log_spanning_trees' in option.inner_text()
+    assert option.is_visible() and 'log=True' in option.inner_text()
     page.goto(url + 'search.html')
     page.locator('#doc-search').fill('get_node_ns')
     first.focus()

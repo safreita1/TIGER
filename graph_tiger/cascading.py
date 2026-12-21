@@ -7,7 +7,7 @@ from graph_tiger._direction import degree_view
 from graph_tiger._edge_fields import validated_graph
 from graph_tiger._validation import nonnegative, probability
 from graph_tiger.service import _trips
-from graph_tiger.simulations import Simulation, _simulation_options
+from graph_tiger.simulations import Simulation, _attack_budget, _simulation_options
 from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import _betweenness_samples
 from graph_tiger.attacks import run_attack_method, get_attack_category
@@ -121,6 +121,8 @@ class Cascading(Simulation):
     def __init__(self, graph, model='motter_lai', runs=10, steps=100, l=0.8, r=0.2,
                  beta=0, allocation='degree', initial_load=None, capacities=None,
                  initial_failures=None, overload_tolerance=0, trips=None, **kwargs):
+        if model not in self.models:
+            raise ValueError('unknown cascading model')
         super().__init__(graph, runs, steps, **kwargs)
 
         self.prm.update({
@@ -138,7 +140,7 @@ class Cascading(Simulation):
 
             'robust_measure': 'largest_connected_component',
 
-            'k_a': 10,
+            'k_a': _attack_budget(graph, model, kwargs.get('attack', 'id_node')),
             'attack': 'id_node',
             'attack_approx': None,
 
@@ -191,8 +193,6 @@ class Cascading(Simulation):
         :return: None on success. Raises ValueError for invalid model inputs.
         """
 
-        if self.prm['model'] not in self.models:
-            raise ValueError('unknown cascading model')
         if not probability(self.prm['l']):
             raise ValueError('l must satisfy 0 <= l <= 1')
         if not nonnegative(self.prm['r']):

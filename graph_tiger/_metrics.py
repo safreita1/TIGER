@@ -30,12 +30,6 @@ EDGE_MONOTONICITY.update(effective_resistance=-1, component_count=-1)
 
 # Each name keeps its own result key, including on plan replay.
 ALIASES = {
-    'log_spanning_trees': ('number_spanning_trees', {'log': True}),
-    'normalized_laplacian_connectivity': ('algebraic_connectivity', {'laplacian': 'normalized'}),
-    'relative_spectral_gap': ('spectral_gap', {'relative': True}),
-    'largest_component_fraction': ('largest_connected_component', {'normalized': True}),
-    'reachable_pair_fraction': ('reachable_pairs', {'normalized': True}),
-    'pair_resistance': ('effective_resistance', {}),
     'core_number': ('vertex_score', {'kind': 'core'}),
     'edge_betweenness': ('edge_score', {'kind': 'betweenness'})
 }
@@ -149,8 +143,6 @@ def measure_details(label, directed=False, fields=None):
                 if key.startswith('*') and key[1:] != target and key[1:] not in defaults]
     if name in COMPARISONS:
         required.append('reference')
-    if label == 'pair_resistance':
-        required.extend(('source', 'target'))
     if directed and name == 'number_spanning_trees':
         required.append('root')
     if name == 'relative_conductance' and fields and 'conductance' in fields:
@@ -168,6 +160,29 @@ def measure_details(label, directed=False, fields=None):
         scalar.append(target)
     info['scalar_required'] = tuple(scalar)
     return info
+
+
+def saved_options(metadata):
+    """Keep pre-consolidation plans replayable under their original result labels."""
+    settings = metadata.get('measure_options')
+    if 'reference' not in metadata or 'node_fields' in metadata:
+        return settings
+    settings = dict(settings or {})
+    variants = {
+        'log_spanning_trees': dict(measure='number_spanning_trees', log=True),
+        'normalized_laplacian_connectivity': dict(measure='algebraic_connectivity', laplacian='normalized'),
+        'relative_spectral_gap': dict(measure='spectral_gap', relative=True),
+        'largest_component_fraction': dict(measure='largest_connected_component', normalized=True),
+        'reachable_pair_fraction': dict(measure='reachable_pairs', normalized=True),
+        'pair_resistance': dict(measure='effective_resistance')
+    }
+    for label in set(settings) | {metadata.get('objective')} | set(metadata.get('floors', {})):
+        if label in variants:
+            settings[label] = {**variants[label], **settings.get(label, {})}
+        elif settings.get(label, {}).get('measure') in variants:
+            options = settings[label]
+            settings[label] = {**options, **variants[options['measure']]}
+    return settings
 
 
 def selections(metrics, options, single=False, inherited=None):
@@ -214,8 +229,6 @@ def resolve(name, options):
     for key, value in defaults.items():
         if key in options and options[key] != value:
             raise ValueError(f'{name} requires {key}={value!r}')
-    if name == 'pair_resistance' and not {'source', 'target'}.intersection(options):
-        raise TypeError('pair_resistance requires source and target')
     return canonical, {**defaults, **options}
 
 

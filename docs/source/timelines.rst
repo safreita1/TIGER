@@ -236,6 +236,42 @@ These fractions use the nodes operating at the observation time.
 If no nodes remain, the fraction is undefined (``None``).
 ``prevalence`` is another name for ``infected_fraction``.
 
+.. _metric-history:
+
+Recording measures over time
+----------------------------
+
+A final score tells you how much service remains. To see when it changed,
+set ``trace="metrics"``. TIGER records the requested measures after each
+event and each step of an advance. Include a decision event at the start
+to record the intact graph before a failure.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(5)
+   events = [tiger.decision(), {"remove_edges": [(1, 2)]}, {"remove_nodes": [0]}]
+   result = tiger.evaluate(graph, timeline=events, metrics="reachable_pairs", trace="metrics")
+   pairs = [frame["scores"]["reachable_pairs"] for frame in result.history()]
+   assert pairs == [10, 4, 3]
+
+The first failure splits the path into groups of two and three, leaving
+one pair in the smaller group and three in the larger. Removing node 0
+eliminates the remaining pair in the smaller group. The events occur in
+order at the same time because no process steps elapse between them.
+
+Use ``result.plot("reachable_pairs")`` to plot the scores. When all events
+occur at the same time, the horizontal axis shows event order. Otherwise
+it shows process time. Use ``trace=True`` for events and process outcomes
+alone. This avoids recomputing graph measures at every step. Process
+outcomes appear once the model starts. Reducers run once on the complete
+history.
+
+Detection and history
+---------------------
+
 A ``monitors`` action records the first observed infection, activation
 or compromise. An observation is separate from the random event
 that ends a lateral movement trial with ``caught``.

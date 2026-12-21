@@ -121,10 +121,11 @@ def replay(folder, family, replicate, edit, objective):
         graph = reference.copy()
         for move in subset:
             graph = modified(graph, move)
-        metrics = list(OBJECTIVES) + ['log_spanning_trees']
+        metrics = {key: {} for key in OBJECTIVES}
+        metrics['log_count'] = dict(measure='number_spanning_trees', log=True)
         scores = evaluate(reference, {'actions': subset}, metrics=metrics, connectivity='require', seed=seed)['scores']
         expected = spectral_reference(graph)
-        expected['log_spanning_trees'] = math.log(expected['number_spanning_trees'])
+        expected['log_count'] = math.log(expected['number_spanning_trees'])
         error = max(abs(scores[k] - expected[k]) / max(abs(expected[k]), 1e-12) for k in metrics)
         assert error < 1e-8, (name, error)
         if objective in OBJECTIVES and budget == max(BUDGETS):

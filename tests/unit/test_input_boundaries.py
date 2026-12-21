@@ -106,12 +106,12 @@ def test_spectral_domains_and_disconnection():
             run_measure(nx.path_graph(4), 'natural_connectivity', **options)
     assert run_measure(nx.empty_graph(1), 'number_spanning_trees') == 1
     for n, pair, trees in [(0, None, None), (1, math.inf, 0.), (2, math.inf, -math.inf)]:
-        options = dict(pair_resistance=dict(source=0, target=1))
-        values = evaluate(nx.empty_graph(n), metrics=['pair_resistance', 'log_spanning_trees'],
+        options = dict(effective_resistance=dict(source=0, target=1), number_spanning_trees=dict(log=True))
+        values = evaluate(nx.empty_graph(n), metrics=['effective_resistance', 'number_spanning_trees'],
                           measure_options=options)['scores']
-        assert values == dict(pair_resistance=pair, log_spanning_trees=trees)
-    assert evaluate(nx.path_graph(2), metrics='pair_resistance',
-                    measure_options={'pair_resistance': dict(source=1, target=1)})['scores']['pair_resistance'] == 0
+        assert values == dict(effective_resistance=pair, number_spanning_trees=trees)
+    assert evaluate(nx.path_graph(2), metrics='effective_resistance',
+                    measure_options={'effective_resistance': dict(source=1, target=1)})['scores']['effective_resistance'] == 0
 
 
 def test_empty_outages_and_weighted_routes():

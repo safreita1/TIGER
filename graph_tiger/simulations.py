@@ -23,23 +23,33 @@ from graph_tiger.measures import _run_score, _positive_reference, _validate_refe
 from graph_tiger.utils import get_sparse_graph
 
 
-_STANDALONE_ONLY = {'attack', 'defense', 'legacy_redistribution'}
-_POPULATIONS = {'SIS': 'infected', 'SIR': 'recovered'}
-_OUTCOMES = dict.fromkeys(_POPULATIONS, ('infected_count', 'infected_fraction', 'recovered_count',
-                                         'recovered_fraction', 'prevalence', 'peak_infected'))
-_OUTCOMES.update(dict.fromkeys(('independent_cascade', 'competitive_cascade', 'linear_threshold', 'voter'),
-                               ('active_count', 'active_fraction')))
-_OUTCOMES.update(lateral_movement=('reached', 'compromised_count', 'caught'),
-                 local_load_sharing=('lost_load', 'served_load', 'pending_load'),
-                 crucitti=('network_efficiency', 'original_pair_efficiency'))
-_PROCESS_OUTPUTS = {'detected_at'}.union(*_OUTCOMES.values())
-_MODEL_ROLES = {
-    'SIS': ('probability',), 'SIR': ('probability',),
-    'independent_cascade': ('probability',), 'competitive_cascade': ('probability',),
-    'linear_threshold': ('strength',), 'voter': ('strength',),
-    'motter_lai': ('distance',), 'legacy_redistribution': ('distance',),
-    'crucitti': ('efficiency',), 'local_load_sharing': ('strength', 'capacity')
+def _model(output, roles=(), outcomes=(), required=(), timeline=True, **options):
+    return dict(default_output=output, edge_roles=roles, outcomes=outcomes, required=required,
+                standalone=output is not None, timeline=timeline, directed=True, **options)
+
+
+_EPIDEMIC = ('infected_count', 'infected_fraction', 'recovered_count', 'recovered_fraction',
+             'prevalence', 'peak_infected')
+_INFLUENCE = ('active_count', 'active_fraction')
+_MODELS = {
+    'attack': _model('largest_connected_component', timeline=False, attack_budget=50),
+    'defense': _model('largest_connected_component', timeline=False, attack_budget=0),
+    'SIS': _model('infected_count', ('probability',), _EPIDEMIC),
+    'SIR': _model('recovered_count', ('probability',), _EPIDEMIC),
+    'independent_cascade': _model('active_count', ('probability',), _INFLUENCE),
+    'competitive_cascade': _model('active_count', ('probability',), _INFLUENCE, ('message_seeds',)),
+    'linear_threshold': _model('active_count', ('strength',), _INFLUENCE),
+    'voter': _model('active_count', ('strength',), _INFLUENCE, ('initial_state',)),
+    'motter_lai': _model('largest_connected_component', ('distance',), attack_budget=10),
+    'legacy_redistribution': _model('largest_connected_component', ('distance',), timeline=False, attack_budget=10),
+    'local_load_sharing': _model('largest_connected_component', ('strength', 'capacity'),
+                                 ('lost_load', 'served_load', 'pending_load'), attack_budget=10),
+    'crucitti': _model('network_efficiency', ('efficiency',),
+                       ('network_efficiency', 'original_pair_efficiency'), attack_budget=10),
+    'lateral_movement': _model('reached', outcomes=('reached', 'compromised_count', 'caught')),
+    'coupled': _model(None, one_of=('dependencies', 'solver'))
 }
+_PROCESS_OUTPUTS = {'detected_at'}.union(*(info['outcomes'] for info in _MODELS.values()))
 
 
 def _models(timeline=False):
@@ -56,32 +66,37 @@ def _models(timeline=False):
         models.update(dict.fromkeys(cls.models, cls))
     if timeline:
         from graph_tiger.evaluation import _Coupling
-        for key in _STANDALONE_ONLY:
-            del models[key]
+        models = {key: cls for key, cls in models.items() if _MODELS[key]['timeline']}
         models['coupled'] = _Coupling
     return models
 
 
+def _attack_budget(graph, model, method='degree'):
+    from graph_tiger.attacks import get_attack_category
+
+    limit = _MODELS[model]['attack_budget']
+    if graph is None or method is None:
+        return limit
+    if isinstance(graph, _PreparedGraph):
+        graph = graph.graph
+    available = graph.size() if get_attack_category(method) == 'edge' else len(graph)
+    return min(limit, available)
+
+
 def _simulation_details(model, graph):
-    required = {'voter': ('initial_state',), 'competitive_cascade': ('message_seeds',)}
+    info = _MODELS[model].copy()
     if model == 'linear_threshold' and graph is not None and any('threshold' not in graph.nodes[v] for v in graph):
-        required[model] = ('threshold',)
-    info = dict(standalone=model != 'coupled', timeline=model not in _STANDALONE_ONLY,
-                required=required.get(model, ()), directed=True, edge_roles=_MODEL_ROLES.get(model, ()),
-                default_output=_default_output(model), outcomes=_OUTCOMES.get(model, ()))
-    if model == 'coupled':
-        info['one_of'] = ('dependencies', 'solver')
+        info['required'] = ('threshold',)
+    if 'attack_budget' in info:
+        info['attack_budget'] = _attack_budget(graph, model)
     return info
 
 
 def _default_output(model, normalized=False):
-    if model == 'coupled':
-        return None
-    if model in ('crucitti', 'lateral_movement'):
-        return _OUTCOMES[model][0]
-    if model in _STANDALONE_ONLY or model in ('motter_lai', 'local_load_sharing'):
-        return 'largest_connected_component'
-    return _POPULATIONS.get(model, 'active') + ('_fraction' if normalized else '_count')
+    name = _MODELS[model]['default_output']
+    if normalized and name and name.endswith('_count'):
+        return name[:-6] + '_fraction'
+    return name
 
 
 def _parameters(options, aliases):
@@ -98,6 +113,7 @@ def _simulation_options(init):
     @wraps(init)
     def initialize(self, *args, **kwargs):
         self._default_raw = kwargs.pop('_default_raw', False)
+        self._trial_seed = kwargs.pop('_trial_seed', None)
         init(self, *args, **_parameters(kwargs, self._aliases))
         for key in ('attack', 'defense'):
             budget = key + '_budget'
@@ -488,6 +504,8 @@ class Simulation:
         """
 
         seed = int(self._reset_rng.randint(0, np.iinfo(np.int32).max))
+        if self._trial_seed is not None:
+            seed, self._trial_seed = self._trial_seed, None
         self._run_seed = seed
         self._random_offset = 0
         self.random = random.Random(seed)
@@ -937,6 +955,12 @@ class Simulation:
         self._reset_rng.set_state(rng.get_state())
         return results
 
+    def _trial_seeds(self, count):
+        """Preview the reset stream without advancing it."""
+        rng = deepcopy(self._reset_rng)
+        seeds = [self._run_seed] + rng.randint(0, np.iinfo(np.int32).max, size=count - 1).tolist()
+        return seeds, rng.get_state()
+
     def _run_repetitions(self, count, jobs):
         if jobs == 1 or count == 1:
             return self._run_batch(0, count, count)
@@ -950,6 +974,9 @@ class Simulation:
         :return: list of steps + 1 means including time zero. A step with any undefined observation
             gives None.
         """
+        return self._mean_curve(self._run_curves(n_jobs))
+
+    def _run_curves(self, n_jobs=None):
         self._logger.info('Running %s trials of %s', self.prm['runs'], self.child_class())
 
         runs = int(self.prm['runs'])
@@ -976,6 +1003,10 @@ class Simulation:
             sim_results.extend(self._run_repetitions(runs - local, jobs))
             self.reset_simulation()
 
+        return sim_results
+
+    @staticmethod
+    def _mean_curve(sim_results):
         result_length = len(sim_results[0])
         if any(len(result) != result_length for result in sim_results):
             raise ValueError('simulation runs returned different timeline lengths')

@@ -194,6 +194,10 @@ Completed on `codex/correctness-remediation` for the 0.4.0 release candidate.
 
 ### Measure normalization follow-up for 0.9.0
 
+- API-01, CAS-07, MEA-07, DOC-01 and TST-01. Check replay dependencies,
+  trial histories and seed reuse, metric traces, omitted attack budgets,
+  discovery and parameterized measures across the public interfaces.
+
 - MEA-07, CAS-07, API-01, DOC-01 and TST-01. Verify precision from time
   zero across serial and parallel trials, labeled measures and search
   updates, disabled policies, discovered inputs and outcomes, mixed

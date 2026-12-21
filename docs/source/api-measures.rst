@@ -201,8 +201,21 @@ overload simulation, pass ``robust_measure=options, raw=True``.
 The separate ``measure_options`` argument still works. Supplying the
 same name both inline and in that argument raises an error. An inline
 entry replaces the saved settings for that name when replaying a plan.
-The original key ``log_spanning_trees`` still works, including
-when requesting the count and its logarithm as separate results.
+To request both the count and its logarithm, give the second score a label.
+
+.. code-block:: python
+
+   import math
+   import networkx as nx
+   import graph_tiger as tiger
+
+   metrics = {
+       "number_spanning_trees": {},
+       "log_count": {"measure": "number_spanning_trees", "log": True},
+   }
+   scores = tiger.evaluate(nx.cycle_graph(4), metrics=metrics).scores
+   assert math.isclose(scores["number_spanning_trees"], 4)
+   assert math.isclose(scores["log_count"], math.log(4))
 
 Comparisons such as ``resistance_decrease`` need the original graph.
 Use ``run_measure(current, "resistance_decrease", reference=original)``.
@@ -363,8 +376,8 @@ no positive-strength edge.
    graph = nx.complete_graph(4)
    print(run_measure(graph, 'spectral_gap'))                   # 4.0
    print(run_measure(graph, 'spectral_gap', normalized=True))  # 1.0
-   scores = evaluate(graph, metrics='relative_spectral_gap')['scores']
-   print(round(scores['relative_spectral_gap'], 4))             # 1.3333
+   scores = evaluate(graph, metrics={'spectral_gap': {'relative': True}})['scores']
+   print(round(scores['spectral_gap'], 4))                     # 1.3333
 
 At fixed order the normalized and relative gaps rank graphs identically.
 The raw gap can favor a different edit because the leading eigenvalue

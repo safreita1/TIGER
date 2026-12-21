@@ -254,7 +254,13 @@ def check_api(root, pages):
         return {c.get_text(strip=True) for c in table.select('tbody tr td:nth-child({}) code'.format(number))}
 
     catalog = pages['api-shortcuts.html'].select_one('#simulation-models')
-    assert column(catalog, 2) == set(graph_tiger.get_simulations()) | set(graph_tiger.get_simulations(timeline=True))
+    models = graph_tiger.get_simulations(details=True)
+    models.update(graph_tiger.get_simulations(timeline=True, details=True))
+    assert column(catalog, 2) == set(models)
+    for row in catalog.select('tbody tr'):
+        _, key, score, roles = [cell.get_text(strip=True) for cell in row.select('td')]
+        assert score == (models[key]['default_output'] or '—')
+        assert roles == (', '.join(models[key]['edge_roles']) or '—')
 
     for module, registry in [('measures', measures.measures), ('attacks', attacks.methods),
                              ('defenses', defenses.methods)]:

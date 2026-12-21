@@ -144,7 +144,7 @@ the normalization bounds.
      - Both
      - conductance
      - Directed trees require a root. If it cannot reach every node in the chosen direction,
-       the count is zero and its logarithm (``log=True`` or ``log_spanning_trees``) is negative infinity.
+       the count is zero and its logarithm (``log=True``) is negative infinity.
    * - ``algebraic_connectivity``
      - Undirected
      - conductance
@@ -530,10 +530,10 @@ graphs.
    * - Metric keys
      - Edge roles
      - After a split
-   * - ``binary_connectivity``, ``component_count``, ``largest_component_fraction``
+   * - ``binary_connectivity``, ``component_count``, ``largest_connected_component`` with ``normalized=True``
      - —
      - Zero for connectivity, all components for the count, largest size divided by current population for the fraction
-   * - ``reachable_pairs``, ``reachable_pair_fraction``, ``reference_pair_fraction``, ``reachable_pair_retention``
+   * - ``reachable_pairs`` (count or ``normalized=True``), ``reference_pair_fraction``, ``reachable_pair_retention``
      - —
      - Count within components. Denominators are all current pairs, all original pairs or originally reachable pairs, respectively, for the three shares.
    * - ``operating_fraction``, ``operating_edge_fraction``
@@ -563,13 +563,13 @@ graphs.
    * - ``toughness``, ``scattering_number``, ``vertex_integrity``, ``vertex_tenacity``
      - —
      - Use all remaining components in the bounded cut search
-   * - ``relative_spectral_gap``
+   * - ``spectral_gap`` with ``relative=True``
      - strength
      - Defined for positive radius and at least two vertices. Multiply by (n − 1)/n to obtain the normalized gap.
-   * - ``normalized_laplacian_connectivity``
+   * - ``algebraic_connectivity`` with ``laplacian="normalized"``
      - conductance
      - Zero
-   * - ``pair_resistance``, ``relative_conductance``, ``resistance_decrease``
+   * - ``effective_resistance`` with ``source`` and ``target``, ``relative_conductance``, ``resistance_decrease``
      - conductance
      - Infinite resistance between components, undefined relative conductance and resistance decrease
 

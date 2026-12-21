@@ -62,12 +62,13 @@ def test_deletion_isolation_and_projection():
 def test_normalization_and_large_orders():
     for n in (5, 6, 99, 100, 101):
         graph = nx.complete_graph(n)
-        scores = evaluate(graph, metrics=['effective_resistance', 'log_spanning_trees',
-                                          'natural_connectivity', 'spectral_gap'])['scores']
+        scores = evaluate(graph, metrics=['effective_resistance', 'number_spanning_trees',
+                                          'natural_connectivity', 'spectral_gap'],
+                          measure_options={'number_spanning_trees': dict(log=True)})['scores']
         total = scores['effective_resistance']
         np.testing.assert_allclose(total, n - 1)
         np.testing.assert_allclose(total / math.comb(n, 2), 2 / n)
-        np.testing.assert_allclose(scores['log_spanning_trees'], (n - 2) * math.log(n))
+        np.testing.assert_allclose(scores['number_spanning_trees'], (n - 2) * math.log(n))
         np.testing.assert_allclose(scores['natural_connectivity'],
                                    np.log((np.exp(n - 1) + (n - 1) / np.e) / n))
         np.testing.assert_allclose(scores['spectral_gap'], n)

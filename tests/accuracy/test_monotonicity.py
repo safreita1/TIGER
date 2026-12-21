@@ -33,7 +33,7 @@ def test_warning_and_exact_budget():
             assert plan['actions'][0]['removed'] == [(0, 2)]
             assert np.isclose(plan['after'], 2)
     assert graph.size() == 5
-    for objective in ('log_spanning_trees', {'number_spanning_trees': {'log': True}}):
+    for objective in ({'log_count': dict(measure='number_spanning_trees', log=True)}, {'number_spanning_trees': dict(log=True)}):
         with warnings.catch_warnings(record=True) as messages:
             warnings.simplefilter('always', OptimizationWarning)
             plan = optimize(graph, 'remove_edge', 2, maximize=objective)
@@ -86,7 +86,8 @@ def test_no_unsafe_shortcut():
     graph = nx.Graph([(0, 3), (1, 2), (1, 3), (2, 3)])
     with warnings.catch_warnings():
         warnings.simplefilter('error', OptimizationWarning)
-        for name in ('normalized_laplacian_connectivity', {'algebraic_connectivity': {'laplacian': 'normalized'}}):
+        for name in ({'scaled': dict(measure='algebraic_connectivity', laplacian='normalized')},
+                     {'algebraic_connectivity': dict(laplacian='normalized')}):
             plan = optimize(graph, 'remove_edge', 1, name, 'maximize')
             assert plan['after'] > plan['before']
         for options in [dict(scenarios={'remove_nodes': [1]}), dict(disconnected='largest_component'),
@@ -163,9 +164,10 @@ def test_bounds_and_fixed_scores():
         plan = optimize(graph, action, budget, maximize='largest_connected_component', **options)
         assert plan['feasible'] is False and plan['stop_reason'] == 'infeasible'
         assert plan['metadata']['evaluations'] == 0 and plan['after'] is None
-    for metric, expected in [('reachable_pair_fraction', 1), ('component_count', 1),
+    for metric, expected in [('reachable_pairs', 1), ('component_count', 1),
                              ('binary_connectivity', 1), ('largest_connected_component', 4)]:
-        plan = optimize(graph, 'add_edge', 3, minimize=metric, **options)
+        objective = {metric: dict(normalized=True)} if metric == 'reachable_pairs' else metric
+        plan = optimize(graph, 'add_edge', 3, minimize=objective, **options)
         assert plan['spent'] == 3 and plan['after'] == expected and plan['metadata']['optimal']
         assert evaluate(graph, plan, metrics=metric)['scores'][metric] == expected
     plan = optimize(graph, 'add_edge', 3, minimize={'pairs': dict(measure='reachable_pairs')}, **options)

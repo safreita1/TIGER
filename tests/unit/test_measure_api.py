@@ -114,12 +114,12 @@ def test_measure_variants():
         ('largest_connected_component', dict(normalized=True), 'largest_component_fraction', 1)]
     for name, options, alias, expected in cases:
         settings = {name: options}
-        if alias == 'pair_resistance':
-            settings[alias] = options
+        assert alias not in get_measures(include_options=True)
         assert math.isclose(run_measure(graph, name, raw=True, **options), expected)
-        assert math.isclose(run_measure(graph, alias, raw=True, **settings.get(alias, {})), expected)
-        scores = evaluate(graph, metrics=[name, alias], measure_options=settings)['scores']
-        assert set(scores) == {name, alias}
+        with np.testing.assert_raises(ValueError):
+            run_measure(graph, alias, raw=True, **options)
+        scores = evaluate(graph, metrics=settings)['scores']
+        assert set(scores) == {name}
         assert all(math.isclose(value, expected) for value in scores.values())
         plan = optimize(graph, 'add_edge', 1, name, 'maximize', measure_options=settings, spend='exact')
         assert math.isclose(plan['before'], expected)
@@ -141,7 +141,7 @@ def test_measure_validation():
             ('algebraic_connectivity', dict(laplacian=True), TypeError),
             ('algebraic_connectivity', dict(laplacian='scaled'), ValueError),
             ('effective_resistance', dict(source=0), ValueError),
-            ('pair_resistance', {}, TypeError),
+            ('pair_resistance', {}, ValueError),
             ('vertex_score', dict(node=0), TypeError),
             ('vertex_score', dict(node=0, kind=1), TypeError),
             ('vertex_score', dict(node=0, kind='pagerank', alpha=1), ValueError),
@@ -207,7 +207,7 @@ def test_every_scalar_on_one_graph():
                    disjoint_paths=dict(source=0, target=3), alternative_betweenness=dict(node=1, k=2),
                    triangle_support=dict(edge=(0, 1)), fault_tolerant_routes=dict(hops=2, failures=1),
                    subgraph_size=dict(kind='core', k=2), boundary_size=dict(group=[0, 1]),
-                   modularity=dict(communities=[[0, 1], [2, 3]]), pair_resistance=dict(source=0, target=3))
+                   modularity=dict(communities=[[0, 1], [2, 3]]))
     for name in ('degree', 'weighted_degree', 'eigenvector', 'katz', 'pagerank', 'harmonic',
                  'betweenness', 'core_number'):
         options[name] = dict(node=1)
@@ -240,11 +240,12 @@ def test_every_scalar_on_one_graph():
             sim = cls(graph, runs=1, steps=0, attack=None, robust_measure=name, edge_fields=fields,
                       measure_options={name: settings}, raw=True, **args)
             assert math.isclose(sim.run_simulation()[0], score, abs_tol=1e-12), (cls, name)
-    expected = dict(reachable_pairs=6, number_spanning_trees=8, log_spanning_trees=math.log(8),
-                    pair_resistance=1, delivered=2, requested=5, delivery_fraction=.4, lost_demand=3,
+    expected = dict(reachable_pairs=6, number_spanning_trees=8, delivered=2, requested=5, delivery_fraction=.4, lost_demand=3,
                     disjoint_paths=2, reachable_pair_retention=1, boundary_size=3, resistance_decrease=0)
     for name, value in expected.items():
         assert math.isclose(scores[name], value), name
+    assert math.isclose(run_measure(graph, 'number_spanning_trees', log=True, raw=True), math.log(8))
+    assert math.isclose(run_measure(graph, 'effective_resistance', source=0, target=3), 1)
 
 
 def test_log_tree_updates_and_limits():

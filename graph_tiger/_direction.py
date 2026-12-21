@@ -13,7 +13,7 @@ EIGENVECTOR_POLICIES = {'eig_node', 'eig_line_edge', 'add_edge_eig'}
 DEGREE_POLICIES = {'id_node', 'rd_node', 'id_edge', 'rd_edge', 'deg_line_edge', 'add_edge_deg',
                    'add_edge_preferential', 'rewire_edge_preferential', 'rewire_edge_preferential_random'}
 RANK_POLICIES = EIGENVECTOR_POLICIES | {'pr_node', 'pr_line_edge', 'add_edge_pr'}
-COMPONENT_SCORES = {'largest_connected_component', 'largest_component_fraction', 'component_count', 'binary_connectivity'}
+COMPONENT_SCORES = {'largest_connected_component', 'component_count', 'binary_connectivity'}
 
 # Existing policy keys remain valid in saved plans. Explicit degree names select
 # counts or strengths even when the same fields are used for several operations.
@@ -114,19 +114,25 @@ def _connected_support(graph, key):
     return bool(support) and fully_connected(support)
 
 
-def policy_keys(methods, directed, graph, edge_fields, target=None):
-    """Filter direction and connectivity without running the rankings."""
+def discovery_graph(graph, edge_fields, directed=False):
+    """Check the same graph and edge roles for every capability lookup."""
     if not isinstance(directed, bool):
         raise TypeError('directed must be a boolean')
     if graph is None and edge_fields is not None:
         raise ValueError('edge_fields requires a graph')
     if graph is not None:
         if graph.is_multigraph() or nx.number_of_selfloops(graph):
-            raise ValueError('policy lookup requires a simple graph without loops')
+            raise ValueError('lookup requires a simple graph without loops')
         graph, fields = validated_graph(graph, edge_fields)
         if directed and not graph.is_directed():
             raise ValueError('directed=True requires a directed graph')
-        directed = graph.is_directed()
+        return graph, fields, graph.is_directed()
+    return None, {}, directed
+
+
+def policy_keys(methods, directed, graph, edge_fields, target=None):
+    """Filter direction and connectivity without running the rankings."""
+    graph, fields, directed = discovery_graph(graph, edge_fields, directed)
     if target not in (None, 'all', 'node', 'edge'):
         raise ValueError('target must be node, edge or all')
     if graph is None and not directed and target is None:

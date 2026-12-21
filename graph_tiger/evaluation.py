@@ -19,12 +19,12 @@ from graph_tiger.attacks import get_attack_category, run_attack_method
 from graph_tiger.defenses import get_defense_category, run_defense_method
 from graph_tiger.edge_manipulation import _apply_edge_edit
 from graph_tiger.measures import _run_score
-from graph_tiger._metrics import DEMAND, ROUTES, labeled_measure, names, prepare, selections
+from graph_tiger._metrics import DEMAND, ROUTES, labeled_measure, names, prepare, saved_options, selections
 from graph_tiger.service import _positive, _trips
 from graph_tiger.simulations import _models, _parameters, _PROCESS_OUTPUTS
 from graph_tiger.structure import _binary_connectivity
 from graph_tiger.utils import _items
-from graph_tiger._validation import check_seed, integer, probability
+from graph_tiger._validation import check_seed, check_trace, integer, probability
 
 
 class _Infeasible(ValueError):
@@ -66,7 +66,21 @@ def _callback_copy(value, graph):
     return deepcopy(value, {id(node): node for node in graph})
 
 
-def _fingerprint(graph, edge_fields=None, legacy=False):
+def _node_fields(scenarios, measure_options):
+    """Only fingerprint node attributes read by built-in measures and processes."""
+    keys = {options['node_capacity'] for options in (measure_options or {}).values()
+            if isinstance(options, dict) and options.get('node_capacity') is not None}
+    cases = [scenarios] if isinstance(scenarios, dict) else scenarios or []
+    for case in cases:
+        for event in case.get('timeline', []):
+            if event.get('start') == 'linear_threshold':
+                key = event.get('threshold', 'threshold')
+                if isinstance(key, str):
+                    keys.add(key)
+    return tuple(sorted(keys, key=repr))
+
+
+def _fingerprint(graph, edge_fields=None, legacy=False, node_fields=()):
     """Include the traversal order used by seeded edge draws and tie breaks."""
 
     order = {v: i for i, v in enumerate(graph)}
@@ -78,6 +92,8 @@ def _fingerprint(graph, edge_fields=None, legacy=False):
     nodes = list(graph)
     edges = [(i, j, tuple(graph[nodes[i]][nodes[j]].get(key) for key in keys)) for i, j in edges]
     topology = (tuple(graph), edges)
+    if node_fields:
+        topology += ([(key, [graph.nodes[v].get(key) for v in nodes]) for key in node_fields],)
     if graph.is_directed():
         topology = ('directed', topology)
     return ('' if legacy else 'v2:') + sha256(repr(topology).encode('utf8')).hexdigest()
@@ -462,7 +478,8 @@ def _outcomes(process, graph):
     return _population(graph, active=sum(process.state[v] == process.prm['tracked_state'] for v in graph))
 
 
-def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge_attributes, connectivity_kind):
+def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge_attributes, connectivity_kind,
+         observe=None):
     """Execute one matched timeline. Only explicit observations reach a policy."""
 
     current = graph.copy()
@@ -497,6 +514,10 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
 
     def process_outcomes():
         scores = _outcomes(process, current)
+        if 'network_efficiency' in scores:
+            n = len(graph)
+            scores['original_pair_efficiency'] = (scores['network_efficiency'] * len(current) *
+                                                  (len(current) - 1) / (n * (n - 1))) if n > 1 else None
         if coupling is not None:
             scores.update(coupling.outcomes)
         return scores
@@ -569,6 +590,9 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                 history[-1]['failed_edges'] = failed_edges
             if trace == 'graph':
                 history[-1]['graph'] = _callback_copy(current, current)
+            elif trace == 'metrics':
+                outcomes = dict(history[-1]['outcomes'], detected_at=detected)
+                history[-1]['scores'] = observe(current, outcomes)
 
     for event in _timeline(case, at, bool(actions) or 'feasible' in plan):
         if 'advance' not in event:
@@ -797,11 +821,14 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
         termination = 'extinct'
     elif process is not None and process.prm['model'] == 'lateral_movement' and process.outcome != 'active':
         termination = process.outcome
-    if process is not None and process.prm['model'] == 'crucitti':
-        n = len(graph)
-        outcomes['original_pair_efficiency'] = (outcomes['network_efficiency'] * len(current) *
-                                                (len(current) - 1) / (n * (n - 1))) if n > 1 else None
     return current, history, outcomes, termination, period, decision_feasible
+
+
+def _standard_error(samples, mean):
+    """Return uncertainty only for repeated trials with finite means."""
+    if len(samples) > 1 and mean is not None and math.isfinite(mean):
+        scale = math.sqrt(len(samples) * (len(samples) - 1))
+        return math.hypot(*(v / scale - mean / scale for v in samples))
 
 
 def _mean(values, weights):
@@ -842,7 +869,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     :param measure_options: per-measure keywords. Delivery metrics default to the delivered options
     :param seed: local seed for policy selections and sampled measures
     :param backend: cpu, auto or gpu for supported measures and policies
-    :param trace: include ordered event histories, or 'graph' for independent graph snapshots
+    :param trace: True for event histories, 'metrics' for per-event scores or 'graph' for graph snapshots
     :param n_jobs: CPU workers across cases and trials, 1 for serial or -1 for all available CPUs
     :param trials: independent trials per case, defaults to the plan's trial count or one
     :param reducers: named scalar functions of the ordered trial history
@@ -851,6 +878,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     :return: dictionary with aggregate scores and individual case records
     """
 
+    check_trace(trace)
     plan = {'actions': []} if plan is None else _snapshot(plan)
     if not isinstance(plan, dict) or 'actions' not in plan:
         raise ValueError('plan must contain actions')
@@ -858,7 +886,8 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         raise ValueError("replay requires a feasible plan. To inspect partial edits, pass {'actions': plan['actions']}")
     scenarios = _scenarios(scenarios, timeline)
     metadata = plan.get('metadata', {})
-    metrics, measure_options = selections(metrics, measure_options, inherited=metadata.get('measure_options'))
+    inherited = saved_options(metadata)
+    metrics, measure_options = selections(metrics, measure_options, inherited=inherited)
     if connectivity is None:
         connectivity = metadata.get('connectivity', 'allow')
     if disconnected is None:
@@ -881,8 +910,9 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
         raise ValueError('replay requires the original edge_fields')
     if 'reference' in metadata:
         reference = metadata['reference']
-        if reference != _fingerprint(graph, fields, legacy=not str(reference).startswith('v2:')):
-            raise ValueError('the plan was selected for a different reference graph, node order or edge order')
+        if reference != _fingerprint(graph, fields, legacy=not str(reference).startswith('v2:'),
+                                     node_fields=metadata.get('node_fields', ())):
+            raise ValueError('the plan was selected for a different reference graph, node order or edge order, or changed node inputs')
     at = metadata.get('at') if at is None else at
     seed = check_seed(metadata.get('seed') if seed is None else seed)
     if aggregate is None:
@@ -890,7 +920,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
     if trials is None:
         trials = metadata.get('trials', 1)
     if measure_options is None:
-        measure_options = metadata.get('measure_options', {})
+        measure_options = inherited or {}
     cases = [{}] if scenarios is None else scenarios
     cases = [cases] if isinstance(cases, dict) else cases
     if metrics is None:
@@ -975,15 +1005,31 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
 
     def trial(item):
         case, child = item
+        last = None
+
+        def observe(current, outcomes):
+            # A process may not have started yet. Reducers need the complete history.
+            nonlocal last
+            available = [m for m in metrics if callable(m) or m in prepared or m in outcomes]
+            last = _observations(current, graph, available, disconnected, prepared, child, backend,
+                                 outcomes, fields, connectivity_kind)
+            return last[0]
+
         current, history, outcomes, termination, period, decision_feasible = _run(
             graph, plan, case, at, child, connectivity, backend, trace or bool(reducers), fields, edge_attributes,
-            connectivity_kind)
+            connectivity_kind, observe)
         for name, reducer in (reducers or {}).items():
             if name in outcomes:
                 raise ValueError('a reducer cannot replace a process output')
             outcomes[name] = reducer(_callback_copy(history, graph))
-        values, status, count = _observations(current, graph, metrics, disconnected,
-                                              prepared, child, backend, outcomes, fields, connectivity_kind)
+        # Reuse the last frame, including the exact sampled values and timeout status.
+        values, status, count = last if last is not None else ({}, {}, None)
+        missing = [m for m in metrics if _metric_name(m) not in values]
+        if missing:
+            final, states, count = _observations(current, graph, missing, disconnected, prepared, child,
+                                                  backend, outcomes, fields, connectivity_kind)
+            values = {**values, **final}
+            status = {**status, **states}
         return {'scores': values, 'status': status, 'seed': child,
                 'observed_nodes': count, 'reference_nodes': len(graph), 'trace': history if trace else [],
                 'termination': termination, 'period': period, 'decision_feasible': decision_feasible}, labels
@@ -1003,9 +1049,9 @@ def evaluate(graph, plan=None, metrics=None, scenarios=None, aggregate=None, at=
             for name in runs[0]['scores']:
                 samples = [run['scores'][name] for run in runs]
                 means[name] = _mean(samples, [1.] * trials)
-                if means[name] is not None and math.isfinite(means[name]):
-                    scale = math.sqrt(trials * (trials - 1))
-                    errors[name] = math.hypot(*(v / scale - means[name] / scale for v in samples))
+                error = _standard_error(samples, means[name])
+                if error is not None:
+                    errors[name] = error
             records.append({'scores': means, 'standard_error': errors, 'trials': runs, 'weight': case_weight})
 
     return {'scores': _aggregate(records, aggregate), 'cases': records, 'edge_fields': fields}

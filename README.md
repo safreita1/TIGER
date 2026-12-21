@@ -64,7 +64,10 @@ assert tiger.evaluate(rail, plan).scores['reachable_pairs'] == 3
 The new edge reconnects all three remaining stations. `tiger.evaluate` reuses the
 plan’s objective and closure. Pass `scenarios=None` to test the plan without the closure.
 See [package functions](https://graph-tiger.readthedocs.io/en/latest/api-shortcuts.html)
-for simulations, timelines and result history.
+for simulations, timelines and result history. Use `keep_trials=True` with
+`tiger.simulate` to inspect and replay individual runs. To follow a measure
+through a timeline, pass `trace="metrics"` to `tiger.evaluate` and plot it
+with `result.plot("reachable_pairs")`.
 
 Use the same measure names and labels in `tiger.measure`, `tiger.evaluate`,
 `tiger.optimize` and simulations that record a graph measure.

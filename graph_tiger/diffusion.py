@@ -1,7 +1,6 @@
 import numpy as np
 import warnings
 from collections import defaultdict
-from copy import deepcopy
 from functools import partial
 
 from graph_tiger._parallel import simulation_batches
@@ -282,8 +281,7 @@ class Diffusion(Simulation):
         nodes, sources, targets = self._edge_arrays()
         initial = (np.asarray([n in self.infected for n in nodes], dtype=bool),
                    np.asarray([n in self.vaccinated for n in nodes], dtype=bool))
-        rng = deepcopy(self._reset_rng)
-        seeds = [self._run_seed] + rng.randint(0, np.iinfo(np.int32).max, size=count - 1).tolist()
+        seeds, state = self._trial_seeds(count)
         jobs = min(jobs, count)
         batches = [(i * count // jobs, seeds[i * count // jobs:(i + 1) * count // jobs])
                    for i in range(jobs)]
@@ -293,7 +291,7 @@ class Diffusion(Simulation):
         run = partial(_diffusion_batch, sources, targets, initial, prm['model'],
                       prm['steps'], self._transmission(nodes, sources, targets), prm['d'], prm['c'], fixed=fixed)
         results = [self._count_series(curve) for curves in simulation_batches(run, batches) for curve in curves]
-        self._reset_rng.set_state(rng.get_state())
+        self._reset_rng.set_state(state)
         return results
 
     def _run_array_simulation(self, selected):

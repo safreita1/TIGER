@@ -63,11 +63,17 @@ def groups(g, kind):
     return {frozenset(v for v in reach[u] if u in reach[v]) for u in g}
 
 
+def group_metrics(names):
+    metrics = {name: {} for name in names}
+    metrics['component_share'] = dict(measure='largest_connected_component', normalized=True)
+    return metrics
+
+
 def group_scores(g, kind):
     parts = groups(g, kind)
     largest = max(map(len, parts), default=0)
     return dict(largest_connected_component=largest, component_count=len(parts),
-                binary_connectivity=int(len(parts) == 1), largest_component_fraction=largest / len(g) if g else 0,
+                binary_connectivity=int(len(parts) == 1), component_share=largest / len(g) if g else 0,
                 reachable_pairs=sum(len(nx.descendants(g, u)) for u in g))
 
 
@@ -157,7 +163,7 @@ def test_measures_and_rankings():
             conductance = nx.to_numpy_array(g, weight=fields.get('conductance'))
             for kind in KINDS:
                 expected = group_scores(g, kind)
-                options = dict(metrics=list(expected), edge_fields=fields, connectivity_kind=kind)
+                options = dict(metrics=group_metrics(expected), edge_fields=fields, connectivity_kind=kind)
                 assert evaluate(g, **options)['scores'] == expected, (shape, fields, kind)
                 largest = min(groups(g, kind), key=lambda part: (-len(part), min(part)))
                 report = evaluate(g, disconnected='largest_component', **options)
@@ -307,7 +313,7 @@ def test_directional_policies():
             if current is None:
                 continue
             expected = group_scores(current, kind)
-            report = evaluate(g, metrics=list(expected), scenarios=dict(timeline=steps), trace='graph', **options)
+            report = evaluate(g, metrics=group_metrics(expected), scenarios=dict(timeline=steps), trace='graph', **options)
             end = report['cases'][0]['trace'][-1]['graph']
             assert nx.utils.graphs_equal(current, end), (context, steps)
             assert report['scores'] == expected, (context, steps)
@@ -480,7 +486,7 @@ def test_process_timelines():
                      dict(defense='add_edge_deg', direction=direction), dict(advance=1), dict(advance=1)]
             scenario = dict(timeline=steps)
             context = shape, kind, direction, fields, model
-            metrics = list(group_scores(g, kind)) + outputs
+            metrics = group_metrics(list(group_scores(g, kind)) + outputs)
             report = evaluate(g, metrics=metrics, trace='graph', scenarios=scenario, **options)
             end = report['cases'][0]['trace'][-1]['graph']
             scores = report['scores']
@@ -520,7 +526,8 @@ def test_worker_replay():
                     'edge_degree': dict(edge=(0, 1), direction=direction)}
         options = dict(seed=217, edge_fields=fields, edge_attributes=attributes, connectivity_kind=kind,
                        measure_options=settings, trials=3, aggregate='mean')
-        metrics = list(group_scores(g, kind)) + list(settings) + ['infected_count']
+        metrics = group_metrics(list(group_scores(g, kind)) + ['infected_count'])
+        metrics.update(settings)
         scenarios = []
         for method in ('rewire_edge_preferential_random', 'rewire_edge_preferential'):
             start = dict(start='SIS', infected=[0], d=.1)
