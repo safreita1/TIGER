@@ -50,7 +50,7 @@ def run(work, tests):
     root = Path(__file__).resolve().parents[1]
     # Import the copy before pytest can add the original checkout to the search path.
     command = """import graph_tiger, pathlib, pytest, sys
-assert pathlib.Path(graph_tiger.__file__).resolve().parent == pathlib.Path.cwd() / 'graph_tiger'
+assert pathlib.Path(graph_tiger.__file__).parent.samefile('graph_tiger')
 calls = []
 def pytest_runtest_makereport(item, call):
     if call.when == 'call':
