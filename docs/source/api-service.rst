@@ -12,10 +12,16 @@ Trips, routes and detours
 
 Each trip is a triple of origin, destination and requested amount.
 Use ``run_measure(graph, "delivered", trips=trips)`` to calculate how
-much demand the network serves. For ``evaluate`` or ``optimize``, set
-``measure_options={"delivered": {"trips": trips}}``. The same options
-apply to ``requested``, ``delivery_fraction``, ``lost_demand`` and
-``reachable_demand`` unless a score has its own settings.
+much demand the network serves. Five measures describe the same set
+of trips. They are ``requested``, ``reachable_demand``, ``delivered``,
+``lost_demand`` and ``delivery_fraction``. In ``evaluate`` and ``optimize``,
+give the trip settings to any one of them. The others can reuse those
+settings, even if they appear first or have custom result labels.
+Lists, tuples, iterators and NumPy arrays can describe the same trips.
+Trip order matters because each trip has its own route choices.
+If the total exceeds the floating-point range, express all demands
+and capacities in a larger unit. This also applies to demand in
+``specified_pair_reachability``.
 
 For ``retained_efficiency``, ``detour_fraction`` or
 ``reachable_pair_retention``, pass the original graph to ``run_measure``
@@ -27,6 +33,9 @@ TIGER visits neighbors in graph node order to break ties, even if edges
 were added in a different order. To specify a preferred route and backups,
 pass ``routes`` in priority order for each trip. The first available route
 carries the demand. Capacities must be finite, nonnegative numbers.
+For integer requests and limits, TIGER combines proportional shares
+before rounding fractional results. Use ``lost_demand`` to check for
+small shortages that a rounded fraction can hide.
 
 When calling ``delivery`` directly, pass the trip list as the second
 argument. On the line 0–1–2, five people want to travel from 0 to 2.
@@ -45,14 +54,43 @@ travel, so the delivered fraction is 2 / 5 = 0.4.
    assert result['delivered'] == 2
    assert result['delivery_fraction'] == 0.4
 
+To report the served fraction and the number of passengers left behind
+on the same line, supply the trips once.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(3)
+   nx.set_edge_attributes(graph, 2, "seats")
+   metrics = {"lost_demand": {}, "delivery_fraction": {"trips": [(0, 2, 5)]}}
+   report = tiger.evaluate(graph, metrics=metrics, edge_fields={"capacity": "seats"})
+   assert report.scores == {"lost_demand": 3, "delivery_fraction": 0.4}
+
+A score with its own settings uses them. When several distinct trip
+configurations are present, ``delivered`` supplies the default if you
+gave it settings. Otherwise, specify which trips each score should use.
+
 Delivery quantities are in demand units between zero and ``requested``.
+TIGER converts NumPy capacity values to Python numbers before sharing
+a link or site. If the total demand exceeds the floating-point range,
+rescale demand and capacities together.
 ``delivery_fraction`` divides ``delivered`` by ``requested`` and lies in
 [0, 1] when demand is positive. ``reachable_pair_retention`` and
 ``detour_fraction`` lie in [0, 1] and use the originally connected
 pairs as their denominator. The second counts only routes within
-``stretch`` times the original distance. ``retained_efficiency`` is
-nonnegative and can exceed one when routes get shorter. All three
-ratios are undefined with no initially connected pair.
+``stretch`` times the original distance. A route exactly at that limit
+counts, allowing for floating-point rounding when units change.
+
+``retained_efficiency`` compares the sums of inverse distances for
+those original pairs. A lost route contributes zero. Use
+``reference_efficiency_ratio`` to include newly connected pairs of
+original nodes as well. Both ratios can exceed one and require at
+least one originally connected pair. TIGER uses common distance units
+for both networks when path lengths or inverse distances risk overflow.
+If the shortest and longest links are too far apart in magnitude for
+both calculations to fit, TIGER raises ``ValueError``.
 
 .. _sharing-capacity-by-direction:
 

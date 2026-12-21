@@ -4,6 +4,7 @@ import random
 import warnings
 from copy import copy, deepcopy
 from functools import cached_property, wraps
+from inspect import signature
 import numpy as np
 import pandas as pd
 import networkx as nx
@@ -18,36 +19,48 @@ from graph_tiger._direction import (COMPONENT_SCORES, DEGREE_POLICIES, RANK_POLI
                                     check_direction, policy_method)
 from graph_tiger._edge_fields import require_undirected, validated_graph
 from graph_tiger._parallel import restore_labels, simulation_batches, simulation_workers, trace_labels
-from graph_tiger._validation import check_backend, check_seed, integer
+from graph_tiger._validation import check_backend, check_bool, check_seed, integer, native_number
 from graph_tiger.measures import _run_score, _positive_reference, _validate_references
 from graph_tiger.utils import get_sparse_graph
 
 
-def _model(output, roles=(), outcomes=(), required=(), timeline=True, **options):
-    return dict(default_output=output, edge_roles=roles, outcomes=outcomes, required=required,
+def _model(output, roles=(), outcomes=(), required=(), parameters=(), timeline=True, **options):
+    return dict(default_output=output, edge_roles=roles, outcomes=outcomes, required=required, parameters=parameters,
                 standalone=output is not None, timeline=timeline, directed=True, **options)
 
 
 _EPIDEMIC = ('infected_count', 'infected_fraction', 'recovered_count', 'recovered_fraction',
              'prevalence', 'peak_infected')
 _INFLUENCE = ('active_count', 'active_fraction')
+_DISEASE_NAMES = dict(transmission='b', recovery='d', initial_fraction='c')
+_DISEASE_INPUTS = ('infected',) + tuple(_DISEASE_NAMES.values())
+_COUPLING = ('dependencies', 'solver')
+_POLICY_NAMES = dict(attack_budget='k_a', defense_budget='k_d', metric='robust_measure', attack_samples='attack_approx')
+_INTERVENTION = ('recalculate', 'direction', 'edge_attributes')
+_ROUTING_INPUTS = ('r', 'trips', 'c', 'load_seed')
 _MODELS = {
     'attack': _model('largest_connected_component', timeline=False, attack_budget=50),
     'defense': _model('largest_connected_component', timeline=False, attack_budget=0),
-    'SIS': _model('infected_count', ('probability',), _EPIDEMIC),
-    'SIR': _model('recovered_count', ('probability',), _EPIDEMIC),
-    'independent_cascade': _model('active_count', ('probability',), _INFLUENCE),
-    'competitive_cascade': _model('active_count', ('probability',), _INFLUENCE, ('message_seeds',)),
-    'linear_threshold': _model('active_count', ('strength',), _INFLUENCE),
-    'voter': _model('active_count', ('strength',), _INFLUENCE, ('initial_state',)),
-    'motter_lai': _model('largest_connected_component', ('distance',), attack_budget=10),
-    'legacy_redistribution': _model('largest_connected_component', ('distance',), timeline=False, attack_budget=10),
+    'SIS': _model('infected_count', ('probability',), _EPIDEMIC, parameters=_DISEASE_INPUTS),
+    'SIR': _model('recovered_count', ('probability',), _EPIDEMIC, parameters=_DISEASE_INPUTS),
+    'independent_cascade': _model('active_count', ('probability',), _INFLUENCE, parameters=('seeds', 'probability')),
+    'competitive_cascade': _model('active_count', ('probability',), _INFLUENCE, ('message_seeds',),
+                                  parameters=('message_seeds', 'probability', 'tracked_state', 'tie_break', 'priority')),
+    'linear_threshold': _model('active_count', ('strength',), _INFLUENCE, parameters=('seeds', 'threshold')),
+    'voter': _model('active_count', ('strength',), _INFLUENCE, ('initial_state',),
+                    parameters=('initial_state', 'tracked_state')),
+    'motter_lai': _model('largest_connected_component', ('distance',), parameters=_ROUTING_INPUTS, attack_budget=10),
+    'legacy_redistribution': _model('largest_connected_component', ('distance',), parameters=('l', 'r', 'c', 'load_seed'),
+                                    timeline=False, attack_budget=10),
     'local_load_sharing': _model('largest_connected_component', ('strength', 'capacity'),
-                                 ('lost_load', 'served_load', 'pending_load'), attack_budget=10),
+                                 ('lost_load', 'served_load', 'pending_load'), attack_budget=10,
+                                 parameters=('r', 'beta', 'allocation', 'initial_load', 'capacities',
+                                             'initial_failures', 'overload_tolerance', 'direction')),
     'crucitti': _model('network_efficiency', ('efficiency',),
-                       ('network_efficiency', 'original_pair_efficiency'), attack_budget=10),
-    'lateral_movement': _model('reached', outcomes=('reached', 'compromised_count', 'caught')),
-    'coupled': _model(None, one_of=('dependencies', 'solver'))
+                       ('network_efficiency', 'original_pair_efficiency'), parameters=_ROUTING_INPUTS, attack_budget=10),
+    'lateral_movement': _model('reached', outcomes=('reached', 'compromised_count', 'caught'),
+                               parameters=('method', 'hygiene', 'credentials', 'source', 'targets', 'steal', 'detection')),
+    'coupled': _model(None, parameters=_COUPLING, one_of=_COUPLING)
 }
 _PROCESS_OUTPUTS = {'detected_at'}.union(*(info['outcomes'] for info in _MODELS.values()))
 
@@ -71,6 +84,12 @@ def _models(timeline=False):
     return models
 
 
+def _budget_report(requested, attempts, blocked=0):
+    """Count attempts separately from interventions that took effect."""
+    return dict(requested_budget=int(requested), attempts=attempts, applied_budget=attempts - blocked,
+                blocked_count=blocked)
+
+
 def _attack_budget(graph, model, method='degree'):
     from graph_tiger.attacks import get_attack_category
 
@@ -83,17 +102,37 @@ def _attack_budget(graph, model, method='degree'):
     return min(limit, available)
 
 
-def _simulation_details(model, graph, timeline=False):
+def _simulation_details(model, cls, graph, timeline=False):
     info = _MODELS[model].copy()
     if model == 'linear_threshold' and graph is not None and any('threshold' not in graph.nodes[v] for v in graph):
         info['required'] = ('threshold',)
     if model == 'lateral_movement' and graph is not None and len(graph) == 1:
         info['required'] = ('source',)
     if timeline:
-        info.pop('attack_budget', None)
+        if model != 'coupled':
+            info['parameters'] += _COUPLING
+        if 'attack_budget' in info:
+            info.pop('attack_budget')
+            info['parameters'] = tuple(k for k in info['parameters'] if k not in ('initial_failures', 'c', 'load_seed'))
     elif 'attack_budget' in info:
         info['attack_budget'] = _attack_budget(graph, model)
+        info['parameters'] += ('attack', 'defense', 'measure_options')
+        info['parameters'] += tuple(key for key in _INTERVENTION if key not in info['parameters'])
+    elif model in ('SIS', 'SIR'):
+        info['parameters'] += ('diffusion', 'method', 'k') + _INTERVENTION
+    if model != 'coupled':
+        # Derive model-specific names from the same aliases used by the constructor.
+        aliases = cls._aliases
+        names = {alias: key for key, alias in aliases.items()
+                 if key not in Simulation._aliases and (not timeline or alias in info['parameters'])}
+        if names:
+            info['parameters'] = tuple(names.values()) + info['parameters']
+            info['aliases'] = names
     return info
+
+
+def _fraction(count, population):
+    return count / population if population else None
 
 
 def _default_output(model, normalized=False):
@@ -139,12 +178,53 @@ def _parameters(options, aliases):
     return options
 
 
+def _check_parameters(model, supplied, allowed):
+    for key in supplied:
+        if key not in allowed:
+            raise ValueError(f'{key} is not a parameter of {model}')
+
+
 def _simulation_options(init):
+    params = signature(init)
+
     @wraps(init)
     def initialize(self, *args, **kwargs):
         self._default_raw = kwargs.pop('_default_raw', False)
         self._trial_seed = kwargs.pop('_trial_seed', None)
-        init(self, *args, **_parameters(kwargs, self._aliases))
+        explicit_budget = 'attack_budget' in kwargs
+        _parameters(kwargs, self._aliases)
+        # Bind without defaults so explicit positional and keyword inputs follow the same rules.
+        supplied = params.bind(self, *args, **kwargs).arguments
+        if 'model' in params.parameters:
+            model = supplied.get('model', params.parameters['model'].default)
+            if model in self.models:
+                keys = supplied.keys() - {'self', 'graph', 'model', 'runs', 'steps', 'kwargs'}
+                if 'c' in kwargs:
+                    keys.add('c')
+                _check_parameters(model, sorted(keys), _MODELS[model]['parameters'])
+                if supplied.get('capacities') is not None and 'r' in keys:
+                    raise ValueError('supply capacities or r, not both')
+                if supplied.get('initial_failures') is not None:
+                    if kwargs.get('attack') is not None or kwargs.get('k_a'):
+                        raise ValueError('initial_failures replaces the attack and attack_budget')
+                    kwargs['attack'] = None
+                    kwargs.setdefault('k_a', 0)
+                if 'beta' in keys and supplied.get('allocation', 'degree') != 'degree':
+                    raise ValueError("beta requires allocation='degree'")
+                if supplied.get('priority') is not None and supplied.get('tie_break') != 'priority':
+                    raise ValueError("priority requires tie_break='priority'")
+        if 'attack_budget' in self._aliases:
+            supplied.update(kwargs)
+            for key, default in [('attack', 'id_node'), ('defense', None)]:
+                budget = key + '_budget'
+                name = self._aliases[budget]
+                # Attack.steps can also request an undisturbed observation window.
+                if name == 'steps' and not explicit_budget:
+                    continue
+                count = supplied.get(name, 0)
+                if supplied.get(key, default) is None and integer(count) and count > 0:
+                    raise ValueError(f'specify {key} when {budget} is positive')
+        init(self, *args, **kwargs)
         for key in ('attack', 'defense'):
             budget = key + '_budget'
             if kwargs.get(key) is not None and self.prm[self._aliases[budget]] == 0:
@@ -275,7 +355,7 @@ def plot_timeline(report, path, case=0, trial=0, steps=None):
     record = report['cases'][case]
     history = record.get('trials', [record])[trial]['trace']
     if not history or 'graph' not in history[0]:
-        raise ValueError("use trace='graph' to plot event snapshots")
+        raise ValueError("use trace='graph' or 'both' to plot event snapshots")
     indices = sorted({0, len(history) // 2, len(history) - 1}) if steps is None else list(steps)
     if not indices:
         raise ValueError('choose at least one event')
@@ -320,8 +400,7 @@ class Simulation:
     """
     _aliases = dict(trials='runs')
     _logger = logging.getLogger(__name__)
-    _policy_aliases = dict(_aliases, attack_budget='k_a', defense_budget='k_d',
-                           metric='robust_measure', attack_samples='attack_approx')
+    _policy_aliases = dict(_aliases, **_POLICY_NAMES)
     _allows_directed = False
 
     def __init__(self, graph, runs, steps, **kwargs):
@@ -332,6 +411,7 @@ class Simulation:
         self.graph_og = source if self._prepared else source.copy()
         self.graph = self.graph_og if self._prepared else graph
         self._record_history = True
+        self._budgets = None
 
         self.prm = {
             'runs': runs,
@@ -356,6 +436,8 @@ class Simulation:
         self.prm.update({key: value for key, value in kwargs.items() if key in self.prm})
 
         self.prm['seed'] = check_seed(self.prm['seed'])
+        for key in ('gif_animation', 'gif_snaps', 'plot_transition'):
+            check_bool(self.prm[key], key)
         if not integer(runs) or runs <= 0:
             raise ValueError('runs must be a positive integer')
         if not integer(steps) or steps < 0:
@@ -383,8 +465,18 @@ class Simulation:
             if key not in self.prm and key not in shared:
                 raise TypeError(f"Unknown parameter '{key}' for {type(self).__name__}")
         self.prm.update(options)
+        # Widen scalar settings before computing counts or comparing random draws.
+        for key in ('runs', 'steps', 'k_a', 'k_d', 'b', 'c', 'd', 'l', 'r', 'beta', 'overload_tolerance',
+                    'probability', 'steal', 'detection', 'k', 'attack_approx', 'min_gpu_nodes', 'n_jobs'):
+            if key in self.prm:
+                self.prm[key] = native_number(self.prm[key])
         if 'backend' in self.prm:
             check_backend(self.prm['backend'], self.prm.get('min_gpu_nodes'))
+        if options.get('edge_attributes') is not None:
+            from graph_tiger.defenses import get_defense_category
+            edits = self.prm.get('k_d') and get_defense_category(self.prm['defense']) == 'edge'
+            if not edits and not (self.prm.get('diffusion') == 'max' and self.prm.get('k')):
+                raise ValueError('edge_attributes requires an edge addition or rewiring defense')
         if 'recalculate' in options:
             policy_method(self.prm[policy], options['recalculate'])
         if 'robust_measure' in self.prm:
@@ -452,8 +544,7 @@ class Simulation:
                 options[key] = self.prm[key]
         self.measure_options = options
         self.normalized = options.get('normalized', False)
-        if not isinstance(self.normalized, (bool, np.bool_)):
-            raise TypeError('normalized must be a boolean')
+        check_bool(self.normalized, 'normalized')
         if counts:
             if set(options) - {'normalized'}:
                 raise ValueError('population counts accept only normalized')
@@ -467,8 +558,7 @@ class Simulation:
             from graph_tiger._metrics import prepare
             from graph_tiger.measures import measures
 
-            if not isinstance(options.get('raw', False), (bool, np.bool_)):
-                raise TypeError('raw must be a boolean')
+            check_bool(options.get('raw', False), 'raw')
             if 'n_jobs' in options:
                 raise ValueError('supply n_jobs at the top level')
             settings = {key: value for key, value in options.items() if key not in ('raw', 'timeout')}
@@ -484,8 +574,8 @@ class Simulation:
                           self.measure_options.get('timeout'))
 
     def _count_series(self, counts):
-        if self.normalized and self.graph_og:
-            return [value / len(self.graph_og) for value in counts]
+        if self.normalized:
+            return [_fraction(value, len(self.graph_og)) for value in counts]
         return counts
 
     def _prepare_plots(self):
@@ -913,6 +1003,12 @@ class Simulation:
             return 'all'
         return vars(type(self)).get('_batch_history', 'all')
 
+    def _trial_curve(self):
+        curve = self.run_single_sim()
+        if self._budgets is not None:
+            self._budgets.append(self._budget())
+        return curve
+
     def _run_batch(self, start, stop, count):
         """Run consecutive realizations, keeping any history visible after reset."""
 
@@ -923,7 +1019,7 @@ class Simulation:
                 self._record_history = history == 'all' or (history == 'last' and i == count - 1)
                 if i:
                     self.reset_simulation()
-                results.append(self.run_single_sim())
+                results.append(self._trial_curve())
         finally:
             self._record_history = True
         return results
@@ -971,14 +1067,18 @@ class Simulation:
             payload, start, stop, state = batch
             simulation = cloudpickle.loads(payload)
             simulation._reset_rng.set_state(state)
+            if simulation._budgets is not None:
+                simulation._budgets = []
             results = simulation._run_batch(start, stop, count)
             if stop == count and simulation._history_mode() != 'none':
-                return results, simulation.sim_info, trace_labels(simulation.graph_og)
-            return results, None, None
+                return results, simulation.sim_info, trace_labels(simulation.graph_og), simulation._budgets
+            return results, None, None, simulation._budgets
 
         results = []
-        for curves, history, labels in simulation_batches(run, batches):
+        for curves, history, labels, budgets in simulation_batches(run, batches):
             results.extend(curves)
+            if budgets is not None:
+                self._budgets.extend(budgets)
             if history is not None:
                 self.sim_info = restore_labels(history, labels, trace_labels(self.graph_og))
         self._reset_rng.set_state(rng.get_state())
@@ -1018,7 +1118,7 @@ class Simulation:
         local = int(bool(self.prm['plot_transition'] or self.prm['gif_animation']))
         sim_results = []
         if local:
-            sim_results.append(self.run_single_sim())
+            sim_results.append(self._trial_curve())
 
             if self.prm['plot_transition']:
                 self.plot_graph_transition(self.sim_info)
@@ -1040,11 +1140,9 @@ class Simulation:
         if any(len(result) != result_length for result in sim_results):
             raise ValueError('simulation runs returned different timeline lengths')
 
-        avg_results = []
-        for values in zip(*sim_results):
-            avg_results.append(None if None in values else np.mean(values))
+        from graph_tiger.evaluation import _mean
 
-        return avg_results
+        return [_mean(values) for values in zip(*sim_results)]
 
     def reset_simulation(self):
         """

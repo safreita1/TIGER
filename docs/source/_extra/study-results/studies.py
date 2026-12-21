@@ -320,8 +320,8 @@ def communities(full):
             for rule in ['independent_cascade', 'linear_threshold']:
                 if rule == 'linear_threshold' and seed:
                     continue
-                process = Influence(graph, model=rule, probability=.3, threshold=2,
-                                    seeds=seeds, steps=8, runs=1, seed=seed)
+                options = dict(threshold=2) if rule == 'linear_threshold' else dict(probability=.3)
+                process = Influence(graph, model=rule, seeds=seeds, steps=8, runs=1, seed=seed, **options)
                 process.run_single_sim()
                 left = sum(process.state[i] for i in range(6))
                 right = sum(process.state[i] for i in range(6, 12))

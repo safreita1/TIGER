@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from math import exp, fsum, log
 import warnings
 
@@ -5,9 +6,9 @@ import numpy as np
 import networkx as nx
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 
-from graph_tiger._direction import fully_connected, oriented
-from graph_tiger._edge_fields import validated_graph
-from graph_tiger._validation import check_seed
+from graph_tiger._direction import _connected_support, fully_connected, oriented
+from graph_tiger._edge_fields import distance_scale, validated_graph
+from graph_tiger._validation import _PolicyUnavailable, check_bool, check_seed, native_number
 from graph_tiger.indices import _electrical
 from graph_tiger.utils import (
     _legacy_backend,
@@ -47,8 +48,7 @@ def _measure_input(graph, name, options, **explicit):
     supplied = dict(options, **explicit)
     supplied.pop('edge_fields', None)
     supplied.pop('seed', None)
-    if not isinstance(supplied.pop('raw', False), (bool, np.bool_)):
-        raise TypeError('raw must be a boolean')
+    check_bool(supplied.pop('raw', False), 'raw')
     backend = _legacy_backend(supplied.pop('backend', 'cpu'), supplied.pop('use_gpu', None))
     validate(graph, name, supplied, fields, backend)
     options['edge_fields'] = fields
@@ -98,6 +98,21 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
         a timeout or NetworkX error also returns None.
     """
 
+    # Keep the positional defaults of run_measure separate from explicitly selected options.
+    if not isinstance(k, (float, np.floating)) or k != np.inf:
+        options['k'] = k
+    if not isinstance(distance_block_size, (int, np.integer)) or distance_block_size != 1024:
+        options['distance_block_size'] = distance_block_size
+    for key, value in [('normalized', normalized), ('weight_bound', weight_bound),
+                       ('ideal_efficiency', ideal_efficiency), ('min_gpu_nodes', min_gpu_nodes)]:
+        if value is not None:
+            options[key] = value
+    return _measure(graph, measure, backend=backend, use_gpu=use_gpu, timeout=timeout, seed=seed, raw=raw,
+                    edge_fields=edge_fields, reference=reference, errors=errors, **options)
+
+
+def _measure(graph, measure, backend='cpu', use_gpu=None, timeout=None, seed=None, raw=False, edge_fields=None,
+             reference=None, errors=None, **options):
     from graph_tiger._metrics import COMPARISONS, prepare
 
     backend = _legacy_backend(backend, use_gpu)
@@ -106,8 +121,7 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
         raise ValueError("errors must be 'raise' or 'coerce'")
     if not isinstance(graph, nx.Graph):
         raise TypeError('graph must be a NetworkX graph')
-    if not isinstance(raw, (bool, np.bool_)):
-        raise TypeError('raw must be a boolean')
+    check_bool(raw, 'raw')
     graph, fields = validated_graph(graph, edge_fields)
     if reference is not None:
         if not isinstance(reference, nx.Graph):
@@ -117,14 +131,7 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
         reference, _ = validated_graph(reference, fields)
         if reference.is_directed() != graph.is_directed() or reference.is_multigraph() or nx.number_of_selfloops(reference):
             raise ValueError('reference requires a simple graph of the same direction')
-    if not isinstance(k, (float, np.floating)) or k != np.inf:
-        options['k'] = k
-    if not isinstance(distance_block_size, (int, np.integer)) or distance_block_size != 1024:
-        options['distance_block_size'] = distance_block_size
-    for key, value in [('normalized', normalized), ('weight_bound', weight_bound),
-                       ('ideal_efficiency', ideal_efficiency), ('min_gpu_nodes', min_gpu_nodes)]:
-        if value is not None:
-            options[key] = value
+    timeout = native_number(timeout)
     name, options = prepare(graph, measure, options, fields, backend, reference, timeout, vectors=True)
     return _run_score(graph, name, options, fields, backend, seed, raw, reference, {}, timeout, errors)
 
@@ -139,6 +146,12 @@ def _run_score(graph, measure, options, fields, backend, seed, raw, reference, c
         # Observations record undefined scores without interrupting later steps.
         if measure in _REQUIRES_CONNECTED and (not graph or not fully_connected(graph)):
             return None
+        if measure == 'vertex_score' and options['kind'] in ('eigenvector', 'katz'):
+            # An intervention can remove nodes from a complete initial vector.
+            for key in ('nstart', 'beta'):
+                values = options.get(key)
+                if isinstance(values, Mapping) and len(graph) < len(values) and set(graph) < set(values) == set(reference):
+                    options = dict(options, **{key: {v: values[v] for v in graph}})
     args = graph, measure, options, fields, backend, seed, raw, reference, cache
     executor = None if timeout is None else ThreadPoolExecutor(max_workers=1)
 
@@ -148,6 +161,10 @@ def _run_score(graph, measure, options, fields, backend, seed, raw, reference, c
         result = executor.submit(calculate, *args)
         return result.result(timeout=timeout)
 
+    except _PolicyUnavailable:
+        if reference is not None and _connected_support(reference, fields.get('strength')):
+            return None
+        raise
     except (FutureTimeoutError, nx.NetworkXException) as error:
         if errors == 'raise' or (errors is None and raw):
             raise
@@ -171,21 +188,25 @@ def _bound(options):
     return 1. if options.get('weight_bound') is None else float(options['weight_bound'])
 
 
-def _validate_references(name, options):
-    """Check references before disconnected, empty or screened cases can skip scoring."""
-    normalized = options.get('normalized', False)
-    if not isinstance(normalized, (bool, np.bool_)):
-        raise ValueError('normalized must be a boolean')
-    kind = options.get('kind') if name == 'vertex_score' else None
-    if options.get('ideal_efficiency') is not None:
-        if not normalized or (name != 'average_inverse_distance' and kind != 'harmonic'):
-            raise ValueError('ideal_efficiency requires normalized inverse distance or harmonic centrality')
-        _positive_reference(options['ideal_efficiency'], 'ideal_efficiency')
+def _reference_role(name, kind=None):
     role = {'average_distance': 'distance', 'diameter': 'distance', 'spectral_radius': 'strength',
             'natural_connectivity': 'strength', 'average_clustering_coefficient': 'strength',
             'algebraic_connectivity': 'conductance', 'relative_conductance': 'conductance'}.get(name)
     if kind == 'strength' or name == 'weighted_degree' or name.startswith('weighted_edge_degree'):
         role = 'strength'
+    return role
+
+
+def _validate_references(name, options):
+    """Check references before disconnected, empty or screened cases can skip scoring."""
+    normalized = options.get('normalized', False)
+    check_bool(normalized, 'normalized', ValueError)
+    kind = options.get('kind') if name == 'vertex_score' else None
+    if options.get('ideal_efficiency') is not None:
+        if not normalized or (name != 'average_inverse_distance' and kind != 'harmonic'):
+            raise ValueError('ideal_efficiency requires normalized inverse distance or harmonic centrality')
+        _positive_reference(options['ideal_efficiency'], 'ideal_efficiency')
+    role = _reference_role(name, kind)
     if options.get('weight_bound') is not None:
         if not role or (not normalized and name != 'relative_conductance'):
             raise ValueError('weight_bound requires a supported normalized measure')
@@ -214,8 +235,7 @@ def _in_bound_units(graph, options, role, bound=None):
 def _normalized(graph, options, role=None, directed=False):
     """Only the edge role used in this calculation can invalidate an unweighted bound."""
     flag = options.get('normalized', False)
-    if not isinstance(flag, (bool, np.bool_)):
-        raise ValueError('normalized must be a boolean')
+    check_bool(flag, 'normalized', ValueError)
     if options.get('weight_bound') is not None and not flag:
         raise ValueError('weight_bound requires a normalized score')
     if directed and graph.is_directed():
@@ -285,8 +305,7 @@ def get_measures(include_options=False, directed=False, target=None, graph=None,
     :return: list of strings
     """
 
-    if not isinstance(include_options, bool):
-        raise TypeError('include_options must be a boolean')
+    check_bool(include_options, 'include_options')
     from graph_tiger._direction import _connected_support, discovery_graph
     from graph_tiger._metrics import DIRECTED, SELECTORS, measure_targets, names
     if target not in (None, 'node', 'edge', 'graph', 'all'):
@@ -429,10 +448,9 @@ def avg_inverse_distance(graph, **kwargs):
         return 0
 
     fields = kwargs.get('edge_fields') or {}
-    if normalized and 'distance' in fields:
+    if 'distance' in fields:
         # Change length units in both the paths and the inverse-distance reference.
-        key = fields['distance']
-        scale = max((data[key] for _, _, data in graph.edges(data=True)), default=1.)
+        scale = distance_scale(fields['distance'], graph)
         graph, fields = _in_bound_units(graph, kwargs, 'distance', scale)
         ideal *= scale
         if not 0 < ideal < np.inf:

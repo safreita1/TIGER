@@ -5,11 +5,11 @@ from itertools import combinations
 import numpy as np
 from scipy.sparse.linalg import eigsh
 
-from graph_tiger._direction import (BETWEENNESS_POLICIES, check_policy, components, degree_view,
-                                    oriented, policy_keys, policy_method)
+from graph_tiger._direction import (BETWEENNESS_POLICIES, RECALCULATED, _largest_group, check_policy, components,
+                                    degree_view, oriented, policy_keys, policy_method)
 from graph_tiger._edge_fields import require_undirected, degree_factors, normalized_strength, validated_graph
-from graph_tiger.simulations import Simulation, _attack_budget, _simulation_options
-from graph_tiger._validation import check_backend, check_k, check_seed
+from graph_tiger.simulations import Simulation, _attack_budget, _budget_report, _simulation_options
+from graph_tiger._validation import _PolicyUnavailable, check_backend, check_k, check_seed
 from graph_tiger.measures import _betweenness, _betweenness_samples
 from graph_tiger.graphs import graph_loader
 from graph_tiger.utils import (
@@ -20,11 +20,20 @@ from graph_tiger.utils import (
 from graph_tiger.edge_manipulation import get_edge_netmelt, _apply_defense_step
 
 
-def _component_status(original, current, connectivity_kind):
+def _asset_history(original, current, connectivity_kind, failed_edges, attempts):
+    """Distinguish removed assets from surviving nodes outside the largest component."""
     groups = sorted(components(current, connectivity_kind), key=len, reverse=True)
+    largest = _largest_group(current, groups)
+    if groups and groups[0] is not largest:
+        groups.remove(largest)
+        groups.insert(0, largest)
     colors = np.linspace(0.15, 1., len(groups), endpoint=False)
     status = {node: color for group, color in zip(groups, colors) for node in group}
-    return [status.get(node, 1.) for node in original]
+    failed_nodes = [v for v in original if v not in current]
+    failed = len(failed_nodes) + len(failed_edges)
+    return dict(status=[status.get(node, 1.) for node in original], failed=failed, failed_nodes=failed_nodes,
+                failed_edges=failed_edges, disconnected_nodes=[v for v in current if v not in largest],
+                blocked=attempts - failed)
 
 
 def _check_attack_samples(graph, method, approx):
@@ -52,13 +61,19 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
     :return: a list of nodes or edges selected for attack
     """
 
+    return _attack_targets(graph, method, k, approx, seed, backend, min_gpu_nodes, edge_fields, direction, recalculate)
+
+
+def _attack_targets(graph, method, k, approx=None, seed=None, backend='cpu', min_gpu_nodes=None,
+                    edge_fields=None, direction=None, recalculate=False, protected=(), skip=()):
     unweighted = method in ('degree', 'edge_degree_product')
     method = policy_method(method, recalculate)
     if method not in methods:
         raise ValueError("attack method '{}' is not implemented".format(method))
     check_backend(backend, min_gpu_nodes)
     seed = check_seed(seed)
-    check_k(k)
+    k = check_k(k)
+    k = int(k)
     _check_attack_samples(graph, method, approx)
     graph, fields = validated_graph(graph, edge_fields)
     if unweighted:
@@ -72,13 +87,18 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
 
     category = get_attack_category(method)
     feasible = len(graph) if category == 'node' else len(graph.edges)
+    if skip:
+        skip = skip.intersection(graph)
+        feasible -= len(skip)
     if k > feasible:
-        raise ValueError(f'k={k} exceeds the {feasible} available {category}s. '
-                         f'Set k or the simulation attack_budget to at most {feasible}')
+        raise _PolicyUnavailable(f'k={k} exceeds the {feasible} available {category}s. '
+                                 f'Set k or the simulation attack_budget to at most {feasible}')
 
     rng = np.random.RandomState(seed)
 
     if method in ['rnd_node', 'rnd_edge']:
+        if skip:
+            graph = nx.subgraph_view(graph, filter_node=lambda v: v not in skip)
         return methods[method](graph, k, rng=rng)
     if '_line_edge' in method:
         if method == 'deg_line_edge':
@@ -91,21 +111,46 @@ def run_attack_method(graph, method, k=3, approx=None, seed=None, backend='cpu',
             raise ValueError('weighted centrality ranking requires the CPU')
         backend = 'cpu'
     if method in BETWEENNESS_POLICIES:
-        approx = np.inf if approx is None else approx
-        return methods[method](graph, k, approx=approx, seed=seed, edge_fields=fields,
-                               backend=backend, min_gpu_nodes=min_gpu_nodes)
+        options.update(approx=np.inf if approx is None else approx, seed=seed)
+    if method in BETWEENNESS_POLICIES or method in ['ns_node', 'pr_node', 'eig_node']:
+        options.update(backend=backend, min_gpu_nodes=min_gpu_nodes)
 
-    if method in ['ns_node', 'pr_node', 'eig_node']:
-        return methods[method](graph, k, backend=backend, edge_fields=fields,
-                               min_gpu_nodes=min_gpu_nodes, **options)
+    if method in _INITIAL:
+        return _recalculated(graph, k, methods[_INITIAL[method]], category == 'edge', protected,
+                             skip=skip, edge_fields=fields, **options)
+    if method == 'ns_node' and skip:
+        return _netshield(graph, k, edge_fields=fields, selected=skip, **options)
+    ranked = methods[method](graph, k + len(skip), edge_fields=fields, **options)
+    return [v for v in ranked if v not in skip][:k] if skip else ranked
 
-    return methods[method](graph, k, edge_fields=fields, **options)
+
+_INITIAL = {updated: initial for initial, updated in RECALCULATED.items()}
+
+
+def _recalculated(graph, k, rank, edges=False, protected=(), skip=(), **options):
+    """Count a blocked attempt once and keep the asset in subsequent rankings."""
+    current = graph.copy()
+    protected = set(protected)
+    blocked = set(skip)
+    targets = []
+    for _ in range(min(k, current.size() if edges else len(current))):
+        ranked = rank(current, k=len(blocked) + 1, **options)
+        target = next(item for item in ranked if item not in blocked)
+        targets.append(target)
+        key = frozenset(target) if edges and not current.is_directed() else target
+        if key in protected:
+            blocked.add(target)
+        elif edges:
+            current.remove_edge(*target)
+        else:
+            current.remove_node(target)
+    return targets
 
 
 def _top_nodes(graph, centrality, k):
     """Rank centrality with stable graph-order handling for numerical ties."""
 
-    check_k(k)
+    k = check_k(k)
     order = {node: index for index, node in enumerate(graph.nodes)}
     return sorted(
         centrality,
@@ -116,7 +161,7 @@ def _top_nodes(graph, centrality, k):
 def _top_edges(graph, centrality, k):
     """Rank edge centrality while preserving the graph's edge orientation."""
 
-    check_k(k)
+    k = check_k(k)
     scored = []
     for index, edge in enumerate(graph.edges):
         key = edge if graph.is_directed() or edge in centrality else (edge[1], edge[0])
@@ -159,7 +204,12 @@ def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None)
     :return: a list of node labels to attack
     """
 
-    check_k(k)
+    return _netshield(graph, k, backend, min_gpu_nodes, edge_fields)
+
+
+def _netshield(graph, k, backend, min_gpu_nodes, edge_fields, selected=()):
+    """Extend the protected set when the policy is called again on a timeline."""
+    k = check_k(k)
     if scipy.sparse.issparse(graph):
         sparse_graph = graph.tocsr()
         data = sparse_graph.data
@@ -206,7 +256,7 @@ def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None)
     u = np.abs(np.real(u).flatten())
     v = (2 * lam * np.ones(len(u))) * np.power(u, 2)
 
-    nodes = []
+    nodes = [i for i, node in enumerate(nodes_graph) if node in selected] if selected else []
     for _ in range(k):
         score = v.copy()
         if len(nodes) > 0:
@@ -218,7 +268,7 @@ def get_node_ns(graph, k=3, backend='cpu', min_gpu_nodes=None, edge_fields=None)
         # Resolve numerical ties in graph order, including on symmetric graphs.
         nodes.append(int(np.argmax(np.isclose(score, score.max(), rtol=1e-12, atol=0.))))
 
-    return [nodes_graph[idx] for idx in nodes]
+    return [nodes_graph[idx] for idx in nodes[len(selected):]]
 
 def _pagerank(graph, backend, min_gpu_nodes, edge_fields=None, **options):
     """Resolve close scores before the seven-decimal policy tie break."""
@@ -321,7 +371,7 @@ def get_node_id(graph,  k=3, edge_fields=None, direction=None):
     :return: a list of nodes to attack
     """
 
-    check_k(k)
+    k = check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
     centrality = dict(degree_view(graph, direction)(weight=(edge_fields or {}).get('strength')))
     nodes = heapq.nlargest(k, centrality, key=centrality.get)
@@ -339,18 +389,9 @@ def get_node_rd(graph, k=3, edge_fields=None, direction=None):
 
     :return: a list of nodes to attack
     """
-    check_k(k)
+    k = check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
-    graph_ = graph.copy()
-
-    nodes = []
-    for _ in range(k):
-        u = get_node_id(graph_, k=1, edge_fields=edge_fields, direction=direction)[0]
-
-        nodes.append(u)
-        graph_.remove_node(u)
-
-    return nodes
+    return _recalculated(graph, k, get_node_id, edge_fields=edge_fields, direction=direction)
 
 
 def get_node_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
@@ -385,22 +426,11 @@ def get_node_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
 
     :return: a list of nodes to attack
     """
-    check_k(k)
+    k = check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
     _betweenness_samples(graph, approx, vertex=True)
-    graph_ = graph.copy()
-
-    nodes = []
-    for _ in range(k):
-        u = get_node_ib(
-            graph_, k=1, edge_fields=edge_fields, approx=approx, seed=seed, backend=backend,
-            min_gpu_nodes=min_gpu_nodes
-        )[0]
-
-        nodes.append(u)
-        graph_.remove_node(u)
-
-    return nodes
+    return _recalculated(graph, k, get_node_ib, edge_fields=edge_fields, approx=approx,
+                         seed=seed, backend=backend, min_gpu_nodes=min_gpu_nodes)
 
 
 def get_node_rnd(graph, k=3, rng=None):
@@ -412,7 +442,7 @@ def get_node_rnd(graph, k=3, rng=None):
 
     :return: a list of nodes to attack
     """
-    check_k(k)
+    k = check_k(k)
     rng = np.random if rng is None else rng
     nodes = list(graph)
     return [nodes[i] for i in rng.choice(len(nodes), k, replace=False)]
@@ -514,7 +544,7 @@ def get_edge_id(graph, k=3, edge_fields=None, direction=None):
     :return: a list of edge tuples to attack
     """
 
-    check_k(k)
+    k = check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
     key = (edge_fields or {}).get('strength')
     degree = degree_factors(graph, key, direction)
@@ -534,18 +564,9 @@ def get_edge_rd(graph, k=3, edge_fields=None, direction=None):
 
     :return: a list of edge tuples to attack
     """
-    check_k(k)
+    k = check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
-    graph_ = graph.copy()
-
-    edges = []
-    for _ in range(k):
-        u, v = get_edge_id(graph_, k=1, edge_fields=edge_fields, direction=direction)[0]
-
-        edges.append((u, v))
-        graph_.remove_edge(u, v)
-
-    return edges
+    return _recalculated(graph, k, get_edge_id, edges=True, edge_fields=edge_fields, direction=direction)
 
 
 def get_edge_ib(graph, k=3, approx=np.inf, seed=None, backend='cpu',
@@ -581,22 +602,11 @@ def get_edge_rb(graph, k=3, approx=np.inf, seed=None, backend='cpu',
     :return: a list of edge tuples to attack
     """
 
-    check_k(k)
+    k = check_k(k)
     graph, edge_fields = validated_graph(graph, edge_fields)
     _betweenness_samples(graph, approx)
-    top_edges = []
-    graph_ = graph.copy()
-
-    for _ in range(k):
-        u, v = get_edge_ib(
-            graph_, k=1, edge_fields=edge_fields, approx=approx, seed=seed, backend=backend,
-            min_gpu_nodes=min_gpu_nodes
-        )[0]
-
-        top_edges.append((u, v))
-        graph_.remove_edge(u, v)
-
-    return top_edges
+    return _recalculated(graph, k, get_edge_ib, edges=True, edge_fields=edge_fields, approx=approx,
+                         seed=seed, backend=backend, min_gpu_nodes=min_gpu_nodes)
 
 
 def get_edge_rnd(graph, k=3, rng=None):
@@ -608,7 +618,7 @@ def get_edge_rnd(graph, k=3, rng=None):
 
     :return: a list of edge tuples to attack
     """
-    check_k(k)
+    k = check_k(k)
     edges = list(graph.edges)
     rng = np.random if rng is None else rng
     idx = rng.choice(len(edges), k, replace=False)
@@ -749,9 +759,10 @@ class Attack(Simulation):
                     _apply_defense_step(self.graph_, defense, step)
 
         if attack_seed is not None:
-            self.attacked = run_attack_method(
+            self.attacked = _attack_targets(
                 self.graph_, self.prm['attack'], self.prm['steps'], direction=self._policy_direction('attack'),
                 recalculate=self.prm['recalculate'],
+                protected=self.protected if get_attack_category(self.prm['attack']) == 'node' else (),
                 approx=self.prm['attack_approx'], seed=attack_seed,
                 backend=self.prm['backend'],
                 edge_fields=self.edge_fields,
@@ -775,19 +786,19 @@ class Attack(Simulation):
             return
 
         attempted = self.attacked[:step]
-        failed = set(attempted)
-        if get_attack_category(self.prm['attack']) == 'node':
-            failed.difference_update(self.protected)
+        edges = attempted if get_attack_category(self.prm['attack']) == 'edge' else []
         self.sim_info[step] = {
-            'status': _component_status(self.graph, self.graph_, self.connectivity_kind),
-            'failed': len(failed),
-            'blocked': len(attempted) - len(failed),
-            'failed_edges': attempted if get_attack_category(self.prm['attack']) == 'edge' else [],
+            **_asset_history(self.graph, self.graph_, self.connectivity_kind, edges, len(attempted)),
             'edges_added': self.edge_changes.get('added', []),
             'edges_removed': self.edge_changes.get('removed', []),
             'measure': measure,
             'protected': self.protected
         }
+
+    def _budget(self):
+        nodes = get_attack_category(self.prm['attack']) == 'node'
+        blocked = len(set(self.attacked).intersection(self.protected)) if nodes else 0
+        return _budget_report(self.prm['steps'] if self.prm['attack'] else 0, len(self.attacked), blocked)
 
     def run_single_sim(self):
         """

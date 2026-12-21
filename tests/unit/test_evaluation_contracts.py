@@ -23,11 +23,11 @@ def test_reject_impossible_actions_without_mutation(action, reason):
 
 
 @pytest.mark.parametrize('events,reason', [
-    ([dict(start='motter_lai', extra=True)], 'cascade option'),
-    ([dict(start='SIS', extra=True)], 'epidemic option'),
+    ([dict(start='motter_lai', extra=True)], 'extra.*motter_lai'),
+    ([dict(start='SIS', extra=True)], 'extra.*SIS'),
     ([dict(start='SIR', infected=[1], c=.3)], 'starting fraction'),
     ([dict(start='SIS', infected=[9])], 'initial infection'),
-    ([dict(start='voter', extra=True)], 'influence option'),
+    ([dict(start='voter', extra=True)], 'extra.*voter'),
     ([dict(start='unknown')], 'unsupported process'),
     ([dict(start='SIR'), dict(start='SIS')], 'one process'),
     ([dict(remove_nodes=[0], defense='degree')], 'one operation'),
@@ -60,7 +60,7 @@ def test_invalid_event_sequences(events, reason):
     (dict(plan={}), 'actions'), (dict(edge_fields={'flow': 'length'}), 'edge_fields'),
     (dict(measure_options={'diameter': 1}), 'dictionary'),
     (dict(connectivity='none'), 'connectivity rule'), (dict(metrics='diameter', edge_fields={'distance': 'length'}, backend='gpu'), 'CPU'),
-    (dict(metrics=[]), 'at least one metric'), (dict(scenarios=[{}, {}]), 'explicit aggregate'),
+    (dict(metrics=[]), 'at least one metric'), (dict(scenarios=[]), 'scenario'),
     (dict(aggregate='median'), 'mean'), (dict(backend='tpu'), 'backend'),
     (dict(trials=0), 'trials'), (dict(scenarios={'weight': 0}), 'weights'),
     (dict(scenarios={'timeline': [dict(start='SIS')]}, reducers={'prevalence': len}), 'process output'),

@@ -10,6 +10,8 @@ from statistics import mean, median
 
 import pytest
 
+import graph_tiger as tiger
+
 
 source = Path(__file__).resolve().parents[2] / 'docs/source'
 extra = source / '_extra'
@@ -23,6 +25,19 @@ def rows(path):
 
 def page(name):
     return (source / (name + '.rst')).read_text(encoding='utf8')
+
+
+def test_node_defense_curves():
+    settings = json.loads((guide / 'defenses-node.json').read_text(encoding='utf8'))
+    graph = tiger.load_graph(settings['graph'])
+    data = rows(guide / 'defenses-node.csv')
+    for policy in ('none', 'rnd_node', 'ns_node'):
+        for seed in settings['seeds']:
+            result = tiger.simulate(graph, 'attack', attack=settings['attack'], steps=settings['steps'],
+                                    defense=None if policy == 'none' else policy,
+                                    defense_budget=0 if policy == 'none' else settings['k_d'], trials=1, seed=seed)
+            expected = [float(row['value']) for row in data if row['policy'] == policy and int(row['seed']) == seed]
+            assert [count / len(graph) for count in result.history()] == expected, (policy, seed)
 
 
 def test_figure_provenance():

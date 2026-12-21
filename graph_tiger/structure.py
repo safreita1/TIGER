@@ -2,9 +2,9 @@
 
 from bisect import bisect_right
 from collections import defaultdict
+from collections.abc import Mapping
 from itertools import combinations, islice, permutations
 from math import fsum, isfinite
-from numbers import Real
 from random import Random
 
 import networkx as nx
@@ -15,13 +15,13 @@ from graph_tiger._edge_fields import require_undirected, normalized_strength, ro
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.measures import _betweenness, _normalized, _bound, _positive_reference
 from graph_tiger.utils import _items
-from graph_tiger._validation import integer
+from graph_tiger._validation import check_bool, integer, native_number, nonnegative
 
 
 def _count(value, minimum=1):
     if not integer(value) or value < minimum:
         raise ValueError('expected an integer >= {}'.format(minimum))
-    return value
+    return int(value)
 
 
 def specified_pair_reachability(graph, pairs):
@@ -38,14 +38,14 @@ def specified_pair_reachability(graph, pairs):
         by_origin = defaultdict(list)
     else:
         groups = {v: i for i, c in enumerate(nx.connected_components(graph)) for v in c}
-    reached = total = 0.
+    reached = total = 0
     for pair in _items(pairs, 'pairs'):
         _items(pair, 'pair')
         if len(pair) not in (2, 3):
             raise ValueError('expected (source, target[, demand])')
         u, v = pair[:2]
-        demand = pair[2] if len(pair) == 3 else 1
-        if u == v or not isinstance(demand, Real) or not isfinite(demand) or demand < 0:
+        demand = native_number(pair[2]) if len(pair) == 3 else 1
+        if u == v or not nonnegative(demand):
             raise ValueError('expected distinct endpoints and nonnegative finite demand')
         total += demand
         if directed:
@@ -53,6 +53,8 @@ def specified_pair_reachability(graph, pairs):
                 by_origin[u].append((v, demand))
         elif u in groups and groups[u] == groups.get(v):
             reached += demand
+    if not integer(total) and not isfinite(total):
+        raise ValueError('rescale demand to represent the requested total')
     if directed:
         for u, requests in by_origin.items():
             destinations = nx.descendants(graph, u)
@@ -113,11 +115,12 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
     """
 
     graph, fields = validated_graph(graph, edge_fields)
+    check_bool(normalized, 'normalized')
     distance = fields.get('distance')
     jobs = workers(n_jobs)
-    _count(k)
+    k = _count(k)
     if q is not None:
-        _count(q)
+        q = _count(q)
     if graph.is_multigraph() or nx.number_of_selfloops(graph):
         raise ValueError('alternative betweenness requires a simple graph')
     if node is not None and edge is not None:
@@ -163,7 +166,7 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
     score = 0.
     # Amortize graph transfer on short routes. Bound long-route buffers
     # to about one million vertex positions per worker or one pair.
-    batch = 256 if scores is None else max(1, min(256, 1000000 // max(1, n * int(k))))
+    batch = 256 if scores is None else max(1, min(256, 1000000 // max(1, n * k)))
     for _, value in ordered(credit, pairs, jobs, batch=batch):
         if value is None:
             continue
@@ -273,7 +276,8 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
     supplied = dict(options, node=node, kind=kind)
     if kind == 'betweenness':
         supplied.pop('seed', None)
-    validate(graph, 'vertex_score', supplied, fields, 'cpu')
+    _, settings = validate(graph, 'vertex_score', supplied, fields, 'cpu')
+    options.update((key, settings[key]) for key in options if key in settings)
     if node not in graph:
         return None
     if kind == 'strength':
@@ -296,6 +300,9 @@ def _vertex_scores(graph, fields, kind, direction=None, sum_one=False, **options
     methods = {'eigenvector': nx.eigenvector_centrality, 'katz': nx.katz_centrality,
                'harmonic': nx.harmonic_centrality, 'core': nx.core_number}
     graph = oriented(graph, direction)
+    for key in ('nstart', 'beta', 'personalization', 'dangling'):
+        if isinstance(options.get(key), Mapping):
+            options[key] = {v: native_number(value) for v, value in options[key].items()}
     if kind == 'betweenness':
         return _betweenness(graph, fields, True, **options)
     if kind == 'pagerank':
@@ -439,8 +446,8 @@ def fault_tolerant_routes(graph, hops, failures, limit=16):
     :return: integer 1 if all tested graphs meet the bound, otherwise 0
     """
 
-    _count(hops)
-    _count(failures, 0)
+    hops = _count(hops)
+    failures = _count(failures, 0)
     if len(graph) > limit:
         raise ValueError('exact route check exceeds size limit')
     if len(graph) <= failures:
@@ -482,7 +489,7 @@ def subgraph_size(graph, kind, k):
 
     if kind not in ('core', 'shell'):
         require_undirected(graph, 'subgraph_size')
-    _count(k, 0)
+    k = _count(k, 0)
     if kind in ('core', 'shell'):
         return len((nx.k_core if kind == 'core' else nx.k_shell)(graph, k=k)) if graph else 0
     if kind == 'truss':

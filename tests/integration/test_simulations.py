@@ -89,7 +89,6 @@ def test_cascading():
         'runs': 10,
         'steps': 30,
 
-        'l': 0.8,
         'r': 0.5,
         'k_a': 4,
         'attack': 'rnd_node',

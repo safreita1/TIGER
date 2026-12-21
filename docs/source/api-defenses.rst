@@ -12,18 +12,32 @@ check connectivity as well. Node protection uses the same
 :ref:`rankings <named-policies>` as attacks. With ``recalculate=True``,
 degree and betweenness policies remove each selected node from a
 temporary copy before ranking the next. The protected nodes stay in
-the network.
+the network. If you call ``run_defense_method`` again, pass the nodes
+already covered in ``protected`` to choose additional nodes. NetShield
+includes them in the set when scoring each new candidate.
+
 For degree, PageRank and eigenvector policies, ``direction`` changes
 the ranking while retaining the orientation of candidate arcs. A missing
 arc can be added even when the reverse arc exists. Each entry in
-``excluded`` rules out only that direction. See :doc:`graph-support`
-for policies that require strong connectivity.
+``excluded`` prevents rebuilding a missing link. For rewiring, pass
+existing links in ``protected`` to keep them in place. Both options
+respect arc direction. See :doc:`graph-support` for policies that require
+strong connectivity.
+
+Preferential rewiring keeps one endpoint of a link. That endpoint needs
+a new neighbor it can legally connect to. TIGER checks this on the full
+network before choosing a link to remove. The random variant keeps the
+lower-degree endpoint when possible. If only the other endpoint can
+reconnect, it keeps that one instead.
 
 ``run_defense_method`` selects nodes to protect or edges to change.
 In ``Defense``, set ``k_a`` for the initial attack and ``k_d`` for
 the defense. Both budgets default to zero. The first observation
 includes the disruption and any node protection. An edge response
-then applies one edit per step until the edits run out. The :doc:`defense guide <defenses>` distinguishes protection before failure from repair afterward.
+then applies one edit per step. If you request three edits and run one
+step, ``Defense`` warns and reports ``applied_budget=1``. Set ``steps``
+to at least ``k_d`` to observe the entire response. The :doc:`defense
+guide <defenses>` distinguishes protection before failure from repair afterward.
 
 For a :ref:`weighted plan <weighted-plans>`, use ``edge_fields`` to name the
 attributes on existing links and ``edge_attributes`` to supply values

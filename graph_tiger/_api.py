@@ -4,8 +4,8 @@ from inspect import Parameter, signature
 
 from graph_tiger._direction import discovery_graph, policy_details
 from graph_tiger._metrics import labeled_measure, measure_details, selections
-from graph_tiger._validation import check_trial_seed, integer
-from graph_tiger.measures import run_measure
+from graph_tiger._validation import check_bool, check_trial_seed, integer
+from graph_tiger.measures import _measure
 
 
 def measure(graph, name, *, errors='raise', **options):
@@ -18,12 +18,11 @@ def measure(graph, name, *, errors='raise', **options):
     if 'raw' in options or 'errors' in options or errors not in ('raise', 'coerce'):
         raise ValueError('measure uses full precision. Supply errors at the top level')
     name, options = labeled_measure(name, options)
-    return run_measure(graph, name, raw=True, errors=errors, **options)
+    return _measure(graph, name, raw=True, errors=errors, **options)
 
 
 def _discover(keys, details, describe):
-    if not isinstance(details, bool):
-        raise TypeError('details must be a boolean')
+    check_bool(details, 'details')
     return {key: describe(key) for key in keys} if details else list(keys)
 
 
@@ -39,24 +38,34 @@ def get_measures(graph=None, target='all', *, details=False, **options):
 def get_attacks(graph=None, target='all', *, details=False, **options):
     """List attack policies for nodes, edges or both."""
     from graph_tiger.attacks import get_attack_methods
-    return _discover(get_attack_methods(graph=graph, target=target, **options), details, policy_details)
+    keys = get_attack_methods(graph=graph, target=target, **options)
+    return _discover(keys, details, lambda key: policy_details(key, graph=graph, attack=True,
+                                                               directed=options.get('directed', False)))
 
 
 def get_defenses(graph=None, target='all', *, details=False, **options):
     """List defense policies for nodes, edges or both."""
     from graph_tiger.defenses import get_defense_methods
     keys = get_defense_methods(graph=graph, target=target, **options)
-    return _discover(keys, details, lambda key: policy_details(key, options.get('edge_fields')))
+    return _discover(keys, details, lambda key: policy_details(key, options.get('edge_fields'), graph,
+                                                               directed=options.get('directed', False)))
+
+
+def _loader_parameters():
+    from graph_tiger.graphs import graph_loader
+    return tuple(name for name, arg in signature(graph_loader).parameters.items() if arg.default is not Parameter.empty)
 
 
 def get_generators(*, details=False):
     """List the synthetic network keys used by load_graph."""
     from graph_tiger.graphs import models
+    common = _loader_parameters()
 
     def describe(key):
         parameters = signature(models[key]).parameters
         required = tuple(name for name, arg in parameters.items() if arg.default is Parameter.empty)
-        return dict(required=required, directed='directed' in parameters or key in ('ENT', 'SWAP'))
+        return dict(required=required, parameters=tuple(parameters) + common,
+                    directed='directed' in parameters or key in ('ENT', 'SWAP'))
 
     return _discover(models, details, describe)
 
@@ -64,16 +73,23 @@ def get_generators(*, details=False):
 def get_datasets(*, details=False):
     """List the empirical network keys used by load_graph."""
     from graph_tiger.graphs import datasets, _DIRECTED_DATASETS
-    return _discover(datasets, details, lambda key: dict(directed=key in _DIRECTED_DATASETS, required=()))
+    common = _loader_parameters()
+
+    def describe(key):
+        directed = key in _DIRECTED_DATASETS
+        return dict(directed=directed, required=(), parameters=common + (('directed',) if directed else ()))
+
+    return _discover(datasets, details, describe)
 
 
 def get_simulations(graph=None, *, timeline=False, details=False, edge_fields=None):
     """List models for simulate or, with timeline=True, processes for start."""
-    from graph_tiger.simulations import _models, _simulation_details
+    from graph_tiger.simulations import _models, _PreparedGraph, _simulation_details
 
-    if not isinstance(timeline, bool):
-        raise TypeError('timeline must be a boolean')
+    check_bool(timeline, 'timeline')
     models = _models(timeline)
+    if isinstance(graph, _PreparedGraph):
+        graph = graph.graph
     graph, fields, _ = discovery_graph(graph, edge_fields)
     if graph is not None and not graph:
         models.pop('lateral_movement')
@@ -81,7 +97,7 @@ def get_simulations(graph=None, *, timeline=False, details=False, edge_fields=No
     elif fields and not timeline:
         # Timelines can use weights for other events and measures.
         models.pop('lateral_movement')
-    return _discover(sorted(models), details, lambda key: _simulation_details(key, graph, timeline))
+    return _discover(sorted(models), details, lambda key: _simulation_details(key, models[key], graph, timeline))
 
 
 def attack(method, budget=1, **options):
@@ -107,6 +123,10 @@ def advance(steps):
 def decision(name='initial'):
     """Mark the point where the selected plan takes effect."""
     return {'decision': name}
+
+
+class _TrialSeed(int):
+    """An integer trial seed carrying the shared initial sample for a cascade."""
 
 
 class Result(dict):
@@ -163,16 +183,16 @@ class Result(dict):
             return self['curve']
         run = self.trial(trial, case=case)
         if not run['trace']:
-            raise ValueError('request trace=True, "metrics" or "graph" when evaluating')
+            raise ValueError('request trace=True, "metrics", "graph" or "both" when evaluating')
         return run['trace']
 
     def graph(self, case=None, trial=None, step=-1):
         """Return a recorded graph, defaulting to the last snapshot."""
         if 'curve' in self:
-            raise ValueError('graph snapshots require evaluate with trace="graph"')
+            raise ValueError('graph snapshots require evaluate with trace="graph" or "both"')
         frame = self.history(case, trial)[step]
         if 'graph' not in frame:
-            raise ValueError('request trace="graph" when evaluating')
+            raise ValueError('request trace="graph" or "both" when evaluating')
         return frame['graph']
 
     def plot(self, metric=None, case=None, trial=None, ax=None):
@@ -203,7 +223,7 @@ class Result(dict):
                 y = [frame[metric] if metric in ('nodes', 'edges', 'time') else frame['outcomes'].get(metric)
                      for frame in history]
             if all(value is None for value in y):
-                raise ValueError('select nodes, edges or a recorded outcome, or request trace="metrics"')
+                raise ValueError('select nodes, edges or a recorded outcome, or request trace="metrics" or "both"')
         if ax is None:
             _, ax = plt.subplots()
         ax.plot(x, y, marker='o' if len(y) == 1 else None)
@@ -215,37 +235,21 @@ def evaluate(graph, plan=None, metrics=None, scenarios=..., *, timeline=None, tr
     """Replay the saved objective and scenarios. Explicit scenarios=None evaluates without outages."""
     from graph_tiger.evaluation import evaluate
 
-    if timeline is not None:
-        if scenarios is not ...:
-            raise ValueError('supply timeline or scenarios only once')
-        scenarios = None
-    metadata = {}
-    if isinstance(plan, dict):
-        metadata = plan.get('metadata', {})
-        if metrics is None:
-            metrics = metadata.get('objective_fn', metadata.get('objective'))
-        if scenarios is ...:
-            scenarios = plan.get('scenarios')
-        if 'reducers' in metadata:
-            options.setdefault('reducers', metadata['reducers'])
-    if scenarios is ...:
-        scenarios = None
-    if (scenarios is not None or timeline is not None) and not metadata.get('aggregate'):
-        options.setdefault('aggregate', 'mean')
     return Result(evaluate(graph, plan, metrics=metrics, scenarios=scenarios, timeline=timeline,
                            trial_seed=trial_seed, **options))
 
 
 def simulate(graph, model, *, keep_trials=False, trial_seed=None, **options):
     """Return the mean curve and optionally retain each realization for inspection or replay."""
-    from graph_tiger.evaluation import _standard_error
+    from graph_tiger.evaluation import _mean, _standard_error
     from graph_tiger.simulations import _default_output, _models
 
-    if not isinstance(keep_trials, bool):
-        raise TypeError('keep_trials must be a boolean')
+    check_bool(keep_trials, 'keep_trials')
     if trial_seed is not None:
         trials = options.get('trials', options.get('runs', 1))
         options['_trial_seed'] = check_trial_seed(trial_seed, options.get('seed'), trials)
+        if isinstance(trial_seed, _TrialSeed):
+            options['_trial_seed'] = trial_seed
         if 'runs' not in options:
             options['trials'] = 1
 
@@ -257,15 +261,24 @@ def simulate(graph, model, *, keep_trials=False, trial_seed=None, **options):
     sim = cls(graph, _default_raw=True, **options)
     if keep_trials:
         seeds, _ = sim._trial_seeds(sim.prm['runs'])
+    if model in ('attack', 'defense'):
+        sim._budgets = []
     curves = sim._run_curves()
     curve = sim._mean_curve(curves)
     name = sim.prm.get('robust_measure', _default_output(model, sim.normalized))
     name = getattr(sim, '_result_label', name)
-    result = Result(scores={name: curve[-1]}, curve=curve)
+    budget = {key: _mean([b[key] for b in sim._budgets]) for key in sim._budgets[0]} if sim._budgets else {}
+    result = Result(scores={name: curve[-1]}, curve=curve, **budget)
     error = _standard_error([run[-1] for run in curves], curve[-1])
     if error is not None:
         result['standard_error'] = {name: error}
     if keep_trials:
-        result['trials'] = [dict(seed=seed, scores={name: run[-1]}, curve=run)
-                            for seed, run in zip(seeds, curves)]
+        result['trials'] = [dict(seed=seed, scores={name: run[-1]}, curve=run,
+                                 **(sim._budgets[i] if sim._budgets else {}))
+                            for i, (seed, run) in enumerate(zip(seeds, curves))]
+        if getattr(sim, 'load_seed', None) is not None:
+            for trial in result['trials']:
+                trial['load_seed'] = sim.load_seed
+                trial['seed'] = _TrialSeed(trial['seed'])
+                trial['seed'].load_seed = sim.load_seed
     return result

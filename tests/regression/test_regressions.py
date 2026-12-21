@@ -373,7 +373,6 @@ def test_cascading_uses_requested_seed():
 def test_cascading_edge_attack_preserves_input_graph():
     params = get_simulation_params()
     params.update({
-        'l': 0.8,
         'r': 0.2,
         'k_a': 1,
         'attack': 'id_edge',
@@ -396,7 +395,6 @@ def test_motter_lai_initial_load_and_capacity():
     params = get_simulation_params()
     params.update({
         'model': 'motter_lai',
-        'l': 0.8,
         'r': 0.2,
         'k_a': 0,
         'attack': None,
@@ -439,7 +437,6 @@ def test_crucitti_reference_transition():
     params.update({
         'steps': 1,
         'model': 'crucitti',
-        'l': 0.8,
         'r': 0.2,
         'k_a': 1,
         'attack': 'id_node',
@@ -473,7 +470,6 @@ def test_crucitti_restores_edge_efficiency():
     params = get_simulation_params()
     params.update({
         'model': 'crucitti',
-        'l': 0.8,
         'r': 0.2,
         'k_a': 0,
         'attack': None,
@@ -502,7 +498,6 @@ def test_crucitti_uses_weighted_efficient_paths():
     params = get_simulation_params()
     params.update({
         'model': 'crucitti',
-        'l': 0.8,
         'r': 0.2,
         'k_a': 0,
         'attack': None,
@@ -551,7 +546,6 @@ def test_crucitti_validates_parameters():
         params = get_simulation_params()
         params.update({
             'model': 'crucitti',
-            'l': 0.8,
             'k_d': 0,
             'defense': None
         })
@@ -759,7 +753,6 @@ def test_cascading_timeline_length():
     params = get_simulation_params()
     params.update({
         'steps': 3,
-        'l': 0.8,
         'r': 0.2,
         'k_a': 0,
         'attack': None,

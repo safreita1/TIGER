@@ -289,7 +289,7 @@ def test_directional_policies():
     mappings = [{}, FIELDS, {'strength': 's'}, {'probability': 'b', 'distance': 'd'}]
     for shape, fields, kind, direction in product(SHAPES, mappings, KINDS, DIRECTIONS):
         g = network(shape)
-        options = dict(edge_fields=fields, edge_attributes=attributes, connectivity_kind=kind, seed=17)
+        options = dict(edge_fields=fields, connectivity_kind=kind, seed=17)
         attacks = ['id_node', 'rd_node', 'id_edge', 'rd_edge', 'deg_line_edge']
         defenses = ['id_node', 'rd_node', 'add_edge_deg', 'add_edge_preferential',
                     'rewire_edge_preferential', 'rewire_edge_preferential_random']
@@ -313,7 +313,8 @@ def test_directional_policies():
             if current is None:
                 continue
             expected = group_scores(current, kind)
-            report = evaluate(g, metrics=group_metrics(expected), scenarios=dict(timeline=steps), trace='graph', **options)
+            report = evaluate(g, metrics=group_metrics(expected), scenarios=dict(timeline=steps),
+                              trace='graph', edge_attributes=attributes, **options)
             end = report['cases'][0]['trace'][-1]['graph']
             assert nx.utils.graphs_equal(current, end), (context, steps)
             assert report['scores'] == expected, (context, steps)
@@ -322,6 +323,8 @@ def test_directional_policies():
         for cls, methods in [(Attack, attacks), (Defense, defenses)]:
             for method in methods:
                 params = dict(attack=method) if cls is Attack else dict(defense=method, attack=None, k_d=1)
+                if method.startswith(('add_edge', 'rewire_edge')):
+                    params['edge_attributes'] = attributes
                 sim = cls(g, runs=1, steps=1, direction=direction, **params, **options)
                 curve = sim.run_single_sim()
                 assert curve[-1] == group_scores(sim.graph_, kind)['largest_connected_component'], (context, method)

@@ -46,9 +46,10 @@ much the mean would vary across independent repetitions of the
 experiment. Use the trial traces to see what happened in order.
 
 To replay the result of ``optimize``, pass the returned plan with the
-same reference graph, node order, edge order and edge roles. Supply the
-intended scenarios and metrics. If the original scenarios used iterators,
-pass ``scenarios=plan['scenarios']`` to reuse the saved inputs.
+same reference graph, node order, edge order and edge roles. Both
+evaluation functions restore the saved objective and scenarios. To test
+the edits under different conditions, supply new scenarios. Use
+``scenarios=None`` to leave out the original disruptions.
 Fixed actions stay fixed. A named policy in a
 timeline makes its choice on the state it encounters.
 

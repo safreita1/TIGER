@@ -8,7 +8,7 @@ from itertools import combinations, permutations
 from numbers import Integral, Real
 import networkx as nx
 
-from graph_tiger._validation import check_seed
+from graph_tiger._validation import check_bool, check_seed, native_number
 from graph_tiger._direction import largest_component as _largest_component
 from graph_tiger._edge_fields import attribute_source, validated_graph
 
@@ -33,17 +33,14 @@ def graph_loader(graph_type, simple=False, largest_component=False, connectivity
     :param kwargs: directed=True retains arcs on directed datasets. Other named inputs for the selected generator, such as n, p and seed for ER
     :return: NetworkX Graph, DiGraph for directed sources, or MultiGraph for parallel bridges unless simple=True
     """
-    if not isinstance(largest_component, bool):
-        raise ValueError('largest_component must be a boolean')
-
-    if not isinstance(remove_self_loops, bool):
-        raise TypeError('remove_self_loops must be a boolean')
+    check_bool(simple, 'simple')
+    check_bool(largest_component, 'largest_component', ValueError)
+    check_bool(remove_self_loops, 'remove_self_loops')
     if not largest_component and connectivity_kind != 'weak':
         raise ValueError('connectivity_kind requires largest_component=True')
     if graph_type in datasets or graph_type in custom:
         directed = kwargs.pop('directed', False)
-        if not isinstance(directed, bool):
-            raise TypeError('directed must be a boolean')
+        check_bool(directed, 'directed')
         if directed and graph_type not in _DIRECTED_DATASETS:
             raise ValueError(f'{graph_type} has no directed data')
         if kwargs:
@@ -142,17 +139,20 @@ def _count(value, name, minimum=0, maximum=None):
     if (not isinstance(value, Integral) or isinstance(value, bool) or value < minimum
             or (maximum is not None and value > maximum)):
         raise ValueError('invalid integer for ' + name)
+    return int(value)
 
 
 def _nonnegative(value, name):
     if not isinstance(value, Real) or isinstance(value, bool) or not math.isfinite(value) or value < 0:
         raise ValueError(name + ' must be finite and nonnegative')
+    return native_number(value)
 
 
 def _probability(p):
-    _nonnegative(p, 'probability')
+    p = _nonnegative(p, 'probability')
     if p > 1:
         raise ValueError('probability exceeds one')
+    return p
 
 
 def erdos_reyni(n, p=None, seed=None, directed=False):
@@ -167,12 +167,11 @@ def erdos_reyni(n, p=None, seed=None, directed=False):
     """
 
     seed = check_seed(seed)
-    if not isinstance(directed, bool):
-        raise TypeError('directed must be a boolean')
-    _count(n, 'n')
+    check_bool(directed, 'directed')
+    n = _count(n, 'n')
     if p is None:
         p = min(1., 1.0 / n + 0.1) if n else 0.
-    _probability(p)
+    p = _probability(p)
     return nx.generators.erdos_renyi_graph(n=n, p=p, seed=seed, directed=directed)
 
 
@@ -188,9 +187,9 @@ def watts_strogatz(n, m=4, p=0.05, seed=None):
     """
 
     seed = check_seed(seed)
-    _count(n, 'n')
-    _count(m, 'm', maximum=n)
-    _probability(p)
+    n = _count(n, 'n')
+    m = _count(m, 'm', maximum=n)
+    p = _probability(p)
     if m < 2:
         return nx.empty_graph(n)
     return nx.generators.watts_strogatz_graph(n=n, k=m, p=p, seed=seed)
@@ -207,8 +206,8 @@ def barabasi_albert(n, m=3, seed=None):
     """
 
     seed = check_seed(seed)
-    _count(n, 'n')
-    _count(m, 'm', 1, n - 1)
+    n = _count(n, 'n')
+    m = _count(m, 'm', 1, n - 1)
     return nx.generators.barabasi_albert_graph(n=n, m=m, seed=seed)
 
 
@@ -224,9 +223,9 @@ def clustered_scale_free(n, m=3, p=0.3, seed=None):
     """
 
     seed = check_seed(seed)
-    _count(n, 'n')
-    _count(m, 'm', 1, n - 1)
-    _probability(p)
+    n = _count(n, 'n')
+    m = _count(m, 'm', 1, n - 1)
+    p = _probability(p)
     return nx.powerlaw_cluster_graph(n=n, m=m, p=p, seed=seed)
 
 
@@ -243,8 +242,8 @@ def rewired_graph(graph, swaps=1, seed=None, max_tries=100, edge_fields=None, ed
     """
 
     seed = check_seed(seed)
-    _count(swaps, 'swaps')
-    _count(max_tries, 'max_tries', swaps)
+    swaps = _count(swaps, 'swaps')
+    max_tries = _count(max_tries, 'max_tries', swaps)
     if graph.is_multigraph() or nx.number_of_selfloops(graph):
         raise ValueError('swaps require a simple graph')
     graph, fields = validated_graph(graph, edge_fields)
@@ -292,10 +291,9 @@ def fixed_edges(n, m, seed=None, directed=False):
     """
 
     seed = check_seed(seed)
-    if not isinstance(directed, bool):
-        raise TypeError('directed must be a boolean')
-    _count(n, 'n')
-    _count(m, 'm', maximum=n * (n - 1) // (1 if directed else 2))
+    check_bool(directed, 'directed')
+    n = _count(n, 'n')
+    m = _count(m, 'm', maximum=n * (n - 1) // (1 if directed else 2))
     return nx.gnm_random_graph(n, m, seed=seed, directed=directed)
 
 
@@ -308,9 +306,9 @@ def random_regular(n, d, seed=None):
     :return: undirected NetworkX Graph
     """
 
-    _count(n, 'n')
+    n = _count(n, 'n')
     seed = check_seed(seed)
-    _count(d, 'd', maximum=n - 1)
+    d = _count(d, 'd', maximum=n - 1)
     if n * d % 2:
         raise ValueError('n times d must be even')
     return nx.random_regular_graph(d, n, seed=seed) if d else nx.empty_graph(n)
@@ -326,9 +324,7 @@ def expected_degree(weights, seed=None):
     """
 
     seed = check_seed(seed)
-    weights = list(weights)
-    for value in weights:
-        _nonnegative(value, 'weight')
+    weights = [_nonnegative(value, 'weight') for value in weights]
     if not any(weights):
         return nx.empty_graph(len(weights))
     return nx.expected_degree_graph(weights, selfloops=False, seed=seed)
@@ -344,25 +340,22 @@ def geometric(n, radius, dim=2, seed=None):
     :return: undirected NetworkX Graph with node positions in pos
     """
 
-    _count(n, 'n')
+    n = _count(n, 'n')
     seed = check_seed(seed)
-    _count(dim, 'dim', 1)
-    _nonnegative(radius, 'radius')
+    dim = _count(dim, 'dim', 1)
+    radius = _nonnegative(radius, 'radius')
     return nx.random_geometric_graph(n, radius, dim=dim, seed=seed) if n else nx.Graph()
 
 
 def _validate_blocks(sizes, p, directed):
-    if not isinstance(directed, bool):
-        raise TypeError('directed must be a boolean')
-    for size in sizes:
-        _count(size, 'block size', 1)
+    check_bool(directed, 'directed')
+    sizes = [_count(size, 'block size', 1) for size in sizes]
     if not len(sizes) or len(p) != len(sizes) or any(len(row) != len(sizes) for row in p):
         raise ValueError('supply a square probability matrix matching the blocks')
-    for i, row in enumerate(p):
-        for j, value in enumerate(row):
-            _probability(value)
-            if not directed and value != p[j][i]:
-                raise ValueError('block probabilities must be symmetric')
+    p = [[_probability(value) for value in row] for row in p]
+    if not directed and any(value != p[j][i] for i, row in enumerate(p) for j, value in enumerate(row)):
+        raise ValueError('block probabilities must be symmetric')
+    return sizes, p
 
 
 def block_model(sizes, p, seed=None, directed=False):
@@ -376,7 +369,7 @@ def block_model(sizes, p, seed=None, directed=False):
     """
 
     seed = check_seed(seed)
-    _validate_blocks(sizes, p, directed)
+    sizes, p = _validate_blocks(sizes, p, directed)
     return nx.stochastic_block_model(sizes, p, seed=seed, directed=directed)
 
 
@@ -396,7 +389,7 @@ def degree_corrected_block(sizes, p, theta, seed=None, directed=False):
     """
 
     seed = check_seed(seed)
-    _validate_blocks(sizes, p, directed)
+    sizes, p = _validate_blocks(sizes, p, directed)
     if len(theta) != sum(sizes):
         raise ValueError('supply one propensity per vertex')
     graph = nx.DiGraph() if directed else nx.Graph()
@@ -437,10 +430,10 @@ def enterprise(n, servers=0.03, hubs=9, peers=2, seed=None):
     """
 
     seed = check_seed(seed)
-    _count(n, 'n')
-    _probability(servers)
-    _count(hubs, 'hubs', 1)
-    _count(peers, 'peers', maximum=n)
+    n = _count(n, 'n')
+    servers = _probability(servers)
+    hubs = _count(hubs, 'hubs', 1)
+    peers = _count(peers, 'peers', maximum=n)
     rng = nx.utils.create_py_random_state(seed)
     graph = nx.empty_graph(n, create_using=nx.DiGraph)
     chances = [.9 / (1 + (rank / hubs) ** 2) for rank in range(round(servers * n))]
@@ -501,8 +494,7 @@ def as_733():
 
 
 def _read_arcs(filename, directed):
-    if not isinstance(directed, bool):
-        raise TypeError('directed must be a boolean')
+    check_bool(directed, 'directed')
     graph = nx.read_edgelist(os.path.join(graph_dir, filename), create_using=nx.DiGraph())
     return graph if directed else graph.to_undirected()
 

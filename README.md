@@ -61,16 +61,28 @@ plan = tiger.optimize(rail, 'add_edge', 1, maximize='reachable_pairs',
 assert tiger.evaluate(rail, plan).scores['reachable_pairs'] == 3
 ```
 
-The new edge reconnects all three remaining stations. `tiger.evaluate` reuses the
-plan’s objective and closure. Pass `scenarios=None` to test the plan without the closure.
+The new edge reconnects all three remaining stations. Both `tiger.evaluate` and
+`graph_tiger.evaluation.evaluate` reuse the plan’s objective and closure.
+Pass `scenarios=None` to test the plan without the closure.
 See [package functions](https://graph-tiger.readthedocs.io/en/latest/api-shortcuts.html)
 for simulations, timelines and result history. Use `metrics="process"` in
 `tiger.evaluate` to select a timeline model’s default score. To track it
 alongside a graph measure, use `metrics=["process", "reachable_pairs"]`
 and `trace="metrics"`. Plot the two series with `result.plot("process")`
-and `result.plot("reachable_pairs")`. Both `tiger.evaluate` and `tiger.simulate` accept
+and `result.plot("reachable_pairs")`. Use `trace="both"` to keep graph snapshots
+alongside the scores. Both `tiger.evaluate` and `tiger.simulate` accept
 `trial_seed` to repeat a single run. Use `keep_trials=True` in `tiger.simulate`
-to retain individual curves and seeds.
+to retain individual curves and seeds. For sampled cascades, keep the
+[initial load seed](https://graph-tiger.readthedocs.io/en/latest/api-shortcuts.html#trial-replay)
+with the trial seed when exporting a run.
+
+Check `tiger.get_simulations(details=True)["linear_threshold"]["parameters"]`
+for the inputs specific to that model. Use `timeline=True` for a scheduled process.
+Standalone simulations include their intervention settings. On a timeline,
+schedule attacks and defenses as separate events. The `aliases` entry, when
+present, maps older option names to their descriptive equivalents.
+TIGER raises `ValueError` if you supply another model’s settings, such as a
+transmission probability for a threshold model.
 
 Use the same measure names and labels in `tiger.measure`, `tiger.evaluate`,
 `tiger.optimize` and simulations that record a graph measure.
@@ -83,12 +95,17 @@ shows how to reuse options across plans and simulations.
 
 All six [discovery functions](https://graph-tiger.readthedocs.io/en/latest/capability-discovery.html) accept
 `details=True`. For example, `tiger.get_measures(rail, details=True)["delivered"]["required"]`
-lists the inputs for a delivery calculation. Check `scalar_required` for the inputs
-needed to evaluate or optimize a single score. Use
+lists the required inputs for a delivery calculation. All six functions report
+`parameters` for required and optional inputs. For measures, check `scalar_required` for the inputs
+needed to evaluate or optimize a single score. With a graph and `details=True`,
+`tiger.get_attacks` and `tiger.get_defenses` also report a `budget_bound` for each policy.
+Check `parameter_locations` to see which function accepts each option. For example,
+pass `budget_rule` to `tiger.attack` and `edge_attributes` to the experiment. Use
 `tiger.get_simulations(rail, timeline=True, details=True)` to find each process
 and its available `outcomes`. Pass `timeline=events` to
 `tiger.evaluate` or `tiger.optimize`. When optimizing, include one
-`tiger.decision()` event to mark when the plan takes effect.
+`tiger.decision()` event to mark when the plan takes effect. TIGER finds
+candidates on the network at that event. A fixed plan must work in every trial.
 
 [See the network before and after the closure](https://graph-tiger.readthedocs.io/en/latest/drawing-networks.html) or [follow the first two rounds of an outbreak](https://graph-tiger.readthedocs.io/en/latest/simulations.html).
 

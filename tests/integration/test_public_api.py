@@ -80,7 +80,9 @@ def test_replay_and_overrides():
     assert tiger.evaluate(graph, plan).scores == {'reachable_pairs': 3}
     assert tiger.evaluate(graph, plan, scenarios=None).scores == {'reachable_pairs': 6}
     assert tiger.evaluate(graph, plan, metrics='component_count').scores == {'component_count': 1}
-    assert evaluate(graph, plan)['scores'] == {'largest_connected_component': 4}
+    assert evaluate(graph, plan)['scores'] == {'reachable_pairs': 3}
+    assert evaluate(graph, plan, metrics='largest_connected_component', scenarios=None)['scores'] == {
+        'largest_connected_component': 4}
     assert tiger.optimize(graph, 'remove_edge', 1, minimize='reachable_pairs')['after'] == 2
     for opts in [{}, dict(maximize='diameter', minimize='diameter'),
                  dict(minimize='diameter', direction='maximize')]:

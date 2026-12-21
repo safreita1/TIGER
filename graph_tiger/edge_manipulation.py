@@ -7,7 +7,7 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import eigs, eigsh, LinearOperator, splu
 
-from graph_tiger._validation import check_k, integer
+from graph_tiger._validation import _PolicyUnavailable, check_k, integer
 from graph_tiger._edge_fields import attribute_source, routing_graph, validated_graph
 
 
@@ -17,7 +17,7 @@ def _validate_graph(graph, support=False):
     if not isinstance(graph, (nx.Graph, nx.DiGraph)) or graph.is_multigraph():
         raise ValueError('NetMelt and NetGel require a simple NetworkX graph')
     if len(graph) == 0:
-        raise ValueError('NetMelt and NetGel require a nonempty graph')
+        raise _PolicyUnavailable('NetMelt and NetGel require a nonempty graph')
     if nx.number_of_selfloops(graph):
         raise ValueError('NetMelt and NetGel do not support self-loops')
 
@@ -26,8 +26,8 @@ def _validate_graph(graph, support=False):
     if not connected:
         kind = 'strongly connected' if graph.is_directed() else 'connected'
         if support:
-            raise ValueError(f'positive-strength edges must form a {kind} graph')
-        raise ValueError('NetMelt and NetGel require a {} graph'.format(kind))
+            raise _PolicyUnavailable(f'positive-strength edges must form a {kind} graph')
+        raise _PolicyUnavailable('NetMelt and NetGel require a {} graph'.format(kind))
 
 
 def _adjacency_matrix(graph, nodes, weight=None):
@@ -171,10 +171,10 @@ def get_edge_netmelt(graph, k=3, edge_fields=None):
     :return: list of edge tuples in descending first-order spectral impact
     """
 
-    check_k(k)
+    k = check_k(k)
     _validate_graph(graph)
     if k > graph.number_of_edges():
-        raise ValueError('k exceeds the number of available edges')
+        raise _PolicyUnavailable('k exceeds the number of available edges')
     if k == 0:
         _perron_input(graph, edge_fields)
         return []
@@ -197,7 +197,7 @@ def get_edge_netgel(graph, k=3, edge_fields=None, edge_attributes=None, excluded
     :return: list of edge tuples in descending first-order spectral impact
     """
 
-    check_k(k)
+    k = check_k(k)
     _validate_graph(graph)
     n = len(graph)
     possible = n * (n - 1) if graph.is_directed() else n * (n - 1) // 2
@@ -206,7 +206,7 @@ def get_edge_netgel(graph, k=3, edge_fields=None, edge_attributes=None, excluded
                    if u in graph and v in graph and u != v and not graph.has_edge(u, v)}
     available = possible - graph.number_of_edges() - len(unavailable)
     if k > available:
-        raise ValueError('k exceeds the number of available nonedges')
+        raise _PolicyUnavailable('k exceeds the number of available nonedges')
     if k == 0:
         _perron_input(graph, edge_fields)
         return []

@@ -13,14 +13,14 @@ from graph_tiger._direction import COMPONENT_SCORES
 from graph_tiger._edge_fields import attribute_source, edge_changes, validate_data
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.evaluation import (evaluate, _apply, _check_action, _fingerprint, _Infeasible, _metric_name, _input_fields,
-                                    _scenarios, _snapshot, _timeline, _validate_graph)
+                                    _duplicates, _run, _scenarios, _snapshot, _timeline, _trials, _validate_graph)
 from graph_tiger.edge_manipulation import _verified_swaps, _trial_swap, _fiedler, _swap_filter
 from graph_tiger.simulations import _process_metric
 from graph_tiger.utils import _items, _natural_connectivity, get_laplacian
 from graph_tiger.indices import resistance_estimates, _low_rank_scores
 from graph_tiger.measures import _validate_references, _normalized
 from graph_tiger._metrics import EDGE_MONOTONICITY, labeled_measure, resolve as resolve_measure, selections
-from graph_tiger._validation import check_seed, finite, integer
+from graph_tiger._validation import check_seed, finite, integer, native_number
 
 
 class OptimizationWarning(UserWarning):
@@ -99,21 +99,23 @@ def _connectivity_plan(graph, action, budget, exact, connected, kind, name, opti
         return 'budget', [{'removed': list(islice(extra, budget))}]
 
 
-def _pool(graph, action, mode, candidates):
+def _pool(graph, action, mode, candidates, known=None):
     """Generate actions in graph order without comparing unlike node labels."""
 
+    edge_key = tuple if graph.is_directed() else frozenset
     if action == 'portfolio':
         if candidates is None:
             raise ValueError('supply a finite portfolio of candidate actions')
         for move in candidates:
-            _check_action(move)
+            _check_action(move, edge_key)
             yield dict(move, cost=int(move.get('cost', 1)))
         return
 
+    nodes = graph if known is None else known
     if action in ['remove_node', 'protect_node']:
         key = 'removed_nodes' if action == 'remove_node' else 'protected_nodes'
         for node in graph if candidates is None else candidates:
-            if node not in graph:
+            if node not in nodes:
                 raise ValueError('unknown candidate node')
             yield {key: [node]}
         return
@@ -125,10 +127,13 @@ def _pool(graph, action, mode, candidates):
         if candidates is None:
             candidates = ((u, v) for u, v in pairs(graph, 2)
                           if not graph.has_edge(u, v)) if action == 'add_edge' else edges
-        for u, v in candidates:
-            if u == v or u not in graph or v not in graph:
+        for edge in candidates:
+            if isinstance(edge, (str, bytes, Mapping)) or len(edge) != 2:
+                raise ValueError('candidates requires pairs of endpoints')
+            u, v = edge
+            if u == v or u not in nodes or v not in nodes:
                 raise ValueError('invalid candidate endpoints')
-            if graph.has_edge(u, v) == (action == 'add_edge'):
+            if known is None and graph.has_edge(u, v) == (action == 'add_edge'):
                 raise ValueError('candidate edge has the wrong availability')
             yield {key: [(u, v)]}
         return
@@ -137,6 +142,10 @@ def _pool(graph, action, mode, candidates):
         for candidate in candidates:
             if not isinstance(candidate, Mapping) or not {'removed', 'added'} <= candidate.keys():
                 raise ValueError('a replacement requires removed and added edges')
+            if candidate.keys() - {'removed', 'added', 'attributes'}:
+                raise ValueError('rewire candidates accept only removed, added and attributes. '
+                                 'Use a portfolio for other actions or costs')
+            _check_action(candidate, edge_key)
             old, new = candidate['removed'], candidate['added']
             size = 2 if mode == 'degree_preserving' else 1
             if len(old) != size or len(new) != size:
@@ -152,11 +161,7 @@ def _pool(graph, action, mode, candidates):
                     raise ValueError('a swap requires four distinct endpoints')
                 if graph.is_directed() and any({edge[i] for edge in old} != {edge[i] for edge in new} for i in (0, 1)):
                     raise ValueError('a directed swap must preserve in-degree and out-degree')
-            move = {'removed': list(old), 'added': list(new)}
-            if 'attributes' in candidate:
-                move['attributes'] = candidate['attributes']
-            _check_action(move)
-            yield move
+            yield dict(candidate, removed=list(old), added=list(new))
     elif mode == 'degree_preserving':
         for (u, v), (x, y) in combinations(edges, 2):
             if len({u, v, x, y}) < 4:
@@ -196,12 +201,8 @@ def _combine(actions, edge_key=frozenset):
         for key, values in action.items():
             if key != 'cost':
                 group.setdefault(key, []).extend(values)
-    for key, values in group.items():
-        if key in ['attributes', 'capacity']:
-            continue
-        unique = set(values) if key.endswith('nodes') or key in ['monitors', 'relays'] else {edge_key(e) for e in values}
-        if len(unique) != len(values):
-            return None
+    if _duplicates(group, edge_key):
+        return None
     if 'attributes' in group:
         group['attributes'] = [data for move in actions for data in
                                move.get('attributes', [{} for _ in move.get('added', [])])]
@@ -338,7 +339,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
              candidates=None, spend='up_to', budget_unit='replacements', solver=None,
              connectivity='allow', disconnected='by_measure', measure_options=None,
              scenarios=None, aggregate=None, at=None, seed=None, backend='cpu',
-             max_evaluations=100000, numerics=None, trials=1, beam_width=10,
+             max_evaluations=100000, numerics=None, trials=1, beam_width=...,
              reducers=None, edge_fields=None, edge_attributes=None, floors=None, n_jobs=1, connectivity_kind='weak',
              *, maximize=None, minimize=None, timeline=None):
     """Select a replayable plan on a bounded simple graph.
@@ -394,8 +395,12 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         graph, edge_fields, scenarios, connectivity_kind, measure_options, streams)
     # Validate the decision even when the search never proposes an edit.
     cases = [scenarios] if isinstance(scenarios, dict) else scenarios or []
+    prefixes = []
     for case in cases:
-        _timeline(case, at, True)
+        events = _timeline(case, at, True)
+        slot = next(i for i, event in enumerate(events) if 'decision' in event)
+        prefixes.append({'timeline': events[:slot + 1]})
+    delayed = any(len(case['timeline']) > 1 for case in prefixes)
     resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     edge_key = tuple if graph.is_directed() else frozenset
     if numerics is not None and not isinstance(numerics, dict):
@@ -424,12 +429,20 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     if not integer(max_evaluations) or max_evaluations < 1:
         raise ValueError('max_evaluations must be a positive integer')
     budget = int(budget)
+    max_evaluations = int(max_evaluations)
+    trials = native_number(trials)
     cost = 2 if mode == 'degree_preserving' and budget_unit == 'replacements' else 1
     if spend == 'exact' and budget % cost:
         raise ValueError('exact budget cannot be spent on complete swaps')
 
+    if beam_width is ...:
+        beam_width = 10
+    elif solver != 'beam':
+        raise ValueError('beam_width requires the joint beam solver')
     if solver == 'beam' and (not integer(beam_width) or beam_width < 1):
         raise ValueError('beam_width must be a positive integer')
+    if solver == 'beam':
+        beam_width = int(beam_width)
     if action == 'portfolio' and candidates is None:
         raise ValueError('supply candidates for portfolio search')
     if floors is not None and not isinstance(floors, dict):
@@ -442,9 +455,14 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         raise TypeError('screen must be a dictionary')
     if screen and 'probes' in screen and (not integer(screen['probes']) or screen['probes'] < 1):
         raise ValueError('probes must be a positive integer')
+    if screen:
+        for key in ('keep', 'probes'):
+            if key in screen:
+                screen[key] = native_number(screen[key])
     low_rank = numerics.get('update') == 'low_rank'
     if measure_options is not None and not isinstance(measure_options, dict):
         raise ValueError('measure_options must map names to option dictionaries')
+    requested_process = objective == 'process'
     objective = _process_metric(objective, cases, measure_options, reducers)
     objective_options = (measure_options or {}).get(objective, {}) if isinstance(objective, str) else {}
     if not isinstance(objective_options, dict):
@@ -486,12 +504,10 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             raise ValueError('dense screening is limited to 2000 nodes')
 
     if candidates is not None:
-        _items(candidates, 'candidates')
-        candidates = _snapshot(list(islice(candidates, max_evaluations + 1)))
-        if action in ('add_edge', 'remove_edge', 'protect_edge'):
-            _items(candidates, 'candidates', edges=True)
+        candidates = (_snapshot(item) for item in _items(candidates, 'candidates'))
     if floors:
-        limits = {_process_metric(key, cases, measure_options, reducers): value for key, value in floors.items()}
+        limits = {_process_metric(key, cases, measure_options, reducers): native_number(value)
+                  for key, value in floors.items()}
         if len(limits) != len(floors):
             raise ValueError('supply only one floor per metric')
         floors = limits
@@ -520,6 +536,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                     edge_fields=fields,
                     measure_options=measure_options or {}, backend=backend,
                     connectivity=connectivity, disconnected=disconnected, connectivity_kind=connectivity_kind)
+    if requested_process and objective != 'process':
+        metadata['process_output'] = name
     if callable(objective):
         metadata['objective_fn'] = objective
     if reducers:
@@ -587,18 +605,63 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             if data[key] > bound:
                 raise ValueError(f'{key} exceeds weight_bound')
 
+    # A single decision must work in every trial. Removals need a common edge,
+    # while additions need an available nonedge in every operating network.
+    initial, known, unavailable, prices = graph, None, set(), {}
+    protected_nodes, protected_edges = set(), set()
+    if delayed and action != 'portfolio' and (size or candidates is not None):
+        if not integer(trials) or trials < 1:
+            raise ValueError('trials must be a positive integer')
+        known = set(graph)
+        for i, (case, child) in enumerate(_trials(prefixes, trials, seed)):
+            network, labels, failed, protected = _run(
+                graph, {}, case, at, child, connectivity, backend, False, fields,
+                edge_attributes, connectivity_kind, decision_only=True)
+            known.update(labels)
+            protected_nodes.update(protected[0])
+            protected_edges.update(protected[1])
+            if i == 0:
+                initial = network
+            else:
+                initial.remove_nodes_from(set(initial) - set(network))
+                initial.remove_edges_from([e for e in initial.edges if not network.has_edge(*e)])
+            if action in ('add_edge', 'rewire_edge'):
+                unavailable.update(failed)
+                unavailable.update(map(edge_key, network.edges))
+            if priced and action in ('protect_edge', 'remove_edge'):
+                for u, v in initial.edges:
+                    prices.setdefault(edge_key((u, v)), set()).add(network[u][v][fields['cost']])
+
+        # Common edges follow the working graph, including removals in later greedy steps.
+        if unavailable:
+            unavailable.difference_update(map(edge_key, initial.edges))
+
+    def available(current, move):
+        nodes = move.get('removed_nodes', move.get('protected_nodes', []))
+        edges = move.get('removed', move.get('protected_edges', []))
+        return (all(v in current and v not in protected_nodes for v in nodes)
+                and all(current.has_edge(*e) and edge_key(e) not in protected_edges for e in edges)
+                and all(u in current and v in current and not current.has_edge(u, v)
+                        and edge_key((u, v)) not in unavailable for u, v in move.get('added', [])))
+
+    fixed = None
+
     def pool_for(current):
-        moves = _pool(current, action, mode, candidates)
-        pool = list(islice(moves, max_evaluations + 1))
-        if len(pool) > max_evaluations:
-            raise ValueError('candidate pool exceeds max_evaluations, restrict candidates')
+        nonlocal fixed
+        if fixed is not None:
+            return fixed
+        pool = []
+        for move in _pool(current, action, mode, candidates, known):
+            if known is not None and not available(current, move):
+                continue
+            if len(pool) == max_evaluations:
+                raise ValueError('candidate pool exceeds max_evaluations, restrict candidates')
+            pool.append(move)
         for move in pool:
             added = move.get('added', [])
-            if added and (fields or edge_attributes is not None) and 'attributes' not in move:
+            if len(added) and (fields or edge_attributes is not None) and 'attributes' not in move:
                 move['attributes'] = [resolve(u, v) for u, v in added]
             if 'attributes' in move:
-                if len(move['attributes']) != len(added):
-                    raise ValueError('supply one attribute dictionary per addition')
                 move['attributes'] = [validate_data(data, fields) for data in move['attributes']]
                 for data in move['attributes']:
                     check_bounds(data)
@@ -606,15 +669,19 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 key = fields['cost']
                 if added:
                     move['cost'] = sum(data[key] for data in move['attributes'])
-                else:
+                elif size:
                     u, v = (move.get('removed') or move['protected_edges'])[0]
+                    if len(prices.get(edge_key((u, v)), ())) > 1:
+                        raise ValueError('decision costs vary across trials. Supply a fixed cost in a portfolio')
                     move['cost'] = current[u][v][key]
+        if candidates is not None:
+            fixed = pool
         metadata['candidates'] += len(pool)
         return pool
 
     # Check an explicit list even when no edit will be scored. Never generate a default pool for zero budget.
     if not size and candidates is not None:
-        pool_for(graph)
+        pool_for(initial)
 
     if method == 'edgerewire':
         if (mode != 'degree_preserving' or kernel != 'algebraic_connectivity'
@@ -658,13 +725,15 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         explanation = _monotonicity(action, kernel, direction, objective_options)
     if explanation:
         # A fixed set of attributes can be validated on a single proposed edge.
-        first = next(_pool(graph, action, mode, candidates), None)
+        moves = _pool(graph, action, mode, None) if candidates is None else iter(pool_for(graph))
+        first = next(moves, None)
         if first is None:
             explanation = None
-        elif candidates is not None or (action == 'add_edge' and callable(edge_attributes)):
-            pool_for(graph)
-        elif action == 'add_edge' and resolve is not None:
-            check_bounds(resolve(*first['added'][0]))
+        elif candidates is None and action == 'add_edge' and resolve is not None:
+            if callable(edge_attributes):
+                pool_for(graph)
+            else:
+                check_bounds(resolve(*first['added'][0]))
     if (direct and not explanation and connectivity == 'require' and candidates is None and isinstance(kernel, str)
             and (action != 'add_edge' or resolve is None)):
         shortcut = _connectivity_plan(graph, action, budget, spend == 'exact', metadata['baseline_feasible'],
@@ -749,7 +818,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 reason = 'shortlist_exhausted'
                 break
     elif method == 'joint' and (priced or action == 'portfolio' or solver == 'beam'):
-        pool = pool_for(graph) if size else []
+        pool = pool_for(initial) if size else []
         width = beam_width if solver == 'beam' else None
         for group, total, value in _sets(pool, budget, cost, scores, sign, spend == 'exact', width,
                                          max_evaluations, edge_key):
@@ -761,7 +830,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             reason = 'incomplete' if width or metadata['skipped'] else (
                 'infeasible' if spend == 'exact' else 'no_improvement')
     elif method == 'joint':
-        pool = pool_for(graph) if size else []
+        pool = pool_for(initial) if size else []
         sizes = [size] if spend == 'exact' else range(1, min(size, len(pool)) + 1)
         required = 0
         for k in sizes:
@@ -782,11 +851,11 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             reason = 'incomplete' if metadata['skipped'] else (
                 'infeasible' if spend == 'exact' else 'no_improvement')
     else:
-        current = graph.copy()
+        current = initial.copy()
         ranking = None
         for step in range(size):
             if method != 'ranked' or ranking is None:
-                pool = pool_for(current) if candidates is None else pool_for(graph)
+                pool = pool_for(current) if candidates is None else pool_for(initial)
                 if step and (candidates is not None or action.startswith('protect_')):
                     pool = [move for move in pool if _combine(selected + [move], edge_key) is not None]
                 if priced or action == 'portfolio':
@@ -854,7 +923,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             spent += chosen.get('cost', cost)
             if spent == budget:
                 break
-            if action != 'portfolio':
+            if action != 'portfolio' and not (delayed and candidates is not None):
                 # Scenario constraints were already checked at the decision time.
                 _apply(current, [chosen], 'allow', (set(), set()), {}, fields)
 

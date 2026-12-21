@@ -18,7 +18,9 @@ Both NetShield variants require an undirected graph. See
 ``run_attack_method`` ranks targets without modifying the graph.
 The ``Attack`` class records a score after any advance defense and
 then after each removal attempt. A protected target can leave the
-score unchanged. The :doc:`attack guide <attacks>` explains how each rule selects its next target.
+score unchanged. With ``recalculate=True``, blocked targets retain
+their connections and are skipped on later attempts in that attack.
+See the :ref:`five-node example <initial-and-recalculated-policies>`.
 
 For sampled betweenness, ``attack_samples`` counts source nodes. Use
 ``approx`` in ``run_attack_method``. Supply a positive integer, with at

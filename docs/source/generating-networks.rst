@@ -45,6 +45,10 @@ pairs. In a block model, row *i*, column *j* gives the probability of
 an arc from block *i* to block *j*. The reverse probability can differ.
 The ``SWAP`` generator follows the input graph’s direction.
 
+Block sizes can come from a NumPy array. TIGER widens each count
+before adding them. For example, two blocks of 150 nodes produce
+300 nodes even if the array stores each count as an 8-bit integer.
+
 .. _what-should-stay-the-same:
 
 .. _choosing-a-generator:

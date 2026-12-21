@@ -11,7 +11,10 @@ guarantees two in every run.
 
 By default, ``sample_failures`` samples nodes. With ``count=2`` it chooses
 two distinct nodes uniformly. With ``probability=.2`` it draws a separate
-yes or no for each node.
+yes or no for each node. Probabilities of zero and one exclude or
+include every eligible node, respectively. TIGER converts NumPy
+scalars to Python numbers before comparing probabilities with
+random draws or adding sampling weights.
 
 .. code-block:: python
 

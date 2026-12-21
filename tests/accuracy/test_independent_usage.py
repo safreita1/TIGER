@@ -73,7 +73,8 @@ def check_portfolios(trials):
             expected.append(min(service))
         for solver in ['enumerate', 'beam']:
             plan = optimize(graph, 'portfolio', budget, 'reachable_pairs', 'maximize', method='joint',
-                            solver=solver, beam_width=32, candidates=pool, aggregate='min',
+                            solver=solver, candidates=pool, aggregate='min',
+                            **({'beam_width': 32} if solver == 'beam' else {}),
                             scenarios=[{'remove_edges': s} for s in cases], seed=29)
             assert plan['after'] == max(expected) and plan['spent'] <= budget
             assert plan['metadata']['optimal'] == (solver == 'enumerate')

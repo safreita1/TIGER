@@ -28,6 +28,12 @@ During a running cascade, ``degrade_nodes`` reduces site capacity.
 Use ``set_edges`` or ``set_nodes`` for explicit attribute changes such as
 a new travel time. Record the change before the step that should use it.
 
+For linear threshold, ``threshold="theta"`` reads the current value of
+each node's ``theta`` attribute. A ``set_nodes`` event can change these
+thresholds while the model runs. Every updated threshold must still
+be finite and strictly positive. A fixed number or a mapping supplied
+as ``threshold`` stays fixed when node attributes change.
+
 Partial service and repair
 --------------------------
 

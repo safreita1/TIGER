@@ -7,11 +7,17 @@ Cascading failures API
 
 ``Cascading`` tracks failures as the network redistributes load. The :doc:`cascade model <cascades>` determines where the load goes. Inspect a single run with ``run_single_sim()`` or average repeated runs with the inherited `run_simulation() <api-simulations.html#api-simulations-Simulation-run_simulation>`_.
 
-By default, the standalone simulation targets ten high-degree sites
+By default, the standalone simulation targets up to ten high-degree sites
 before recording step zero. The budget cannot exceed the number of
 available targets. On a small graph set ``k_a=1`` for one target
 or ``attack=None`` for an intact start. For local sharing,
 ``initial_failures`` names the sites to fail in place of the attack.
+When you supply it, omit the attack method and budget. An empty list
+starts with no failures. To set node capacities, supply either a reserve
+fraction ``r`` or a complete ``capacities`` mapping. Supplying both raises
+``ValueError``, including on a timeline.
+Only ``allocation="degree"`` uses ``beta`` to weight the recipients.
+Omit ``beta`` for the other allocation rules.
 
 For :ref:`weighted cascades <edge-weight-roles>`, local load sharing
 uses ``strength`` for the default load and ``capacity`` to limit transfers.

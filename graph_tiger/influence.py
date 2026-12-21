@@ -1,11 +1,10 @@
 from collections import Counter, defaultdict
-from numbers import Real
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import ListedColormap
 
-from graph_tiger._validation import probability as valid_probability
+from graph_tiger._validation import native_number, positive, probability as valid_probability
 from graph_tiger.simulations import Simulation, _simulation_options
 from graph_tiger.utils import _items, counter_random, select_backend
 
@@ -137,13 +136,13 @@ class Influence(Simulation):
                 if len(priority) != len(message_seeds) or set(priority) != set(message_seeds):
                     raise ValueError('priority must contain every message exactly once')
 
-        self._validate_links(self.graph_og)
-        if model == 'linear_threshold':
-            self._validate_linear_threshold()
+        self._validate_inputs(self.graph_og)
 
-    def _validate_links(self, graph):
-        """Apply the same link checks at initialization and after timeline edits."""
+    def _validate_inputs(self, graph):
+        """Check the current thresholds or transmission probabilities after graph edits."""
 
+        if self.prm['model'] == 'linear_threshold':
+            return self._validate_linear_threshold(graph)
         if self.prm['model'] not in {'independent_cascade', 'competitive_cascade'}:
             return
 
@@ -163,7 +162,7 @@ class Influence(Simulation):
             elif not valid_probability(value):
                 raise ValueError('probability must be in [0, 1]')
 
-    def _validate_linear_threshold(self):
+    def _validate_linear_threshold(self, graph):
         threshold = self.prm['threshold']
         if isinstance(threshold, dict):
             if set(threshold) != set(self.graph_og.nodes):
@@ -171,14 +170,13 @@ class Influence(Simulation):
             values = threshold.values()
         elif isinstance(threshold, str):
             values = []
-            for _, data in self.graph_og.nodes(data=True):
+            for _, data in graph.nodes(data=True):
                 if threshold not in data:
                     raise ValueError('every node must have the threshold attribute')
                 values.append(data[threshold])
         else:
             values = [threshold]
-        if any(isinstance(value, bool) or not isinstance(value, Real) or not np.isfinite(value) or value <= 0
-               for value in values):
+        if any(not positive(value) for value in values):
             raise ValueError('linear-threshold values must be positive')
 
     def reset_simulation(self):
@@ -236,16 +234,16 @@ class Influence(Simulation):
         if isinstance(probability, dict):
             probability = probability[message]
         if isinstance(probability, str):
-            return self.graph[source][target][probability]
-        return probability
+            probability = self.graph[source][target][probability]
+        return native_number(probability)
 
     def _threshold(self, node):
         threshold = self.prm['threshold']
         if isinstance(threshold, dict):
-            return threshold[node]
-        if isinstance(threshold, str):
-            return self.graph.nodes[node][threshold]
-        return threshold
+            threshold = threshold[node]
+        elif isinstance(threshold, str):
+            threshold = self.graph.nodes[node][threshold]
+        return native_number(threshold)
 
     def run_independent_cascade_step(self):
         """Advance one synchronous independent-cascade frontier.

@@ -8,7 +8,7 @@ import networkx as nx
 
 from graph_tiger._edge_fields import validated_graph
 from graph_tiger.utils import _items
-from graph_tiger._validation import check_seed, integer, probability as valid_probability
+from graph_tiger._validation import check_seed, integer, native_number, probability as valid_probability
 
 
 def nearby_groups(graph, size, order=None):
@@ -105,6 +105,7 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
     seed = check_seed(seed)
     if not integer(trials) or trials < 1:
         raise ValueError('trials must be a positive integer')
+    trials = int(trials)
     graph, fields = validated_graph(graph, edge_fields)
     edge_key = tuple if graph.is_directed() else frozenset
     spatial = any(value is not None for value in (positions, centers, radius, routes, polygon, hazard, fragility))
@@ -148,11 +149,11 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
         if isinstance(p, Real):
             if not valid_probability(p):
                 raise ValueError('probability must be between zero and one')
-            return [p] * n
+            return [native_number(p)] * n
         rates = list(_items(p, 'probability'))
         if len(rates) != n or any(not valid_probability(rate) for rate in rates):
             raise ValueError('provide probabilities between zero and one for all sampling units')
-        return rates
+        return [native_number(rate) for rate in rates]
 
     if count is None and weights is not None:
         raise ValueError('weights require a fixed count')
@@ -162,6 +163,8 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
             raise ValueError('provide positions and one radius, polygon or hazard')
         if radius is not None and (isinstance(radius, bool) or not isinstance(radius, Real) or not math.isfinite(radius) or radius < 0):
             raise ValueError('provide a finite nonnegative radius')
+        radius = native_number(radius)
+        intensity = native_number(intensity)
         if hazard is not None and (not callable(hazard) or intensity != 1):
             raise ValueError('supply a distance-dependent hazard instead of constant intensity')
         if fragility is not None and not callable(fragility):
@@ -218,14 +221,14 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
                 distance = _distance(center, line)
                 if radius is not None and distance > radius:
                     return 0.
-                exposure = hazard(distance) if hazard is not None else intensity
+                exposure = native_number(hazard(distance)) if hazard is not None else intensity
             if isinstance(exposure, bool) or not isinstance(exposure, Real) or not math.isfinite(exposure) or exposure < 0:
                 raise ValueError('hazard must give finite nonnegative exposure')
             return fragility(item, exposure) if fragility is not None else exposure
 
         spatial_rates = {}
     elif regimes is not None:
-        regimes = [(w, probabilities(p)) for w, p in _items(regimes, 'regimes')]
+        regimes = [(native_number(w), probabilities(p)) for w, p in _items(regimes, 'regimes')]
         if not regimes or any(isinstance(w, bool) or not math.isfinite(w) or w <= 0 for w, _ in regimes):
             raise ValueError('regimes require positive finite weights')
         scale = max(w for w, _ in regimes)
@@ -233,11 +236,12 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
     elif probability is not None:
         rates = probabilities(probability)
     else:
-        weights = [1] * n if weights is None else list(_items(weights, 'weights'))
+        weights = [1] * n if weights is None else [native_number(w) for w in _items(weights, 'weights')]
         if len(weights) != n or any(isinstance(w, bool) or not math.isfinite(w) or w < 0 for w in weights):
             raise ValueError('provide a nonnegative finite weight for each sampling unit')
         if not integer(count) or not 0 <= count <= sum(w > 0 for w in weights):
             raise ValueError('count exceeds the number of eligible sampling units')
+        count = int(count)
         log_weights = [(i, math.log(w)) for i, w in enumerate(weights) if w > 0]
 
     rng = Random(seed)

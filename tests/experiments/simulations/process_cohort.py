@@ -25,7 +25,7 @@ def local_sharing():
                 outcomes = []
                 for tolerance in [0, 1e-10]:
                     sim = Cascading(graph, model='local_load_sharing', initial_failures=initial,
-                                    beta=int(allocation == 'degree'), seed=17, steps=73, runs=1,
+                                    seed=17, steps=73, runs=1, **({'beta': 1} if allocation == 'degree' else {}),
                                     allocation='degree' if allocation == 'equal' else allocation,
                                     r=spare, overload_tolerance=tolerance, _prepare_plots=False)
                     for _ in range(73):

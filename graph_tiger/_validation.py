@@ -3,6 +3,22 @@
 import math
 from numbers import Integral, Real
 
+import numpy as np
+
+
+class _PolicyUnavailable(ValueError):
+    """The current graph cannot supply the targets required by a policy."""
+
+
+def native_number(value):
+    """Widen NumPy scalars before arithmetic. item() preserves extended precision when needed."""
+    return value.item() if isinstance(value, (np.integer, np.floating, np.bool_)) else value
+
+
+def check_bool(value, name, error=TypeError):
+    if not isinstance(value, (bool, np.bool_)):
+        raise error(f'{name} must be a boolean')
+
 
 def integer(value):
     return isinstance(value, Integral) and not isinstance(value, bool)
@@ -11,6 +27,7 @@ def integer(value):
 def check_k(k):
     if not integer(k) or k < 0:
         raise ValueError('k must be a nonnegative integer')
+    return int(k)
 
 
 def nonnegative(value):
@@ -41,8 +58,11 @@ def check_trial_seed(trial_seed, seed, trials):
 
 
 def check_trace(trace):
-    if not isinstance(trace, bool) and not (isinstance(trace, str) and trace in ('graph', 'metrics')):
-        raise ValueError("trace must be True, False, 'graph' or 'metrics'")
+    if isinstance(trace, str) and trace in ('graph', 'metrics', 'both'):
+        return trace
+    if not isinstance(trace, (bool, np.bool_)):
+        raise ValueError("trace must be True, False, 'graph', 'metrics' or 'both'")
+    return bool(trace)
 
 
 def finite(value):

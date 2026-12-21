@@ -6,7 +6,12 @@ Simulations API
 ``graph_tiger.simulations``
 
 A single run records one possible sequence of events. Averaging several
-runs estimates the typical outcome at each step.
+runs estimates the typical outcome at each step. Model classes,
+``simulate`` and ``evaluate`` use the same trial mean. An integral mean of
+integer counts stays exact, even above the precision of a float. An
+undefined observation or a mix of positive and negative infinities
+gives ``None`` at that step. Standard errors require at least two trials
+and a finite mean.
 
 Use :ref:`tiger.simulate <simulation-names>` for the mean curve and
 final score. Set ``keep_trials=True`` to inspect each trajectory with
@@ -20,6 +25,14 @@ It resets the state after every run, including the last. See
 `output conventions <simulations.html#outputs-and-history>`_ and
 :ref:`worker-settings`.
 
+For ``Attack`` and ``Defense``, ``sim_info[t]["failed"]`` counts failed
+assets. The lists ``failed_nodes`` and ``failed_edges`` identify them.
+A surviving node outside the largest component appears in
+``disconnected_nodes``. For example, removing the middle node of a
+five-node path leaves two pairs of operating nodes. Only one node has
+failed. In a tie, TIGER selects the component containing the first
+surviving node in graph order among the tied components.
+
 To reuse a graph across runs, call ``prepare_graph``
 (for example, ``Diffusion.prepare_graph(graph)``) and pass the result to
 the constructor. The :doc:`parallel simulation tutorial <tutorial-workers>`
@@ -30,6 +43,10 @@ ranking <named-policies>` after each selection. It applies to the
 attack in ``Attack`` and ``Cascading``, the protection policy in
 ``Defense``, and the intervention method in ``Diffusion``. In a
 :doc:`timeline <timelines>`, set it separately on each event.
+
+In standalone simulations, supply ``edge_attributes`` only when the
+defense adds or rewires links. For a timeline, supply them once to
+``evaluate`` or ``optimize`` so later events can use them.
 
 Use a collection for the initial nodes, even for a single label.
 For example, ``seeds=["AB"]`` activates one node in an influence model.
@@ -78,7 +95,9 @@ keeps ``None`` at a step if any run has an undefined observation.
   units. The ratio can exceed one if the chosen reference is lower.
 * Diffusion and influence return counts by default. With ``normalized=True``,
   they divide the infected (SIS), recovered (SIR), active or tracked-state
-  count by the initial population. The stored state counts stay intact.
+  count by the initial population. With no nodes, the count is zero and
+  the fraction is undefined (``None``). On a timeline, fractions use the
+  population still operating at the time of observation.
   Use ``evaluate`` with a timeline to score structural measures alongside
   these outcomes.
 * :doc:`Lateral movement <api-lateral>` returns an indicator of whether a

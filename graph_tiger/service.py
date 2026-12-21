@@ -1,14 +1,15 @@
 """Demand, routes and pair service for simple directed and undirected graphs."""
 
 from collections import defaultdict
+from fractions import Fraction
 from itertools import islice
 import math
 
 import networkx as nx
 import numpy as np
 
-from graph_tiger._edge_fields import native_number, routing_graph, validated_graph
-from graph_tiger._validation import finite, integer, nonnegative, positive
+from graph_tiger._edge_fields import distance_scale, routing_graph, validated_graph
+from graph_tiger._validation import check_bool, finite, integer, native_number, nonnegative, positive
 from graph_tiger.utils import _items
 
 
@@ -97,8 +98,7 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
 
     if graph.is_multigraph() or nx.number_of_selfloops(graph):
         raise ValueError('delivery requires a simple graph')
-    if not isinstance(shared_capacity, bool):
-        raise ValueError('shared_capacity must be boolean')
+    check_bool(shared_capacity, 'shared_capacity', ValueError)
     directional = graph.is_directed() and not shared_capacity
 
     def resource(u, v):
@@ -106,10 +106,12 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
 
     graph, fields = validated_graph(graph, edge_fields)
     trips = _trips(trips)
+    blocked_nodes = list(_items(blocked_nodes, 'blocked_nodes'))
+    blocked_edges = list(_items(blocked_edges, 'blocked_edges', edges=True))
     if blocked_nodes or blocked_edges:
         graph = graph.copy()
-        graph.remove_nodes_from(_items(blocked_nodes, 'blocked_nodes'))
-        graph.remove_edges_from(_items(blocked_edges, 'blocked_edges', edges=True))
+        graph.remove_nodes_from(blocked_nodes)
+        graph.remove_edges_from(blocked_edges)
     if routes is not None and len(routes) != len(trips):
         raise ValueError('supply one list of routes per trip')
     weight = fields.get('distance')
@@ -127,8 +129,11 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
             if not nonnegative(value):
                 raise ValueError('each site needs a finite nonnegative capacity')
 
+    requested = sum(t[2] for t in trips)
+    if not math.isfinite(requested):
+        raise ValueError('rescale demand to represent the requested total')
     network = routing_graph(graph) if routes is None and trips else graph
-    load, site_load, paths = defaultdict(float), defaultdict(float), []
+    load, site_load, paths = defaultdict(int), defaultdict(int), []
     for i, (u, v, amount) in enumerate(trips):
         path = []
         if routes is None:
@@ -139,7 +144,7 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
                     pass
         else:
             for route in routes[i]:
-                if not route or route[0] != u or route[-1] != v or len(set(route)) != len(route):
+                if not len(route) or route[0] != u or route[-1] != v or len(set(route)) != len(route):
                     raise ValueError('each backup must be a simple route between the trip endpoints')
                 if not path and all(graph.has_edge(a, b) for a, b in zip(route, route[1:])):
                     path = list(route)
@@ -150,18 +155,32 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
         for a, b in zip(path, path[1:]):
             load[resource(a, b)] += amount
 
-    requested = sum(t[2] for t in trips)
+    def share(amount, limit, total):
+        limit = native_number(limit)
+        if limit >= total:
+            return amount
+        if integer(amount) and integer(limit) and integer(total):
+            # Keep proportional shares exact until the trips have been combined.
+            return Fraction(amount * limit, total)
+        # Divide the larger factor first so a small, deliverable amount survives.
+        return min(amount, limit) * (max(amount, limit) / total)
+
     reachable = served = 0
     for path, (_, _, amount) in zip(paths, trips):
         if path:
             reachable += amount
-            ratios = [graph[a][b].get(capacity, math.inf) / load[resource(a, b)]
+            shares = [share(amount, graph[a][b].get(capacity, math.inf), load[resource(a, b)])
                       for a, b in zip(path, path[1:])]
             if node_capacity is not None:
-                ratios.extend(graph.nodes[v][node_capacity] / site_load[v] for v in path)
-            served += amount * min(1, min(ratios))
+                shares.extend(share(amount, graph.nodes[v][node_capacity], site_load[v]) for v in path)
+            served += min(shares)
+    lost = requested - served
+    if isinstance(served, Fraction):
+        served = int(served) if served.denominator == 1 else float(served)
+    if isinstance(lost, Fraction):
+        lost = int(lost) if lost.denominator == 1 else float(lost)
     return dict(requested=requested, reachable_demand=reachable, delivered=served,
-                lost_demand=requested - served, delivery_fraction=served / requested if requested else None,
+                lost_demand=lost, delivery_fraction=served / requested if requested else None,
                 paths=paths)
 
 
@@ -211,12 +230,17 @@ def pair_service(reference, graph, edge_fields=None, stretch=1.5, block_size=256
             raise ValueError('pair service requires two simple directed graphs or two simple undirected graphs')
         _, fields = validated_graph(source, edge_fields)
     weight = fields.get('distance')
+    scale = distance_scale(weight, reference, graph)
 
     def matrix(source):
         working = source.copy()
         working.add_nodes_from(nodes)
         convert = getattr(nx, 'to_scipy_sparse_array', None) or nx.to_scipy_sparse_matrix
         result = csr_matrix(convert(working, nodelist=nodes, weight=weight, dtype=float))
+        if scale != 1:
+            result.data /= scale
+            if not np.all((result.data > 0) & np.isfinite(result.data)):
+                raise ValueError('rescale distances to represent both networks in common units')
         # Older SciPy shortest-path kernels require C int indices even
         # when NetworkX returns sparse arrays with 64-bit indices.
         if max(len(nodes), result.nnz) <= np.iinfo(np.int32).max:
@@ -236,7 +260,11 @@ def pair_service(reference, graph, edge_fields=None, stretch=1.5, block_size=256
             active = pairs & np.isfinite(new)
             total += int(pairs.sum())
             reachable += int(active.sum())
-            within += int((active & (new <= stretch * old)).sum())
+            # Include the boundary even when length units shift the last few bits.
+            limit = old[active]
+            length = new[active] / native_number(stretch)
+            boundary = np.isclose(length, limit, rtol=8 * np.finfo(float).eps, atol=0)
+            within += int(((length <= limit) | boundary).sum())
             before += float(np.reciprocal(old[pairs]).sum())
             after += float(np.reciprocal(new[active]).sum())
     return dict(reachable_pair_retention=reachable / total if total else None,

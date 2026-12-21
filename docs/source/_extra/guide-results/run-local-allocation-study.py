@@ -25,7 +25,7 @@ def examples():
             sim = Cascading(G.copy(), model="local_load_sharing", allocation=policy,
                             initial_load={"F": demand, "a": 0, "b": 0, "c": 0},
                             capacities={"F": demand, "a": 3, "b": 5, "c": 7},
-                            initial_failures=["F"], beta=0, runs=1, steps=1)
+                            initial_failures=["F"], runs=1, steps=1)
             sim.run_single_sim()
             allocations[demand, policy] = [sim.last_transfers["F", n] for n in "abc"]
     # DOC-END
@@ -38,7 +38,7 @@ def examples():
         sim = Cascading(G.copy(), model="local_load_sharing", allocation=policy,
                         initial_load={"A": 5, "B": 7, "U": 0, "V": 0},
                         capacities={"A": 5, "B": 7, "U": 7, "V": 5},
-                        initial_failures=["A", "B"], beta=0, runs=1, steps=1)
+                        initial_failures=["A", "B"], runs=1, steps=1)
         sim.run_single_sim()
         trials[policy] = {"transfers": sim.last_transfers.copy(),
                           "failed": sim.failed.copy(), "load": sim.load.copy(),

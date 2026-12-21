@@ -14,6 +14,11 @@ Use ``directed=True`` with the four :doc:`directed datasets <catalog>` to
 retain arc directions. With ``largest_component=True``, directed graphs
 use weak components unless you specify ``connectivity_kind="strong"``.
 
+For networks with parallel links, ``simple=True`` replaces each group of
+links with one edge and records its ``multiplicity``. The default
+``simple=False`` keeps the parallel links. Pass Boolean values for loader
+flags. Quoted strings such as ``"False"`` raise ``TypeError``.
+
 Each loader key identifies a dataset, a toy network or a rule for
 generating a network. Print ``get_graph_options()`` to see the keys by category.
 Pass one of these case-sensitive keys to ``graph_loader``. Some older

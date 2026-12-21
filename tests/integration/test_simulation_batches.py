@@ -1,5 +1,6 @@
 """Check batched simulations against the public, step-by-step implementation."""
 
+from statistics import fmean
 from unittest.mock import patch
 
 import networkx as nx
@@ -23,7 +24,7 @@ def _check_runs(cls, graph, jobs, **params):
         for _ in range(options['runs']):
             curves.append(serial.run_single_sim())
             serial.reset_simulation()
-        expected = [np.mean(column) for column in zip(*curves)]
+        expected = [fmean(column) for column in zip(*curves)]
         assert batched.run_simulation(n_jobs=jobs) == expected
         assert batched._run_seed == serial._run_seed
         assert batched.sim_info == serial.sim_info
@@ -242,7 +243,7 @@ def test_partial_diffusion_before_parallel_batch():
         for _ in range(2):
             reference.reset_simulation()
             curves.append(reference.run_single_sim())
-        assert model.run_simulation(n_jobs=jobs) == list(np.mean(curves, axis=0))
+        assert model.run_simulation(n_jobs=jobs) == [fmean(column) for column in zip(*curves)]
 
 
 def test_auto_worker_limits_across_processes():

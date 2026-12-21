@@ -9,10 +9,11 @@ import networkx as nx
 import numpy as np
 
 from graph_tiger._direction import check_direction, components
-from graph_tiger._edge_fields import require_undirected
+from graph_tiger._validation import check_bool, native_number
+from graph_tiger._edge_fields import distance_scale, require_undirected
 from graph_tiger.indices import cut_indices, _resistance_decrease
 from graph_tiger.measures import (measures, _DIRECTED_MEASURES, _GPU_CAPABLE_MEASURES, _in_bound_units,
-                                  _betweenness, _normalized, _validate_references)
+                                  _betweenness, _normalized, _reference_role, _validate_references)
 from graph_tiger.service import delivery, pair_service
 from graph_tiger.structure import _degree_score, _vertex_scores, structural_scores
 
@@ -107,6 +108,9 @@ _CENTRALITY = {
     'betweenness': 'k normalized endpoints'
 }
 _CORE = {'normalized', 'weight_bound', 'ideal_efficiency', 'min_gpu_nodes'}
+_COUNTS = ('k', 'q', 'limit', 'block_size', 'distance_block_size', 'min_gpu_nodes', 'max_iter',
+           'hops', 'failures', 'n_jobs')
+_NUMERIC = _COUNTS + ('alpha', 'beta', 'tol', 'stretch', 'weight_bound', 'ideal_efficiency', 'weight_unit')
 _KNOWN = {key.lstrip('*') for spec in [*_OPTIONS.values(), *_CENTRALITY.values()] for key in spec.split()}
 _KNOWN.update(_CORE | {'weight', 'weight_kind', 'distance', 'reference', 'raw', 'backend', 'seed', 'use_gpu',
                        'edge_fields', 'timeout', 'miss'})
@@ -139,6 +143,26 @@ def measure_targets(label):
     return SCALAR_TARGETS.get(label, (TARGETS.get(label, SELECTORS.get(label, 'graph')),))
 
 
+def _parameters(name, kind=None):
+    """Resolve measure-specific options for both discovery and validation."""
+    allowed = {key.lstrip('*') for key in _OPTIONS.get(name, '').split()}
+    if name in measures:
+        allowed.update(_CORE)
+    if name == 'edge_score':
+        if kind not in (None, 'degree', 'product', 'sum', 'min', 'max', 'betweenness'):
+            raise ValueError('unknown edge score')
+        if kind in (None, 'betweenness'):
+            allowed.update(('normalized', 'k'))
+        if kind != 'betweenness':
+            allowed.add('direction')
+    if name == 'vertex_score':
+        if kind is not None and kind not in _CENTRALITY:
+            raise ValueError('unknown vertex score')
+        options = ' '.join(_CENTRALITY.values()) if kind is None else _CENTRALITY[kind]
+        allowed.update(options.split())
+    return allowed
+
+
 def measure_details(label, directed=False, fields=None, selected=None):
     """Describe the inputs to measure(), including vector defaults and named variants."""
     name, defaults = ALIASES.get(label, (label, {}))
@@ -164,6 +188,29 @@ def measure_details(label, directed=False, fields=None, selected=None):
     elif target:
         scalar.append(target)
     info['scalar_required'] = tuple(scalar)
+    parameters = _parameters(name, defaults.get('kind')) - defaults.keys()
+    parameters.update(required)
+    role = _reference_role(name, defaults.get('kind'))
+    if name == 'vertex_score' and not defaults:
+        role = 'strength'
+    if role not in (fields or {}):
+        parameters.discard('weight_bound')
+        if name == 'average_clustering_coefficient':
+            parameters.discard('normalized')
+    if name in measures:
+        parameters.discard('min_gpu_nodes')
+        if name != 'average_inverse_distance':
+            parameters.discard('ideal_efficiency')
+        if name in ('spectral_scaling', 'generalized_robustness_index'):
+            parameters.discard('normalized')
+    if not directed:
+        parameters.difference_update(('direction', 'root', 'connectivity_kind'))
+    if name == 'number_spanning_trees':
+        if directed:
+            parameters.discard('k')
+        if not fields or 'conductance' not in fields:
+            parameters.discard('weight_unit')
+    info['parameters'] = tuple(sorted(parameters))
     return info
 
 
@@ -249,24 +296,9 @@ def _arguments(name, options, label, target):
         edge = options['edge']
         if isinstance(edge, (str, bytes)) or not isinstance(edge, (Sequence, np.ndarray)) or len(edge) != 2:
             raise TypeError(f'{label} requires an edge with two endpoints')
-    allowed = {key.lstrip('*') for key in spec}
-    if name in measures:
-        allowed.update(_CORE)
     if 'kind' in options and not isinstance(options['kind'], str):
         raise TypeError('kind must be a string')
-    if name in ('vertex_score', 'edge_score'):
-        kind = options['kind']
-        if name == 'edge_score':
-            if kind == 'betweenness':
-                allowed.update(('normalized', 'k'))
-            elif kind not in ('degree', 'product', 'sum', 'min', 'max'):
-                raise ValueError('unknown edge score')
-            else:
-                allowed.add('direction')
-        elif kind not in _CENTRALITY:
-            raise ValueError('unknown vertex score')
-        else:
-            allowed.update(_CENTRALITY[kind].split())
+    allowed = _parameters(name, options.get('kind'))
     for key in options:
         if key in ('weight', 'weight_kind', 'distance'):
             raise ValueError('use edge_fields for edge attributes')
@@ -281,6 +313,9 @@ def _arguments(name, options, label, target):
 def validate(graph, label, options, fields, backend, target=None):
     """Resolve and validate the requested measure without computing its score."""
     name, options = resolve(label, options)
+    # Node identifiers can be numbers too. Only convert calculation settings.
+    if any(key in _NUMERIC for key in options):
+        options = {k: native_number(v) if k in _NUMERIC else v for k, v in options.items()}
     if name not in DIRECTED or (name == 'subgraph_size' and options.get('kind') in ('truss', 'edge', 'vertex')):
         require_undirected(graph, name)
     if name not in measures and (graph.is_multigraph() or nx.number_of_selfloops(graph)):
@@ -305,16 +340,16 @@ def validate(graph, label, options, fields, backend, target=None):
         elif 'root' in options:
             raise ValueError('root requires a directed graph')
     for key in ('log', 'normalized', 'relative', 'sum_one', 'endpoints', 'shared_capacity'):
-        if key in options and not isinstance(options[key], (bool, np.bool_)):
-            raise TypeError(f'{key} must be a boolean')
-    for key in ('k', 'q', 'limit', 'block_size', 'distance_block_size', 'min_gpu_nodes', 'max_iter',
-                'hops', 'failures', 'n_jobs'):
+        if key in options:
+            check_bool(options[key], key)
+    for key in _COUNTS:
         if key not in options:
             continue
         value = options[key]
         if value is None and key in ('q', 'min_gpu_nodes'):
             continue
-        if key == 'k' and isinstance(value, Real) and value == math.inf and name in measures:
+        if key == 'k' and isinstance(value, Real) and value == math.inf and (
+                name in measures or options.get('kind') == 'betweenness'):
             continue
         if not isinstance(value, Integral) or isinstance(value, (bool, np.bool_)):
             raise TypeError(f'{key} must be an integer')
@@ -442,7 +477,10 @@ def _comparison(graph, reference, name, fields):
             reached += count * (count - 1) // 2
         value = reached / total if total else 0.
     elif name == 'reference_efficiency_ratio':
+        scale = distance_scale(fields.get('distance'), reference, graph)
+
         def efficiency_sum(network):
+            network, _ = _in_bound_units(network, {'edge_fields': fields}, 'distance', scale)
             return sum(1 / d for u in reference if u in network
                        for v, d in nx.single_source_dijkstra_path_length(network, u, weight=fields.get('distance')).items()
                        if d and v in reference)

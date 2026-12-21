@@ -131,8 +131,17 @@ simulation.
        (default one). For betweenness attacks, ``attack_samples`` sets
        the number of sampled sources. An attack counts attempts by default. Set
        ``budget_rule='successes'`` to continue past protected targets where
-       the ranking permits. A node defense protects future targets.
-       An edge defense edits the current graph.
+       the ranking permits. With ``recalculate=True``, protected targets
+       still contribute to rankings but cannot be tried twice in one event.
+       Named attacks and defenses record ``requested_budget``, ``attempts``,
+       ``blocked_count`` and ``applied_budget``. For attacks, ``blocked``
+       lists protected targets and ``failed`` lists successful removals.
+       Use ``failed_nodes`` and ``failed_edges`` to distinguish the two
+       kinds of loss.
+       Each node defense selects additional nodes. Earlier protections
+       still count toward network rankings. Rewiring can only replace
+       unprotected links. A budget that exceeds the available targets
+       makes that sequence of events infeasible.
    * - ``start``
      - Initialize at most one process on the graph at this point. For a
        cascade, start before the trigger to keep pre-failure capacities.
@@ -158,6 +167,11 @@ simulation.
        policy gets only that observation and must return actions within an
        explicit ``budget``. The observation is consumed. Record the returned
        actions to replay the same response.
+
+Use node labels from the input graph or relays already added to the
+network. Outages, attribute changes and capacity reductions reject
+unknown labels and edges with identical endpoints. An update to a
+known asset that is offline or protected leaves it unchanged.
 
 For outages drawn at random, :doc:`sample the cases <failures>` once
 and reuse them when comparing plans. With ``asset="both"``, a single
@@ -204,8 +218,14 @@ A timeline can change both the network and the state of a process.
 Use ``metrics=["process", "reachable_pairs"]`` to track both. For SIS,
 ``process`` selects ``infected_count``. For SIR, it selects
 ``recovered_count``. See the :ref:`model scores <simulation-names>`
-for the full list. This choice affects only what you measure. A cascade
-still needs a trigger on the timeline.
+for the full list.
+
+With ``trace="metrics"`` or ``trace="both"``, graph measures such as
+``reachable_pairs`` start at the first event. The ``process`` score
+begins at ``start``, including when you replay a plan. This distinction
+matters for a cascade whose default score is itself a graph measure.
+Request ``largest_connected_component`` by name to track it before the
+cascade starts.
 
 To track a different outcome, request it by name. For instance, in
 local load sharing use ``lost_load`` to measure the demand that failed
@@ -267,7 +287,8 @@ Recording measures over time
 A final score tells you how much service remains. To see when it changed,
 set ``trace="metrics"``. TIGER records the requested measures after each
 event and each step of an advance. Include a decision event at the start
-to record the intact graph before a failure.
+to record the intact graph before a failure. To inspect the graph
+alongside each score, use ``trace="both"``.
 
 .. code-block:: python
 
@@ -276,9 +297,10 @@ to record the intact graph before a failure.
 
    graph = nx.path_graph(5)
    events = [tiger.decision(), {"remove_edges": [(1, 2)]}, {"remove_nodes": [0]}]
-   result = tiger.evaluate(graph, timeline=events, metrics="reachable_pairs", trace="metrics")
+   result = tiger.evaluate(graph, timeline=events, metrics="reachable_pairs", trace="both")
    pairs = [frame["scores"]["reachable_pairs"] for frame in result.history()]
    assert pairs == [10, 4, 3]
+   assert not result.graph(step=1).has_edge(1, 2)
 
 The first failure splits the path into groups of two and three, leaving
 one pair in the smaller group and three in the larger. Removing node 0
@@ -290,9 +312,10 @@ formats use event order on the horizontal axis when every event occurs
 at the same time. Otherwise the axis shows process time.
 
 Use ``result.plot("process")`` for the :ref:`model score <simulation-names>`.
-A process outcome such as ``infected_count`` is available from the start
-event with any trace format. For a graph measure such as the largest
-component, use ``trace="metrics"`` to record it at every step.
+With ``metrics="process"``, any trace format records the model's default
+score. For example, Motter–Lai tracks the size of the largest component.
+With ``trace=True`` or ``trace="graph"``, TIGER computes any other graph
+measures you request only at the end.
 Reducers run once on the complete history.
 
 Detection and history

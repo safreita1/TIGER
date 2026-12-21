@@ -112,7 +112,9 @@ def test_local_load_transfers():
         load = np.array([5., 4., 2., 1., 2., 1., 3.])
         capacity = np.array([5., 4., 3., 3., 2., 3., 3.])
         settings = dict(allocation=policy, initial_load=dict(enumerate(load)), capacities=dict(enumerate(capacity)),
-                        beta=2, overload_tolerance=1e-10)
+                        overload_tolerance=1e-10)
+        if policy == 'degree':
+            settings['beta'] = 2
         initial = [0, 1, 6]
         sim = Cascading(graph, model='local_load_sharing', initial_failures=initial,
                         seed=8, _prepare_plots=False, **settings)

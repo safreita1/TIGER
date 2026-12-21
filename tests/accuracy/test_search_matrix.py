@@ -33,7 +33,8 @@ def test_search_and_replay_matrix():
             if budget == 2 and not isolated:
                 continue
             plan = optimize(g, 'remove_edge', budget, 'diameter', direction, candidates=pool, method=method,
-                            solver=solver, spend='exact', beam_width=8, seed=13, **options)
+                            solver=solver, spend='exact', seed=13, **options,
+                            **({'beam_width': 8} if solver == 'beam' else {}))
             edges = [edge for move in plan['actions'] for edge in move['removed']]
             assert len(set(edges)) == plan['spent'] == budget
             assert score(edges) == plan['after'] == evaluate(g, plan, metrics='diameter')['scores']['diameter']

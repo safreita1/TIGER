@@ -1,5 +1,6 @@
 """Resolve edge roles consistently across TIGER's graph algorithms."""
 
+import math
 import sys
 from collections.abc import Mapping
 from numbers import Integral, Real
@@ -7,14 +8,10 @@ from numbers import Integral, Real
 import networkx as nx
 import numpy as np
 
+from graph_tiger._validation import native_number
+
 
 _ROLES = {'distance', 'strength', 'conductance', 'capacity', 'probability', 'efficiency', 'cost'}
-
-
-def native_number(value):
-    """Avoid fixed-width arithmetic when combining edge data and intervention inputs."""
-
-    return value.item() if isinstance(value, np.generic) else value
 
 
 def validate_data(data, fields):
@@ -37,6 +34,26 @@ def validate_data(data, fields):
                 result = dict(data)
             result[key] = value
     return result
+
+
+def distance_scale(weight, *graphs):
+    """Use common length units when paths or sums of reciprocal distances risk overflow."""
+    if not weight:
+        return 1.
+    n = max(len(g) for g in graphs)
+    limit = sys.float_info.max / max(1, n * n)
+    low, high = sys.float_info.max, 0.
+    for graph in graphs:
+        for _, _, data in graph.edges(data=True):
+            length = native_number(data[weight])
+            low, high = min(low, length), max(high, length)
+    if high <= limit and low >= 1 / limit:
+        return 1.
+    # Balance the largest path terms and the largest reciprocal terms.
+    scale = math.sqrt(low) * math.sqrt(high)
+    if not scale or high / scale > limit or scale / low > limit:
+        raise ValueError('distance range is too wide for paths and reciprocal sums in common units')
+    return scale
 
 
 def require_undirected(graph, operation):

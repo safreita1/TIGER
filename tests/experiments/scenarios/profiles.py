@@ -304,7 +304,8 @@ def check_capacity(graph, fields, seed):
                dict(added=[(a, c)], attributes=[{distance: 1, capacity: 2 * seats}], cost=3)]
     for solver in ['enumerate', 'beam']:
         plan = optimize(path, 'portfolio', 3, 'delivered', 'maximize', method='joint', solver=solver,
-                        beam_width=2, candidates=choices, edge_fields=dict(distance=distance, capacity=capacity),
+                        candidates=choices, edge_fields=dict(distance=distance, capacity=capacity),
+                        **({'beam_width': 2} if solver == 'beam' else {}),
                         measure_options={'delivered': dict(trips=trips)}, seed=seed)
         assert (plan['before'], plan['after']) == (seats, 3 * seats)
         assert plan['metadata']['optimal'] == (solver == 'enumerate')

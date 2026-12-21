@@ -3,6 +3,7 @@
 import networkx as nx
 
 from graph_tiger._edge_fields import require_undirected, validated_graph
+from graph_tiger._validation import _PolicyUnavailable, check_bool
 
 
 UNDIRECTED_POLICIES = {'ns_node', 'ns_line_edge'}
@@ -32,8 +33,7 @@ BETWEENNESS_POLICIES = {'ib_node', 'rb_node', 'ib_edge', 'rb_edge'}
 
 
 def policy_method(name, recalculate=False):
-    if not isinstance(recalculate, bool):
-        raise TypeError('recalculate must be a boolean')
+    check_bool(recalculate, 'recalculate')
     method = POLICIES.get(name, name)
     if recalculate:
         if method not in RECALCULATED:
@@ -42,7 +42,7 @@ def policy_method(name, recalculate=False):
     return method
 
 
-def policy_details(name, fields=None):
+def policy_details(name, fields=None, graph=None, *, attack=False, directed=False):
     method = policy_method(name)
     roles = ()
     if method in BETWEENNESS_POLICIES:
@@ -52,8 +52,30 @@ def policy_details(name, fields=None):
         roles = ('strength',)
     target = 'node' if method.endswith('_node') else 'edge'
     required = ('edge_attributes',) if fields and method.startswith(('add_edge', 'rewire_edge')) else ()
-    return dict(target=target, targets=(target,), required=required, edge_roles=roles,
-                directed=method not in UNDIRECTED_POLICIES, recalculate=method in RECALCULATED)
+    locations = {}
+    policy = ('attack' if attack else 'defend', 'simulate')
+    if attack:
+        locations['budget_rule'] = ('attack',)
+        if method in BETWEENNESS_POLICIES:
+            locations['attack_samples'] = policy
+    elif method.startswith(('add_edge', 'rewire_edge')):
+        locations['edge_attributes'] = ('evaluate', 'optimize', 'simulate')
+    if method in RECALCULATED:
+        locations['recalculate'] = policy
+    if (directed or (graph is not None and graph.is_directed())) and method in DEGREE_POLICIES | RANK_POLICIES:
+        locations['direction'] = policy
+    info = dict(target=target, targets=(target,), required=required, parameters=tuple(locations), edge_roles=roles,
+                parameter_locations=locations, directed=method not in UNDIRECTED_POLICIES, recalculate=method in RECALCULATED)
+    if graph is not None:
+        n, edges = len(graph), graph.size()
+        missing = n * (n - 1) // (1 if graph.is_directed() else 2) - edges
+        bound = n if target == 'node' else edges
+        if method.startswith('add_edge'):
+            bound = missing
+        elif method.startswith('rewire_edge') and not missing:
+            bound = 0
+        info['budget_bound'] = bound
+    return info
 
 
 def check_direction(graph, direction, total=True):
@@ -91,8 +113,11 @@ def components(graph, connectivity_kind='weak'):
 
 
 def largest_component(graph, connectivity_kind):
+    return _largest_group(graph, list(components(graph, connectivity_kind)))
+
+
+def _largest_group(graph, groups):
     # Strong components can be emitted in reverse topological order.
-    groups = list(components(graph, connectivity_kind))
     size = max(map(len, groups), default=0)
     largest = {v: group for group in groups if len(group) == size for v in group}
     return next((largest[v] for v in graph if v in largest), set())
@@ -118,8 +143,7 @@ def _connected_support(graph, key):
 
 def discovery_graph(graph, edge_fields, directed=False):
     """Check the same graph and edge roles for every capability lookup."""
-    if not isinstance(directed, bool):
-        raise TypeError('directed must be a boolean')
+    check_bool(directed, 'directed')
     if graph is None and edge_fields is not None:
         raise ValueError('edge_fields requires a graph')
     if graph is not None:
@@ -169,6 +193,6 @@ def check_policy(graph, method, fields, direction=None):
     if graph.is_directed() and method in EIGENVECTOR_POLICIES:
         if method == 'eig_line_edge':
             if not _line_connected(graph):
-                raise ValueError('directed edge eigenvector scores require a strongly connected line graph')
+                raise _PolicyUnavailable('directed edge eigenvector scores require a strongly connected line graph')
         elif not _connected_support(graph, fields.get('strength')):
-            raise ValueError('directed eigenvector scores require a strongly connected positive-strength graph')
+            raise _PolicyUnavailable('directed eigenvector scores require a strongly connected positive-strength graph')

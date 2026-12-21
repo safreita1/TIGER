@@ -124,7 +124,9 @@ def test_multistep_influence():
             if 1 in arrivals:
                 win += mass / len(arrivals) if rule == 'random' else mass * (2 not in arrivals)
         start = dict(start='competitive_cascade', message_seeds={1: [1], 2: [2], 3: [3]},
-                     probability=rates, tracked_state=1, tie_break=rule, priority=[2, 1, 3])
+                     probability=rates, tracked_state=1, tie_break=rule)
+        if rule == 'priority':
+            start['priority'] = [2, 1, 3]
         cases.append((nx.star_graph(4), start, 2, {1: 1 - win, 2: .3 * win, 3: .7 * win}))
 
     for graph, start, steps, law in cases:

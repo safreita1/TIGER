@@ -227,7 +227,7 @@ Setting node loads and capacities
 
 .. raw:: html
 
-   <p><code>initial_load</code> and <code>capacities</code> are complete node-to-value dictionaries of finite nonnegative numbers. If you omit loads, TIGER uses the original degrees or the sum of incident strengths when mapped. If you omit capacities, TIGER applies the reserve margin to the initial loads. Explicit capacities bypass this margin. Inputs are copied and restored on reset. Existing node-defense options can still increase those capacities.</p><p><code>initial_failures</code> supplies an exact initiating set instead of attack selection; an empty list means no initiating failures. This option and the supplied load/capacity mappings apply to <code>local_load_sharing</code> only. The field <code>last_transfers[(i, j)]</code> reports the completed transfers of the latest redistribution round. <code>lost_load</code> is cumulative unserved work; <code>shed_load</code> remains a backward-compatible alias, including in older CSVs and figures. Neither is a deliberate shedding control.</p>
+   <p><code>initial_load</code> and <code>capacities</code> are complete node-to-value dictionaries of finite nonnegative numbers. If you omit loads, TIGER uses the original degrees or the sum of incident strengths when mapped. If you omit capacities, TIGER applies the reserve margin to the initial loads. Omit <code>r</code> when you supply capacities. Inputs are copied and restored on reset. Existing node-defense options can still increase those capacities.</p><p><code>initial_failures</code> specifies which nodes fail initially. Omit the attack method and budget when using this option. An empty list starts with no failures. This option and the supplied load/capacity mappings apply to <code>local_load_sharing</code> only. The field <code>last_transfers[(i, j)]</code> reports the completed transfers of the latest redistribution round. <code>lost_load</code> is cumulative unserved work; <code>shed_load</code> remains a backward-compatible alias, including in older CSVs and figures. Neither is a deliberate shedding control.</p>
 
 .. _cascades-allocation-single-example:
 
@@ -253,7 +253,7 @@ One failure with three neighbors
            sim = Cascading(G.copy(), model=&quot;local_load_sharing&quot;, allocation=policy,
                            initial_load={&quot;F&quot;: demand, &quot;a&quot;: 0, &quot;b&quot;: 0, &quot;c&quot;: 0},
                            capacities={&quot;F&quot;: demand, &quot;a&quot;: 3, &quot;b&quot;: 5, &quot;c&quot;: 7},
-                           initial_failures=[&quot;F&quot;], beta=0, runs=1, steps=1)
+                           initial_failures=[&quot;F&quot;], runs=1, steps=1)
            sim.run_single_sim()
            allocations[demand, policy] = [sim.last_transfers[&quot;F&quot;, n] for n in &quot;abc&quot;]
            print(demand, policy, "to a, b and c", allocations[demand, policy])</code></pre></details><div class="vis-grid"><figure><a href="guide-results/local-allocation-single-12.svg"><img src="guide-results/local-allocation-single-12.svg" alt="12 units: enough total headroom, but equal sharing overloads a" loading="lazy"></a><figcaption>12 units: enough total headroom, but equal sharing overloads a · <a href="guide-results/local-allocation-single-12.pdf">PDF</a></figcaption></figure><figure><a href="guide-results/local-allocation-single-18.svg"><img src="guide-results/local-allocation-single-18.svg" alt="18 units: all policies assign the full load, despite insufficient headroom" loading="lazy"></a><figcaption>18 units: all policies assign the full load, despite insufficient headroom · <a href="guide-results/local-allocation-single-18.pdf">PDF</a></figcaption></figure></div><p>With 12 units, greedy gives (0,5,7) and proportional gives (2.4,4,5.6); both fit. Equal sharing gives (4,4,4), overloading a despite sufficient total headroom. The fixed-order maximum-flow solution gives (3,5,4); it is another feasible allocation, not the uniquely best one. With 18 units, greedy and maximum flow give (4,6,8), while proportional gives (3.6,6,8.4). All recipients overload for those three policies. Equal sharing gives (6,6,6), initially overloading only a and b—showing that maximizing the first-pass fit does not necessarily minimize failures.</p>
@@ -281,7 +281,7 @@ Two failures with a shared neighbor
        sim = Cascading(G.copy(), model=&quot;local_load_sharing&quot;, allocation=policy,
                        initial_load={&quot;A&quot;: 5, &quot;B&quot;: 7, &quot;U&quot;: 0, &quot;V&quot;: 0},
                        capacities={&quot;A&quot;: 5, &quot;B&quot;: 7, &quot;U&quot;: 7, &quot;V&quot;: 5},
-                       initial_failures=[&quot;A&quot;, &quot;B&quot;], beta=0, runs=1, steps=1)
+                       initial_failures=[&quot;A&quot;, &quot;B&quot;], runs=1, steps=1)
        sim.run_single_sim()
        trials[policy] = {&quot;transfers&quot;: sim.last_transfers.copy(),
                          &quot;failed&quot;: sim.failed.copy(), &quot;load&quot;: sim.load.copy(),

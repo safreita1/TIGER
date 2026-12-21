@@ -17,7 +17,7 @@ from scipy.sparse.linalg import eigsh
 
 
 from graph_tiger._direction import components
-from graph_tiger._validation import check_backend, integer
+from graph_tiger._validation import check_backend, check_bool, integer
 from graph_tiger._edge_fields import validated_graph
 
 
@@ -71,6 +71,7 @@ def automatic_gpu_threshold(operation, exact=False):
     :return: minimum node count or None to stay on the CPU
     """
 
+    check_bool(exact, 'exact')
     if operation is None:
         return 1000
     policy = _AUTO_GPU_THRESHOLDS.get(str(operation).lower(), 1000)
@@ -244,6 +245,7 @@ def select_networkx_backend(
     """
 
     check_backend(backend, min_gpu_nodes)
+    check_bool(exact, 'exact')
 
     threshold = (automatic_gpu_threshold(operation, exact=exact)
                  if min_gpu_nodes is None else min_gpu_nodes)
@@ -436,8 +438,7 @@ def select_backend(
 def _legacy_backend(backend, use_gpu):
     if use_gpu is None:
         return backend
-    if not isinstance(use_gpu, (bool, np.bool_)):
-        raise TypeError('use_gpu must be a boolean')
+    check_bool(use_gpu, 'use_gpu')
     if backend != 'cpu':
         raise ValueError('specify backend or use_gpu, not both')
     warnings.warn("use_gpu is deprecated. Use backend='cpu' or backend='gpu'.", FutureWarning, stacklevel=3)
@@ -743,6 +744,7 @@ def get_adjacency_spectrum(
         order. Dense solves can return all n modes.
     """
 
+    check_bool(eigvals_only, 'eigvals_only')
     if graph.is_directed():
         raise ValueError('symmetric spectral routines require an undirected graph')
     n = len(graph)
@@ -805,6 +807,7 @@ def get_laplacian_spectrum(
         order. Dense solves can return all n modes.
     """
 
+    check_bool(eigvals_only, 'eigvals_only')
     if graph.is_directed():
         raise ValueError('symmetric spectral routines require an undirected graph')
     n = len(graph)

@@ -15,8 +15,10 @@ score, use ``maximize={"degree": {"node": 0}}``. The equivalent
 remain available. Use distinct :doc:`labels <api-shortcuts>` to compare
 two settings of one measure. See :ref:`measure-options` for more examples.
 The starting graph supplies the reference for comparison scores.
-For delivery measures, ``metrics={"delivered": {"trips": trips}, "lost_demand": {}}``
-uses the same trip requests for both scores.
+For :ref:`delivery measures <trip-service-options>`, supply the trips
+once on any one score. For example,
+``metrics={"lost_demand": {"trips": trips}, "delivered": {}}``
+uses the same requests for both scores.
 
 Supply outages and candidate pools as collections. For example,
 ``{"remove_nodes": ["AB"]}`` removes one site named AB.
@@ -80,11 +82,13 @@ To test the same edits on changed inputs,
 pass ``{"actions": plan["actions"]}`` and supply the new experiment settings.
 TIGER cannot infer the attributes read by a custom callback.
 
-A plan from ``optimize`` supplies its edge mapping, measurement options, seed, trial
-count, aggregation rule, connectivity rule, observation scope and
-backend. With ``graph_tiger.evaluation.evaluate``, pass ``metrics`` and
-``scenarios`` again. For :ref:`automatic replay <package-replay>` use
-``import graph_tiger as tiger`` and ``tiger.evaluate(graph, plan)``.
+Both ``graph_tiger.evaluation.evaluate(graph, plan)`` and
+:ref:`tiger.evaluate(graph, plan) <package-replay>` reuse the objective,
+scenarios, reducers and settings saved by ``optimize``. Supply ``metrics`` to
+change the score. Pass ``scenarios=None`` to apply only the plan's edits,
+or supply a new timeline to replace the saved events. For example,
+``evaluate(graph, plan, metrics="largest_connected_component", scenarios=None)``
+measures the largest component before any additional outages.
 
 The plan stores the values of links it adds. If a later timeline event
 adds another link, replay uses the original ``edge_attributes`` mapping
@@ -147,6 +151,7 @@ work for any number of trials. The underlying dictionary has these fields.
   unless requested. Use ``trace=True`` for events and process outcomes,
   ``trace="metrics"`` for the :ref:`scores at each event <metric-history>`,
   or ``trace="graph"`` to keep an independent graph at each event.
+  Use ``trace="both"`` for scores and graph snapshots together.
 
 An undefined value or timeout prevents aggregation of that
 metric. A mean that includes both positive and negative infinity is
@@ -176,11 +181,15 @@ With repeated trials each case includes ``trials`` and the standard error of
 each finite mean. Set the same seed when comparing strategies. A new seed
 provides a separate evaluation.
 
+Plans retain the outages and trips supplied at selection time. Changing
+the original NumPy array or the network behind a node or edge view
+does not change those saved inputs.
+
 Finite iterators in timelines, outages, infection seeds and trip tables are
 read once per call. All trials and candidate plans use the same inputs.
 If the selection scenarios contain an iterator, ``optimize`` saves the
-materialized scenarios in ``plan['scenarios']``. Pass them to ``evaluate``
-to repeat the same disruptions. An empty iterator during replay raises
+materialized scenarios in ``plan['scenarios']``. Omit ``scenarios`` on replay
+to reuse these inputs. An empty iterator during replay raises
 an error because a consumed outage list could otherwise look like an
 intact network. Use ``[]`` for a deliberately empty list of failures.
 
@@ -188,6 +197,19 @@ A process starts on the network that exists at the ``start`` event.
 An unknown seed is an input error. If an earlier decision removes a
 required infection or influence seed, ``evaluate`` rejects that decision.
 ``optimize`` skips it and continues with the remaining candidates.
+
+The same rule applies when a decision leaves too few targets for a
+later attack or defense, or breaks a policy's connectivity requirement.
+For example, removing an interior node from a four-node path leaves one
+edge. Removing an endpoint leaves two. If a later attack needs two edges,
+only the endpoints are feasible removals.
+
+An edit can also make a later policy possible. A four-node path has
+three edges. If an attack after the decision requires four edges,
+adding one supplies the fourth target. In this case ``optimize`` reports
+``before=None`` and scores the feasible additions. If the attack comes
+first, the decision cannot help and the call raises ``ValueError``.
+Unknown method names and malformed budgets are input errors.
 
 For ``initial_state``, ``threshold``, ``initial_load`` and ``capacities``,
 you can supply a mapping for all original nodes or just the operating
@@ -205,7 +227,8 @@ of work. In that case, follow ``lost_load``.
   ``allocation``, ``beta`` and ``overload_tolerance``. The last defaults to
   zero. A positive value multiplies the larger of one and capacity in
   the overload comparison. Report ``served_load``, ``pending_load``
-  and ``lost_load``. An equal split uses degree allocation with zero beta.
+  and ``lost_load``. Only degree allocation accepts ``beta``.
+  The default exponent of zero gives an equal split.
   A failed site transfers once over its remaining links to functioning
   neighbors. Link changes before the failure affect that transfer. An
   independent link outage can also cut a pending route before the next
@@ -225,8 +248,8 @@ of work. In that case, follow ``lost_load``.
   return ``None`` when no nodes remain.
   When probabilities come from an edge field, supply that field on every
   added link. For example, use ``{'added': [(0, 3)], 'attributes': [{'p': 0.4}]}``
-  with ``edge_fields={'probability': 'p'}``. A competing message priority must list each message
-  exactly once.
+  with ``edge_fields={'probability': 'p'}``. For competing messages, supply
+  ``priority`` only with ``tie_break="priority"`` and list each message once.
 * ``lateral_movement`` accepts ``source``, ``targets``, ``credentials``,
   ``hygiene``, ``method``, ``steal`` and ``detection`` from :doc:`api-lateral`.
   Each trial reports ``reached`` and ``caught`` as zero or one.
@@ -278,9 +301,46 @@ Each explicit timeline must contain one ``decision`` event, even if the
 budget is zero or no candidates are available. Set ``at`` to require a
 particular name. See :doc:`timelines` for an example.
 
-A zero budget still checks any candidate list you supply. TIGER checks
-the form of each action up front. Whether the action can be applied
-depends on which nodes and edges are available at the decision.
+TIGER generates candidates from the network at the decision. Earlier
+events may have added a relay, opened a link or taken a site offline.
+One fixed plan must work in every scenario and trial. For example, a
+link must exist in every trial for the plan to protect it. An addition
+needs a pair available for a new link in every trial.
+
+Here a new link connects two components before the decision. Protecting
+it keeps all six pairs of nodes connected through the scheduled outage.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.Graph([(0, 1), (2, 3)])
+   events = [{"actions": [{"added": [(1, 2)]}]}, tiger.decision(),
+             {"remove_edges": [(1, 2)]}]
+   plan = tiger.optimize(graph, "protect_edge", 1, maximize="reachable_pairs", timeline=events)
+   assert plan["actions"][0]["protected_edges"] == [(1, 2)]
+   assert plan["after"] == 6
+
+Supply ``candidates`` to restrict the search. TIGER checks the form of
+each supplied action even with a zero budget. For node and edge edits,
+the candidate limit applies after checking availability at the decision.
+For example, if an earlier event already added two of four proposed
+links, only the other two count toward the limit. If the available pool
+exceeds ``max_evaluations``, TIGER raises an error. The same setting
+also limits how many plans the search can score.
+
+List each asset once per action field. On an undirected graph, reversing
+an edge repeats the same edge. A plan cannot pay twice to protect an
+asset, install a monitor at the same node or block transmission on the
+same asset. Separate capacity increments can add to the same link.
+
+A rewiring candidate accepts ``removed``, ``added`` and optional
+``attributes``. Use a portfolio for mixed actions or explicit costs.
+Greedy rewiring without a fixed candidate list updates the choices
+after each edit. A link removed in one step can be added back later.
+With ``spend="exact"``, both edits count even if they cancel. A link
+lost to an outage needs an explicit repair.
 
 All three rewiring modes accept directed graphs. A replacement
 exchanges one arc for another. A fixed-endpoint edit preserves the
@@ -339,7 +399,9 @@ name for a partial. A callable instance defaults to its class name.
   the candidate pool and constraints actually searched.
 
 The optimizer compares integer scores exactly. A change of one unit can
-matter even for a large total. For floating-point scores, differences
+matter even for a large total. When scenario scores are integers and
+their weighted mean is a whole number, TIGER keeps it as an integer.
+For floating-point scores, differences
 within a relative tolerance of ``1e-12`` count as ties. Log spanning tree
 scores also allow for rounding near zero. Ties retain candidate order.
 
@@ -401,8 +463,9 @@ Use ``action='portfolio'`` with a fixed list of dictionaries. One dictionary
 is an atomic action. A positive integer ``cost`` defaults to one. Ranked and
 greedy searches compare absolute objective changes among affordable moves.
 Joint enumeration evaluates sets in the supplied pool. Beam search keeps
-up to ``beam_width`` partial sets per step. Pruning these sets can miss a
-feasible plan. Joint ``floors`` are lower bounds on each case's trial mean.
+up to ``beam_width`` partial sets per step. Only ``method="joint"`` with
+``solver="beam"`` accepts this setting. Its default is 10. Pruning these
+sets can miss a feasible plan. Joint ``floors`` are lower bounds on each case's trial mean.
 Check ``plan["feasible"]`` before replaying the selected edits.
 
 Building and repairing links
@@ -430,6 +493,9 @@ the same mapping to study several quantities together. For example,
 adjacency matrix. See the :ref:`edge_fields options <edge-weight-roles>` and
 :ref:`how to replay a weighted plan <weighted-plans>`. Pass ``edge_attributes`` for generated additions.
 For a cost budget supply a cost field and ``budget_unit='cost'``.
+Protection and removal use the link's cost at the decision. If it
+varies across scenarios or trials, specify a fixed cost for the
+action in a portfolio.
 
 Monitoring and responding
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -447,6 +513,9 @@ completed run can only score the decisions already made.
 * An ``observe`` callback receives a graph copy. A subsequent ``policy``
   receives only that callback's return value and must return actions
   within its event's ``budget``. The observation is consumed once.
+  A policy can return a list of actions or a feasible plan. Returning
+  an infeasible or incomplete plan raises the same error as direct
+  replay. To use partial edits intentionally, return ``plan["actions"]``.
   Keep future information out of callback closures. A timeline ``actions``
   event replays committed moves without using the search decision slot.
 * Each named ``reducers`` function maps a trial's event history to a scalar.

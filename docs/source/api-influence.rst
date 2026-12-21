@@ -15,7 +15,8 @@ common threshold.
 For the voter model, assign an opinion to every node in ``initial_state``.
 For competition, give each message a disjoint set of starting sites in
 ``message_seeds``. Use ``tracked_state`` to choose which opinion or
-message to count.
+message to count. Supply a ``priority`` list only with
+``tie_break="priority"``. Include each message once in order of preference.
 
 Use :ref:`edge_fields <edge-weight-roles>` to set the transmission
 probability of each contact in an independent cascade, or the strength

@@ -13,6 +13,11 @@ omitted argument. Without a mapping, the default is 0.00208 per contact.
 The :doc:`epidemic tutorial <tutorial-epidemic>` compares current infections
 in both models at the same time.
 
+For a standalone intervention, set ``diffusion="min"`` for an attack
+or ``diffusion="max"`` for an edge defense. Choose a compatible
+``method`` and specify its budget ``k``. Omit both settings when the
+epidemic runs without an intervention. A zero budget disables it.
+
 .. raw:: html
 
    <span id="module-diffusion"></span>

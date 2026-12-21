@@ -70,7 +70,7 @@ COMMON = {
 # The package supports Python versions without type hints on these functions.
 TYPES = {
     'NetworkX graph': 'graph reference',
-    'int': ('n m k q dim size count runs steps step seed trial_seed i block_size distance_block_size '
+    'int': ('n m k q dim size count runs steps step seed trial_seed load_seed i block_size distance_block_size '
             'min_gpu_nodes max_tries swaps limit k_a k_d attack_approx hops failures budget '
             'hubs peers beam_width trials trial max_evaluations probes modes minimum_degree per_end '
             'retirement_cap case offset fa_iter'),
@@ -83,7 +83,7 @@ TYPES = {
             'which connectivity connectivity_kind edge_style node_style diffusion'),
     'mapping': ('capacities credentials edge_fields floors initial_load initial_state measure_options message_seeds numerics '
                 'positions reducers report sim_info plan kwargs options'),
-    'iterable': ('args blocked_edges blocked_nodes candidates centers communities edges excluded group groups '
+    'iterable': ('args blocked_edges blocked_nodes candidates centers communities edges excluded group groups protected '
                  'initial_failures order pairs polygon priority regimes results seeds sizes theta trips weights '
                  'demand served durations targets timeline infected'),
     'node label': 'source target node root',
@@ -287,7 +287,8 @@ def parameters(module, name, signature, fields):
         elif param.default is param.empty:
             defaults[key] = 'required'
         elif param.default is Ellipsis:
-            defaults[key] = {'probability': '0.1', 'b': '0.00208', 'c': '1', 'steps': 'up to 50'}[key]
+            defaults[key] = {'probability': '0.1', 'b': '0.00208', 'c': '1', 'steps': 'up to 50',
+                             'scenarios': 'saved scenarios', 'beam_width': '10'}[key]
         else:
             defaults[key] = repr(param.default)
     if 'kwargs' in defaults:

@@ -9,6 +9,34 @@ below before comparing results with 0.8.0.
 
 ### Experiment API
 
+* Preserve sampled cascade loads for trial replay, including on prepared graphs. Simulation discovery accepts prepared graphs.
+* Snapshot arrays and live views for saved plans. Share equivalent trip tables and avoid overflow in demand reachability, capacity allocation and weighted scenario means.
+* Restrict centrality inputs to surviving nodes and record temporary loss of directed eigenvector support as an undefined score. Accept exact betweenness settings and NumPy trace flags across experiment interfaces.
+* Apply candidate limits after checking availability, update greedy rewiring choices after each edit and reject incomplete plans returned by policies.
+* Widen numeric inputs before comparisons and arithmetic in search, measures, policies and simulations. Keep numeric node labels intact.
+* Look up policy options with `parameter_locations` and share trip settings from any demand measure.
+* Generate candidates at the decision, including new links and relays. Reject duplicate monitors and transmission blocks. Process scores start at initialization, including on replay.
+* Widen NumPy inputs before graph generation, sampling and simulation comparisons. Distinguish failed assets from disconnected survivors in attack and defense histories.
+* Report requested and applied budgets, attempts and blocked counts for standalone and timeline interventions. All six discovery functions list required and optional parameters.
+* Compare scenarios in native precision even when weights are NumPy scalars. Preferential rewiring now checks for a legal replacement before removing a link.
+* Check candidate availability and removal or protection costs at the decision. Reject repeated protection, duplicate assets within an action field and unsupported rewiring fields.
+* Named attacks report attempts and applied budgets in the trace. Use `trace="both"` for scores and graph snapshots, or plot a requested process score with any trace format.
+* Look up measure inputs with `get_measures(details=True)` under `parameters`.
+* On timelines, node defenses select additional nodes and rewiring keeps protected links. Protected assets still contribute to the rankings.
+* Include routes exactly at the detour limit across distance units. Compute efficiency in common units at extreme scales and widen NumPy capacities before sharing demand.
+* Reject conflicting local cascade triggers, explicit capacities with a reserve margin, and standalone edge attributes without an edge intervention. Existing model and budget aliases remain available.
+* Standalone defense results report `requested_budget` and `applied_budget`. TIGER warns when the horizon ends before all planned edge edits.
+* Policy details include a graph-specific budget bound. Simulation details now derive aliases from the constructors and list optional coupling inputs for all timeline processes.
+
+* Check later attacks and defenses on each candidate graph. When only the unchanged graph lacks enough targets, optimization can still find a feasible plan with `before=None`.
+* Keep protected nodes and links in recalculated rankings. An attack tries each target at most once per event. In the karate club example, random protection now retains 25.4% of the original members in the largest component after eight attempts, down from 27.9%.
+* Return `None` for epidemic and influence fractions on empty graphs. Counts remain zero.
+* Reject unknown node labels in timeline updates, inactive strategy settings and positive budgets without a policy. Simulation details list intervention parameters and aliases.
+* Recheck node thresholds after timeline edits. Reject settings for the wrong simulation model, even when passed explicitly at their default value. See `parameters` in `get_simulations(details=True)`.
+* Share trial averages across model classes, `simulate` and `evaluate`. Preserve large integer counts and avoid overflow when averaging large finite observations.
+* Both evaluation entry points replay saved objectives, reducers and scenarios. For the former module default, pass `metrics="largest_connected_component", scenarios=None`. Multiple scenarios default to a weighted mean.
+* Require Boolean flags for graph loading, plotting and numerical options. For example, pass `simple=False` to keep parallel edges. The string `"False"` raises an error.
+
 * Exclude relay endpoints from Crucitti's `original_pair_efficiency` while allowing routes through relays. Plan replay checks the edge attributes used for each competing message.
 * Skip decisions that remove a required seed before a process starts. Node maps can cover the original or operating population. Unknown seeds remain input errors.
 * Compare integer objectives exactly. Check betweenness sample counts even for zero budgets. Use `plot("process")` for the model score. Simultaneous events use event order in every trace format.

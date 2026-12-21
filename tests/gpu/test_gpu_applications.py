@@ -76,9 +76,11 @@ def test_competitive_influence_cpu_gpu_parity(tie_break):
         'model': 'competitive_cascade',
         'message_seeds': {'claim': {0}, 'correction': {1}},
         'probability': 0.3, 'tracked_state': 'correction',
-        'tie_break': tie_break, 'priority': ['correction', 'claim'],
+        'tie_break': tie_break,
         'runs': 1, 'steps': 8, 'seed': 17
     }
+    if tie_break == 'priority':
+        params['priority'] = ['correction', 'claim']
     cpu = Influence(graph, backend='cpu', **params)
     gpu = Influence(graph, backend='gpu', **params)
 

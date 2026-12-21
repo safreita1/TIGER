@@ -117,7 +117,12 @@ def test_social_replay():
 
 def test_process_comparisons():
     communities = observations('communities')
-    assert len(communities) == 84
+    study = runpy.run_path(str(folder / 'studies.py'))
+    replay = list(study['communities'](True))
+    assert len(replay) == len(communities) == 84
+    for (label, value, details), row in zip(replay, communities):
+        assert label == row['comparison'] and value == int(row['value'])
+        assert details == {key: int(row[key]) for key in ('seed', 'left', 'right')}
     assert all(int(r['left']) + int(r['right']) == int(r['value']) for r in communities)
     assert [int(r['value']) for r in communities if 'threshold' in r['comparison']] == [6, 2]
     assert [int(r['value']) for r in communities[-2:]] == [7, 6]

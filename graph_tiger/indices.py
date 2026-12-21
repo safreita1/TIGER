@@ -10,7 +10,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.linalg import eigsh, splu
 from scipy.special import logsumexp
 
-from graph_tiger._validation import check_seed, integer
+from graph_tiger._validation import check_seed, integer, native_number
 from graph_tiger._edge_fields import attribute_source, edge_changes, validated_graph
 from graph_tiger.utils import _natural_connectivity, get_adjacency_spectrum, get_laplacian, get_laplacian_spectrum
 
@@ -94,6 +94,8 @@ def resistance_bounds(graph, k, rtol=None, edge_fields=None):
     n = len(graph)
     if not integer(k) or not 2 <= k <= n:
         raise ValueError('choose two to n Laplacian modes')
+    k = int(k)
+    rtol = native_number(rtol)
     if rtol is not None and (not isinstance(rtol, Real) or not math.isfinite(rtol) or rtol < 0):
         raise ValueError('rtol must be finite and nonnegative')
     while True:
@@ -137,6 +139,7 @@ def resistance_estimates(graph, edges, probes=30, seed=None, modes=0, edge_field
     n = len(graph)
     if not integer(modes) or not 0 <= modes < n:
         raise ValueError('modes must be between zero and n-1')
+    probes, modes = int(probes), int(modes)
     index = {u: i for i, u in enumerate(graph)}
     edges = list(edges)
     u = np.array([index[a] for a, b in edges], dtype=int)

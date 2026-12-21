@@ -20,10 +20,10 @@ pool = [{'capacity': [(0, 1, 2)], 'cost': 1},
 # Enumeration checks every feasible combination. Beam search keeps two
 # partial plans at a time and may miss the optimum.
 floor = 4
-for solver in ['enumerate', 'beam']:
+for solver, settings in [('enumerate', {}), ('beam', {'beam_width': 2})]:
     plan = optimize(graph, 'portfolio', 3, 'delivered', 'maximize', method='joint',
-                    solver=solver, beam_width=2, candidates=pool, measure_options=options,
-                    edge_fields=fields, floors={'delivered': floor}, seed=29)
+                    solver=solver, candidates=pool, measure_options=options,
+                    edge_fields=fields, floors={'delivered': floor}, seed=29, **settings)
     if plan['after'] is None:
         assert floor > 6
         assert plan['stop_reason'] == ('infeasible' if solver == 'enumerate' else 'incomplete')

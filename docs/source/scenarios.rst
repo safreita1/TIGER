@@ -57,13 +57,13 @@ Use the same constraints and observation rules for every plan you compare.
   definition, ``raise`` rejects empty or disconnected states, and
   ``largest_component`` changes the observed population. Compare
   ``observed_nodes`` and ``reference_nodes`` in each trial.
-* More than one case needs ``aggregate='mean'``, ``'min'`` or ``'max'``.
-  Only the mean uses case weights. An undefined trial prevents aggregation
+* The default is the weighted mean across cases. Use ``aggregate='min'``
+  or ``'max'`` for an extreme. Only the mean uses case weights. An undefined trial prevents aggregation
   for that metric. Search requires a finite baseline and skips candidates
   with undefined or nonfinite objectives. Inspect ``status`` and
   ``metadata['skipped']``.
-* Replay on the original graph with the same node order. Pass scenarios,
-  metrics and reducers again. Reuse the same seed for matched comparisons.
+* Replay on the original graph with the same node and edge order.
+  The plan supplies the original scenarios, objective, reducers and seed.
   A selected plan fixes its edits. Named policies are recalculated.
   To check a plan with full scores, pass ``measure_options={}`` to clear
   the settings inherited from the plan. You can also :ref:`sample just

@@ -92,7 +92,20 @@ Checking required inputs
 A method can support your graph and still need more information.
 For instance, a delivery calculation needs the trips people want to
 make. All six functions accept ``details=True`` to return a dictionary
-of descriptions keyed by name.
+of descriptions keyed by name. In each description, ``required`` lists
+the inputs you must supply and ``parameters`` also includes optional
+inputs.
+
+.. code-block:: python
+   :class: example-sequence
+
+   datasets = tiger.get_datasets(details=True)
+   generators = tiger.get_generators(details=True)
+   assert "directed" in datasets["wiki_vote"]["parameters"]
+   assert "seed" in generators["SBM"]["parameters"]
+
+A measure's inputs depend on the graph and the meanings assigned to
+its edge weights.
 
 .. code-block:: python
    :class: example-sequence
@@ -102,14 +115,52 @@ of descriptions keyed by name.
    print(measures["delivered"]["edge_roles"])    # ('distance', 'capacity')
    print(measures["weighted_degree"]["target"])  # node
    print(measures["degree"]["scalar_required"])  # ('node',)
+   assert "direction" in measures["pagerank"]["parameters"]
 
-``required`` lists arguments you supply. ``edge_roles`` lists the
+PageRank accepts ``direction`` on this directed network. For weighted
+measures, pass the same ``edge_fields`` you plan to use in the calculation
+to see which ones accept a normalization bound (``weight_bound``).
+Shared settings such as ``backend`` are separate.
+
+``edge_roles`` lists the
 :ref:`edge weights <graph-weights>` a method can use. For example,
 distance determines the shortest route and capacity limits how much
 demand that route can serve. When you pass ``edge_fields``, defenses that
 add or rewire links list ``edge_attributes`` as required so new links
 receive weights. See :doc:`graph-support` for conditions that depend
 on your data or settings.
+
+For attacks and defenses, ``parameter_locations`` shows which functions
+accept each option. For example, ``budget_rule`` determines how a
+timeline attack counts blocked attempts. New link attributes belong
+to the experiment so every edit can use the same weights.
+
+.. code-block:: python
+   :class: example-sequence
+
+   attack = tiger.get_attacks(graph, details=True)["degree"]
+   defense = tiger.get_defenses(graph, details=True)["add_edge_random"]
+   assert attack["parameter_locations"]["budget_rule"] == ("attack",)
+   assert defense["parameter_locations"]["edge_attributes"] == ("evaluate", "optimize", "simulate")
+
+A policy can support a graph even when it has no targets left. With a
+graph and ``details=True``, ``budget_bound`` gives an upper bound on the
+number of targets. The directed cycle above has three arcs and three
+missing arcs.
+
+.. code-block:: python
+   :class: example-sequence
+
+   attacks = tiger.get_attacks(graph, details=True)
+   defenses = tiger.get_defenses(graph, details=True)
+   assert "attack_samples" in attacks["betweenness"]["parameters"]
+   assert "attack_samples" not in defenses["betweenness"]["parameters"]
+   assert attacks["random_edge"]["budget_bound"] == 3
+   assert defenses["add_edge_random"]["budget_bound"] == 3
+
+A bound of zero rules out a positive budget. A positive bound can
+shrink during a timeline as assets fail or receive protection. Rewiring
+also needs a suitable replacement for each link.
 
 ``tiger.measure(graph, "degree")`` returns a value for every node.
 Evaluation and optimization need a single value for each trial.
@@ -129,6 +180,8 @@ Finding simulations
 Use ``get_simulations(graph)`` for models you can run directly. To
 schedule changes while a process runs, use ``timeline=True`` to list
 the processes you can start on a :doc:`timeline <timelines>`.
+If you used ``Simulation.prepare_graph(graph)`` for repeated runs,
+you can pass that snapshot to ``get_simulations`` as well as ``simulate``.
 
 .. code-block:: python
    :class: example-sequence
@@ -139,7 +192,23 @@ the processes you can start on a :doc:`timeline <timelines>`.
    print(models["SIR"]["default_output"])           # recovered_count
    print(models["SIR"]["outcomes"])
    print(models["voter"]["required"])               # ('initial_state',)
-   print("coupled" in tiger.get_simulations(graph, timeline=True))  # True
+   print(models["linear_threshold"]["parameters"])  # ('seeds', 'threshold')
+   print(models["SIR"]["aliases"]["b"])            # transmission
+   processes = tiger.get_simulations(graph, details=True, timeline=True)
+   print("coupled" in processes)                   # True
+
+Use ``parameters`` to check which inputs a model accepts. For example,
+both linear threshold and independent cascade take initial ``seeds``.
+Only linear threshold uses ``threshold``. Where a model accepts two names
+for an input, ``aliases`` maps the shorter or older name to the preferred
+one. For example, supply either ``transmission`` or ``b`` for SIR.
+
+A standalone simulation can include an intervention. For example,
+``models["SIR"]["parameters"]`` includes ``diffusion``, ``method`` and ``k``.
+On a timeline, interventions have their own events. Use
+``processes["SIR"]["parameters"]`` for the inputs to ``tiger.start``.
+Every timeline process accepts optional ``dependencies`` or a ``solver``
+to model how the loss of one site affects others.
 
 ``default_output`` is the score a standalone simulation records with
 its default settings. Use ``metrics="process"`` in ``evaluate`` to select

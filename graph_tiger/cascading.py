@@ -5,7 +5,7 @@ from collections.abc import Mapping
 
 from graph_tiger._direction import degree_view
 from graph_tiger._edge_fields import validated_graph
-from graph_tiger._validation import nonnegative, probability
+from graph_tiger._validation import check_seed, nonnegative, probability
 from graph_tiger.service import _trips
 from graph_tiger.simulations import Simulation, _attack_budget, _simulation_options
 from graph_tiger.graphs import graph_loader
@@ -100,12 +100,13 @@ class Cascading(Simulation):
         finite nonnegative values, default intact degrees or strengths
     :param capacities: optional complete node-to-capacity mapping for local sharing;
         finite nonnegative values, default (1+r) times initial load. Explicit
-        capacities are used directly, without another redundancy multiplier.
+        capacities replace the reserve margin. Omit r when supplying capacities.
     :param trips: optional (source, target, demand) triples split across equal shortest
         paths in exact CPU Motter–Lai or Crucitti runs. Unreachable trips carry no load.
+    :param load_seed: seed for the intact load sample shared across trials when c is below graph order
     :param overload_tolerance: local overload margin scaled by max(1, capacity), zero for strict comparison
     :param initial_failures: optional iterable of initially failed nodes for local
-        sharing; replaces attack selection and its budget, including when empty
+        sharing. Omit attack and attack_budget when supplying this set, even if empty.
     :param robust_measure: measure recorded after each round. Crucitti always reports network efficiency.
     :param backend: cpu, gpu, or auto. Unweighted Motter–Lai can use nx-cugraph.
         Crucitti weighted betweenness and local allocation remain CPU operations
@@ -120,7 +121,7 @@ class Cascading(Simulation):
     @_simulation_options
     def __init__(self, graph, model='motter_lai', runs=10, steps=100, l=0.8, r=0.2,
                  beta=0, allocation='degree', initial_load=None, capacities=None,
-                 initial_failures=None, overload_tolerance=0, trips=None, **kwargs):
+                 initial_failures=None, overload_tolerance=0, trips=None, load_seed=None, **kwargs):
         if model not in self.models:
             raise ValueError('unknown cascading model')
         super().__init__(graph, runs, steps, **kwargs)
@@ -153,6 +154,7 @@ class Cascading(Simulation):
 
         self._set_options(kwargs, 'attack')
         self.validate_parameters()
+        self.load_seed = check_seed(load_seed)
 
         if self.prm['model'] == 'crucitti':
             if 'robust_measure' in kwargs and self.prm['robust_measure'] != 'network_efficiency':
@@ -252,32 +254,37 @@ class Cascading(Simulation):
         efficiency = self.edge_fields.get('efficiency') if self.prm['model'] == 'crucitti' else None
         if efficiency:
             graph = self.get_efficiency_graph(graph, self.edge_fields)
-        if (self._prepared is None or self.prm['backend'] != 'cpu' or type(self) is not Cascading
-                or self.prm['trips'] is not None):
-            return self.get_load(graph)
-
         samples = self.prm['c']
         sampled = samples is not None and samples < len(self.graph_og)
-        if sampled and self.prm['seed'] is None:
+        if self.load_seed is not None and not sampled:
+            raise ValueError('load_seed requires a sampled initial load')
+        if type(self) is not Cascading and self.load_seed is None:
+            # Custom loaders can still implement get_load(graph, edge_fields=None).
             return self.get_load(graph)
+        if sampled and self.load_seed is None:
+            self.load_seed = getattr(self._trial_seed, 'load_seed', None)
+        if sampled and self.load_seed is None:
+            self.load_seed = self.get_random_seed()
+        if (self._prepared is None or self.prm['backend'] != 'cpu' or type(self) is not Cascading
+                or self.prm['trips'] is not None or (sampled and self.prm['seed'] is None)):
+            return self.get_load(graph, seed=self.load_seed)
 
         key = (self.prm['model'], self.edge_fields.get('distance'), efficiency,
-               (samples, self.prm['seed']) if sampled else None)
+               (samples, self.load_seed) if sampled else None)
         cached = self._prepared.cascade_load
         if cached is None or cached[0] != key:
-            load = self.get_load(graph)
+            load = self.get_load(graph, seed=self.load_seed)
             self._prepared.cascade_load = (key, load.copy())
             return load
-        if sampled:
-            self.get_random_seed()  # Match the sampled centrality draw on a cache miss.
         return cached[1].copy()
 
-    def get_load(self, graph, edge_fields=None):
+    def get_load(self, graph, edge_fields=None, seed=None):
         """
         Compute unnormalized shortest-path node load.
 
         :param graph: functioning NetworkX graph
         :param edge_fields: optional distance mapping for a routing graph
+        :param seed: optional source sampling seed. Omit to draw from the current run.
         :return: dictionary mapping node labels to load
         """
 
@@ -306,7 +313,7 @@ class Cascading(Simulation):
 
         return nx.betweenness_centrality(
             graph, k=int(self.prm['c']), normalized=False, endpoints=False,
-            weight=weight, seed=self.get_random_seed(), **dispatch
+            weight=weight, seed=self.get_random_seed() if seed is None else check_seed(seed), **dispatch
         )
 
     @property
@@ -767,7 +774,6 @@ def main():
         'steps': 100,
         'seed': 1,
 
-        'l': 0.8,
         'r': 0.2,
         'c': int(0.1 * len(graph)),
 

@@ -96,7 +96,9 @@ def test_supplied_inputs_are_copied_and_reset():
     loads = {0: 2, 1: 3, 2: 4}
     capacities = {0: 4, 1: 10, 2: 8}
     original = graph.copy()
-    cascade = make_cascade(graph, loads, capacities, [0], r=5)
+    with np.testing.assert_raises_regex(ValueError, 'capacities'):
+        make_cascade(graph, loads, capacities, [0], r=5)
+    cascade = make_cascade(graph, loads, capacities, [0])
     loads[0] = 900
     capacities[1] = 900
     assert cascade.load[0] == 2

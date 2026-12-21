@@ -82,8 +82,9 @@ def test_simulation_roles():
         result = evaluate(graph, metrics='infected_count', edge_fields=fields, scenarios={'timeline': events + [{'advance': 1}]})
         assert result['scores']['infected_count'] == 3
     for model in ['linear_threshold', 'independent_cascade']:
-        sim = Influence(graph, model=model, edge_fields=fields, seeds=[0], threshold=.5,
-                        steps=3, runs=1, seed=2, _prepare_plots=False)
+        options = dict(threshold=.5) if model == 'linear_threshold' else {}
+        sim = Influence(graph, model=model, edge_fields=fields, seeds=[0], steps=3, runs=1,
+                        seed=2, _prepare_plots=False, **options)
         assert sim.run_single_sim()[-1] == 2
     with pytest.raises(ValueError):
         Diffusion(graph, edge_fields=fields, b=.3)

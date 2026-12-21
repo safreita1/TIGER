@@ -5,7 +5,7 @@ from functools import partial
 
 from graph_tiger._parallel import simulation_batches
 from graph_tiger._validation import integer, probability
-from graph_tiger.simulations import Simulation, _simulation_options
+from graph_tiger.simulations import Simulation, _DISEASE_NAMES, _simulation_options
 from graph_tiger.graphs import graph_loader
 from graph_tiger.measures import spectral_radius
 from graph_tiger.attacks import run_attack_method, get_attack_category
@@ -71,7 +71,7 @@ class Diffusion(Simulation):
     :param kwargs: see parent class Simulation for additional options
     """
 
-    _aliases = dict(Simulation._aliases, transmission='b', recovery='d', initial_fraction='c')
+    _aliases = dict(Simulation._aliases, **_DISEASE_NAMES)
     _allows_directed = True
     models = ('SIS', 'SIR')
     _batch_history = 'none'
@@ -207,6 +207,9 @@ class Diffusion(Simulation):
         if self.prm['diffusion'] not in [None, 'min', 'max']:
             raise ValueError("diffusion must be None, 'min', or 'max'")
         if self.prm['diffusion'] is None:
+            if self.prm['method'] is not None or (self.prm['k'] is not None and
+                                                  (not integer(self.prm['k']) or self.prm['k'] != 0)):
+                raise ValueError("method and k require diffusion='min' or 'max'")
             return
         if not integer(self.prm['k']) or self.prm['k'] < 0:
             raise ValueError('k must be nonnegative when diffusion is requested')

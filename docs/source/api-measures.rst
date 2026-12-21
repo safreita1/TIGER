@@ -223,6 +223,16 @@ Plans and simulations use their starting graph as the reference.
 Pass shared settings such as ``edge_fields``, ``backend`` and ``seed``
 at the top level. A measure reads only the roles it needs.
 
+For node and edge betweenness and their network averages, omit ``k``
+or use ``k=math.inf`` to include every source. A smaller integer
+samples sources. In ``alternative_betweenness``, ``k`` instead limits
+the routes per pair and must be a positive integer.
+
+``measure``, ``evaluate``, ``simulate`` and ``optimize`` check every
+measure option you supply. For example, omit ``k`` for ``reachable_pairs``
+because it never samples sources. The older ``run_measure`` interface
+still accepts its positional defaults for every measure.
+
 Invalid options
 ~~~~~~~~~~~~~~~
 
@@ -487,6 +497,13 @@ the vector sum. A zero total gives ``None``. Signed Katz inputs can
 produce negative shares or shares above one. Uniformly changing strength
 units preserves the eigenvector shares. For Katz, account for the change
 in units when choosing the attenuation parameter.
+
+When a node fails, TIGER restricts a complete initial vector (``nstart``)
+or Katz input map (``beta``) to the remaining nodes. On a directed
+network, eigenvector centrality requires strong connectivity through
+positive-strength edges. If a disruption breaks that connectivity,
+the score is undefined (``None``) until it returns. A search skips
+undefined candidates and records the count in ``metadata["skipped"]``.
 
 Service retained after failures
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
