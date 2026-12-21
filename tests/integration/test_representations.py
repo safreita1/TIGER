@@ -290,7 +290,7 @@ def test_model_representations():
 def test_label_and_weight_representations():
     for graph in (nx.path_graph(5), nx.cycle_graph(5, create_using=nx.DiGraph)):
         for label in (int, str, lambda i: ('node', i)):
-            current = nx.relabel_nodes(graph, label)
+            current = nx.relabel_nodes(graph, {node: label(node) for node in graph})
             for dtype in (int, np.uint8, np.float16):
                 nx.set_edge_attributes(current, dtype(100), 'length')
                 fields = dict(distance='length')
