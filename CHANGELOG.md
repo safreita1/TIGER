@@ -9,6 +9,17 @@ below before comparing results with 0.8.0.
 
 ### Experiment API
 
+* Check service floors and rank plans before rounding proportional shares. Apply the same service target to whole and fractional requests.
+* Preserve shared inputs across offers and save nested attributes with the selected links. Explicit numerical defaults and a decision alone keep the same search.
+* Accept scenario and influence mappings across entry points. Compare weighted threshold and support totals before rounding.
+
+* Align threshold decisions across simulations and timelines. Keep dependency weights and snapshot mapping inputs for replay.
+* Preserve link attributes in connectivity plans and EdgeRewire without letting annotations change the search.
+* Keep fractional capacity changes and service shortfalls, share indexed routes and iterators, and clarify graph type errors.
+* Preserve saved outage and trip inputs, including nested array rows. Replay accepts equal numeric attributes across storage types and still checks older plans.
+* Keep small trip shortfalls visible and compare expected counts exactly during optimization. Accept route iterators and use the same tied routes for equal edge lengths and hops.
+* Treat identical portfolio offers as separate purchases and keep cascade periods through observations. Include routes that touch a geographic outage boundary.
+* Report a clear type error when a simulation snapshot is passed to an operation that requires a NetworkX graph.
 * Preserve sampled cascade loads for trial replay, including on prepared graphs. Simulation discovery accepts prepared graphs.
 * Snapshot arrays and live views for saved plans. Share equivalent trip tables and avoid overflow in demand reachability, capacity allocation and weighted scenario means.
 * Restrict centrality inputs to surviving nodes and record temporary loss of directed eigenvector support as an undefined score. Accept exact betweenness settings and NumPy trace flags across experiment interfaces.

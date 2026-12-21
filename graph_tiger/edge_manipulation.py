@@ -8,7 +8,7 @@ from scipy import sparse
 from scipy.sparse.linalg import eigs, eigsh, LinearOperator, splu
 
 from graph_tiger._validation import _PolicyUnavailable, check_k, integer
-from graph_tiger._edge_fields import attribute_source, routing_graph, validated_graph
+from graph_tiger._edge_fields import attribute_source, route_weight, routing_graph, validated_graph
 
 
 def _validate_graph(graph, support=False):
@@ -351,14 +351,14 @@ def spectral_candidates(graph, modes=5, per_end=10, minimum_degree=2, retirement
             for v in ordered[-per_end:]:
                 if u != v and not graph.has_edge(nodes[u], nodes[v]):
                     links.add((min(u, v), max(u, v)))
-    network = routing_graph(graph)
+    network, distance = routing_graph(graph), route_weight(graph, fields)
     additions, moves, estimates = [], [], []
     for u, v in sorted(links):
         edge = (nodes[u], nodes[v])
         additions.append(edge)
         data = resolve(*edge) if fields or edge_attributes is not None else {}
         gain = data[key] if key else 1
-        route = nx.shortest_path(network, *edge, weight=fields.get('distance'))
+        route = nx.shortest_path(network, *edge, weight=distance)
         length = len(route) - 1
         for k in np.linspace(0, length - 1, min(length, retirement_cap), dtype=int):
             a, b = route[k:k + 2]

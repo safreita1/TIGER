@@ -1,12 +1,13 @@
 """Seeded outage cases for matched evaluation and optimization."""
 
+from itertools import combinations
 import math
 from numbers import Real
 from random import Random
 
 import networkx as nx
 
-from graph_tiger._edge_fields import validated_graph
+from graph_tiger._edge_fields import require_graph, validated_graph
 from graph_tiger.utils import _items
 from graph_tiger._validation import check_seed, integer, native_number, probability as valid_probability
 
@@ -19,6 +20,7 @@ def nearby_groups(graph, size, order=None):
     :return: list of disjoint vertex groups. A component can end with a smaller group.
     """
 
+    require_graph(graph)
     order = list(graph if order is None else order)
     if (not integer(size) or size < 1 or len(order) != len(graph)
             or set(order) != set(graph)):
@@ -38,17 +40,24 @@ def nearby_groups(graph, size, order=None):
 def _distance(center, line):
     """Minimum Euclidean distance to a point or a piecewise linear route."""
 
-    best = math.dist(center, line[0])
+    best = min(math.dist(center, point) for point in line)
     for a, b in zip(line, line[1:]):
+        # Traverse either orientation with the same floating-point operations.
+        if a > b:
+            a, b = b, a
         direction = [y - x for x, y in zip(a, b)]
         length = math.hypot(*direction)
-        if length:
-            unit = [d / length for d in direction]
-            offset = sum((z - x) * u for z, x, u in zip(center, a, unit))
-            if 0 < offset < length:
-                point = [x + offset * u for x, u in zip(a, unit)]
-                best = min(best, math.dist(center, point))
-            best = min(best, math.dist(center, b))
+        if not length:
+            continue
+        # Scale by a power of two to keep the direction ratios and avoid squaring the length.
+        exponent = math.frexp(length)[1]
+        base = math.ldexp(length, -exponent)
+        vectors = [(math.ldexp(d, -exponent), z - x) for d, z, x in zip(direction, center, a)]
+        offset = sum(d * r for d, r in vectors) / base
+        if 0 < offset < length:
+            # Perpendicular distance is parallelogram area divided by base (Lagrange's identity).
+            area = math.hypot(*(x * v - y * u for (x, u), (y, v) in combinations(vectors, 2)))
+            best = min(best, area / base)
     return best
 
 
@@ -100,6 +109,7 @@ def sample_failures(graph, asset='node', count=None, probability=None, weights=N
     :return: list of scenario dictionaries, one per trial, with remove_nodes or remove_edges lists
     """
 
+    require_graph(graph)
     if graph.is_multigraph() or nx.number_of_selfloops(graph) or asset not in ['node', 'edge', 'both']:
         raise ValueError('choose node or edge failures on a simple graph')
     seed = check_seed(seed)

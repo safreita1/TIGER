@@ -1,6 +1,7 @@
 """Replay graph decisions and compare outcomes on matched scenarios."""
 
-from collections.abc import Iterator, Mapping, MappingView, Set
+from array import array
+from collections.abc import Iterator, Mapping, MappingView, MutableSequence, Set
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from copy import deepcopy
 from fractions import Fraction
@@ -15,20 +16,21 @@ import networkx as nx
 import numpy as np
 
 from graph_tiger._direction import COMPONENT_SCORES, components, largest_component
-from graph_tiger._edge_fields import attribute_source, validate_data, validated_graph
+from graph_tiger._edge_fields import attribute_source, require_graph, validate_data, validated_graph
 from graph_tiger._parallel import ordered, restore_labels, trace_labels, workers
 from graph_tiger.attacks import get_attack_category, _attack_targets
 from graph_tiger.defenses import get_defense_category, run_defense_method
 from graph_tiger.edge_manipulation import _apply_edge_edit
 from graph_tiger.measures import _run_score
 from graph_tiger._metrics import DEMAND, ROUTES, labeled_measure, names, prepare, saved_options, selections
-from graph_tiger.service import _trips
+from graph_tiger.service import _routes, _trips
 from graph_tiger.simulations import (_budget_report, _check_parameters, _default_output, _fraction, _models, _process_metric,
                                      _PROCESS_OUTPUTS, _simulation_details)
 from graph_tiger.structure import _binary_connectivity
 from graph_tiger.utils import _items
-from graph_tiger._validation import (_PolicyUnavailable, check_seed, check_trace, check_trial_seed, integer,
-                                     native_number, positive, probability)
+from graph_tiger._validation import (_PolicyUnavailable, canonical_number, check_seed, check_trace, check_trial_seed,
+                                     exact_number, integer, native_number, positive, probability, reported_number,
+                                     threshold_number)
 
 
 class _Infeasible(ValueError):
@@ -45,13 +47,18 @@ def _snapshot(value, iterators=None):
         if id(value) not in iterators:
             iterators[id(value)] = (value, [_snapshot(item, iterators) for item in value])
         return iterators[id(value)][1]
-    if isinstance(value, dict):
+    if isinstance(value, Mapping) and not isinstance(value, Set):
         return {key: _snapshot(item, iterators) for key, item in value.items()}
     if isinstance(value, np.ndarray):
-        return value.copy()
+        result = value.copy()
+        if value.dtype == object:
+            for index in np.ndindex(value.shape):
+                result[index] = _snapshot(value[index], iterators)
+        return result
     if isinstance(value, (set, frozenset)):
         return value.copy()
-    if isinstance(value, (list, MappingView, Set)):
+    # array was registered as a MutableSequence in Python 3.10.
+    if isinstance(value, (MutableSequence, array, MappingView, Set)):
         return [_snapshot(item, iterators) for item in value]
     if type(value) is tuple:
         return tuple(_snapshot(item, iterators) for item in value)
@@ -69,7 +76,8 @@ def _metric_name(metric):
 def _demand_inputs(value):
     """Compare equivalent trip tables and route collections without array truth tests."""
     if isinstance(value, Mapping):
-        return {key: _demand_inputs(item) for key, item in value.items()}
+        return {key: _demand_inputs(_routes(item) if key == 'routes' and item is not None else item)
+                for key, item in value.items()}
     if isinstance(value, (list, tuple, np.ndarray)):
         return tuple(_demand_inputs(item) for item in value)
     return value
@@ -99,30 +107,35 @@ def _input_fields(cases, measure_options):
     return tuple(sorted(nodes, key=repr)), tuple(sorted(edges))
 
 
-def _fingerprint(graph, edge_fields=None, legacy=False, node_fields=(), extra_edges=()):
+def _fingerprint(graph, edge_fields=None, version=3, node_fields=(), extra_edges=()):
     """Include the traversal order used by seeded edge draws and tie breaks."""
+
+    def attribute(data, key):
+        value = data.get(key)
+        return canonical_number(value) if version >= 3 else value
 
     order = {v: i for i, v in enumerate(graph)}
     edges = [(order[u], order[v]) for u, v in graph.edges]
-    if legacy:
+    if version == 1:
         edges.sort()
     fields = edge_fields or {}
     keys = sorted(set(fields.values()) | set(extra_edges) | {fields.get('capacity', 'capacity')})
     nodes = list(graph)
-    edges = [(i, j, tuple(graph[nodes[i]][nodes[j]].get(key) for key in keys)) for i, j in edges]
+    edges = [(i, j, tuple(attribute(graph[nodes[i]][nodes[j]], key) for key in keys)) for i, j in edges]
     topology = (tuple(graph), edges)
     if node_fields:
-        topology += ([(key, [graph.nodes[v].get(key) for v in nodes]) for key in node_fields],)
+        topology += ([(key, [attribute(graph.nodes[v], key) for v in nodes]) for key in node_fields],)
     if graph.is_directed():
         topology = ('directed', topology)
-    return ('' if legacy else 'v2:') + sha256(repr(topology).encode('utf8')).hexdigest()
+    return ('' if version == 1 else f'v{version}:') + sha256(repr(topology).encode('utf8')).hexdigest()
 
 
 def _validate_graph(graph, edge_fields, scenarios, connectivity_kind, measure_options, streams):
+    require_graph(graph)
     if graph.is_multigraph() or nx.number_of_selfloops(graph):
         raise ValueError('plans require a simple graph without loops')
     components(graph, connectivity_kind)
-    if scenarios is not None and not isinstance(scenarios, (dict, Iterator)):
+    if scenarios is not None and not isinstance(scenarios, (Mapping, Iterator)):
         scenarios = list(scenarios)
     # A process and its measures can share a single stream of trips.
     scenarios, measure_options = _snapshot((scenarios, measure_options), streams)
@@ -181,7 +194,10 @@ def _update_capacity(data, fields, *, fraction=1, increment=0):
         raise ValueError('a capacity change requires an existing capacity')
     roles = fields if 'capacity' in fields else dict(fields, capacity=key)
     original = validate_data(data, roles)[key]
-    data[key] = original * native_number(fraction) + native_number(increment)
+    value = exact_number(original) * exact_number(fraction) + exact_number(increment)
+    # Keep a ratio only when converting it back to float would change the capacity.
+    rounded = reported_number(value)
+    data[key] = rounded if rounded == value else value
     validate_data(data, roles)
 
 
@@ -378,13 +394,16 @@ class _Coupling:
                     or 'target' not in rule or rule['target'] not in reference):
                 raise ValueError('invalid support rule or target')
             providers = rule.get('providers', [])
-            weights = dict(providers) if isinstance(providers, dict) else dict.fromkeys(providers, 1)
+            weights = dict(providers) if isinstance(providers, Mapping) else dict.fromkeys(providers, 1)
             minimum = native_number(rule.get('minimum', 1))
             delay = native_number(rule.get('delay', 0))
             if (not weights or len(weights) != len(providers) or rule['target'] in weights
                     or not set(weights) <= reference or not all(map(positive, weights.values()))
-                    or not positive(minimum) or minimum > math.fsum(weights.values())
-                    or not integer(delay) or delay < 0):
+                    or not positive(minimum) or not integer(delay) or delay < 0):
+                raise ValueError('invalid support providers, minimum or delay')
+            weights = {v: threshold_number(w) for v, w in weights.items()}
+            minimum = threshold_number(minimum)
+            if minimum > sum(weights.values()):
                 raise ValueError('invalid support providers, minimum or delay')
             self.rules.append((rule['target'], weights, minimum, delay))
         self.missing = [0] * len(self.rules)
@@ -394,7 +413,7 @@ class _Coupling:
     def step(self, graph, step):
         nodes, edges = set(), []
         for i, (target, weights, minimum, delay) in enumerate(self.rules):
-            supply = math.fsum(w for v, w in weights.items() if v in graph)
+            supply = sum(w for v, w in weights.items() if v in graph)
             self.missing[i] = self.missing[i] + 1 if target in graph and supply < minimum else 0
             if self.missing[i] > delay:
                 nodes.add(target)
@@ -668,7 +687,13 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                                       for _, _, d in current.edges(data=True)))
 
     def record(event, failed=(), blocked=(), failed_edges=()):
-        nonlocal detected
+        nonlocal detected, period
+        # A read-only observation cannot break an established cascade cycle.
+        if 'advance' not in event and (period or seen):
+            edits = ('actions', 'selected', 'degrade', 'degrade_nodes', 'set_nodes', 'set_edges')
+            if failed or ('decision' in event and len(actions)) or any(len(event[k]) for k in edits if k in event):
+                seen.clear()
+                period = None
         if process is not None and detected is None:
             active = getattr(process, 'infected', getattr(process, 'active', set()))
             if process.prm['model'] in ['competitive_cascade', 'voter']:
@@ -697,9 +722,6 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
                 history[-1]['scores'] = observe(current, outcomes, process is not None)
 
     for event in _timeline(case, at, bool(actions) or 'feasible' in plan):
-        if 'advance' not in event:
-            seen.clear()
-            period = None
         if 'start' in event:
             if process is not None or coupling is not None:
                 raise ValueError('only one process may be started in a timeline')
@@ -945,33 +967,38 @@ def _trials(cases, trials, seed):
 def _standard_error(samples, mean):
     """Return uncertainty only for repeated trials with finite means."""
     if len(samples) > 1 and mean is not None and math.isfinite(mean):
-        if all(integer(v) for v in samples):
+        if all(integer(v) or isinstance(v, Fraction) for v in samples):
             # Subtract the common offset before converting adjacent large counts to floats.
-            samples = [int(v) - int(samples[0]) for v in samples]
+            samples = [native_number(v) - native_number(samples[0]) for v in samples]
             mean = sum(samples) / len(samples)
         scale = math.sqrt(len(samples) * (len(samples) - 1))
         return math.hypot(*(v / scale - mean / scale for v in samples))
 
 
-def _mean(values, weights=None):
+def _mean(values, weights=None, exact=False):
     """Keep integral means exact and scale floating weights before multiplication."""
     if None in values or (math.inf in values and -math.inf in values):
         return None
     if math.inf in values or -math.inf in values:
         return math.inf if math.inf in values else -math.inf
     if min(values) == max(values):
+        if exact and isinstance(values[0], Fraction):
+            return values[0]
         return int(values[0]) if integer(values[0]) else float(values[0])
     if weights is not None and min(weights) == max(weights):
         weights = None
-    if all(integer(v) for v in values):
+    if all(integer(v) or isinstance(v, Fraction) for v in values):
+        values = [native_number(v) for v in values]
         if weights is None:
-            total, count = sum(map(int, values)), len(values)
+            total, count = sum(values), len(values)
         else:
             # Preserve exact ratios when integer counts have nonuniform scenario weights.
             weights = [int(w) if integer(w) else Fraction(*w.as_integer_ratio()) for w in weights]
-            total = sum(int(v) * w for v, w in zip(values, weights))
+            total = sum(v * w for v, w in zip(values, weights))
             count = sum(weights)
-        return total // count if total % count == 0 else float(total / count)
+        if total % count == 0:
+            return total // count
+        return Fraction(total, count) if exact else float(total / count)
     if weights is None:
         try:
             return math.fsum(values) / len(values)
@@ -1021,6 +1048,21 @@ def evaluate(graph, plan=None, metrics=None, scenarios=..., aggregate=None, at=N
     :return: dictionary with aggregate scores and individual case records
     """
 
+    report = _evaluate(graph, plan, metrics, scenarios, aggregate, at, connectivity, disconnected, measure_options,
+                       seed, backend, trials, reducers, edge_fields, edge_attributes, connectivity_kind,
+                       trace=trace, n_jobs=n_jobs, timeline=timeline, trial_seed=trial_seed)
+    records = [report] + report['cases']
+    records.extend(trial for case in report['cases'] for trial in case.get('trials', ()))
+    for record in records:
+        for name, value in record['scores'].items():
+            record['scores'][name] = reported_number(value)
+    return report
+
+
+def _evaluate(graph, plan, metrics, scenarios, aggregate, at, connectivity, disconnected, measure_options,
+              seed, backend, trials, reducers, edge_fields, edge_attributes, connectivity_kind,
+              *, trace=False, n_jobs=1, timeline=None, trial_seed=None):
+    """Keep fractional means of counts exact until search and feasibility checks finish."""
     trace = check_trace(trace)
     plan = {'actions': []} if plan is None else _snapshot(plan)
     _plan_actions(plan)
@@ -1062,7 +1104,8 @@ def evaluate(graph, plan=None, metrics=None, scenarios=..., aggregate=None, at=N
         raise ValueError('replay requires the original edge_fields')
     if 'reference' in metadata:
         reference = metadata['reference']
-        if reference != _fingerprint(graph, fields, legacy=not str(reference).startswith('v2:'),
+        version = {'v3': 3, 'v2': 2}.get(str(reference).rpartition(':')[0], 1)
+        if reference != _fingerprint(graph, fields, version=version,
                                      node_fields=metadata.get('node_fields', ()),
                                      extra_edges=metadata.get('extra_edge_fields', ())):
             raise ValueError('the plan was selected for a different reference graph, node order or edge order, or changed node inputs')
@@ -1201,7 +1244,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=..., aggregate=None, at=N
                 return {}
             last = _observations(current, graph, available, disconnected, prepared, child, backend,
                                  outcomes, fields, connectivity_kind)
-            return last[0]
+            return {name: reported_number(value) for name, value in last[0].items()}
 
         current, history, outcomes, termination, period, decision_feasible = _run(
             graph, plan, case, at, child, connectivity, backend, trace or bool(reducers), fields, edge_attributes,
@@ -1234,7 +1277,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=..., aggregate=None, at=N
             means, errors = {}, {}
             for name in runs[0]['scores']:
                 samples = [run['scores'][name] for run in runs]
-                means[name] = _mean(samples)
+                means[name] = _mean(samples, exact=True)
                 error = _standard_error(samples, means[name])
                 if error is not None:
                     errors[name] = error
@@ -1256,6 +1299,6 @@ def _aggregate(records, aggregate):
         elif len(records) == 1:
             scores[name] = values[0]
         else:
-            scores[name] = _mean(values, weights)
+            scores[name] = _mean(values, weights, exact=True)
 
     return scores

@@ -1,10 +1,12 @@
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import ListedColormap
 
-from graph_tiger._validation import native_number, positive, probability as valid_probability
+from graph_tiger._validation import (native_number, positive, probability as valid_probability, reported_number,
+                                     threshold_number)
 from graph_tiger.simulations import Simulation, _simulation_options
 from graph_tiger.utils import _items, counter_random, select_backend
 
@@ -59,11 +61,13 @@ class Influence(Simulation):
                 probability = self.edge_fields['probability']
             elif isinstance(probability, str):
                 raise ValueError('use edge_fields for edge probabilities')
+        if isinstance(probability, Mapping):
+            probability = dict(probability)
         self.prm.update({
             'model': model,
             'seeds': set() if seeds is None else set(_items(seeds, 'seeds')),
             'probability': 0.1 if probability is ... else probability,
-            'threshold': threshold,
+            'threshold': dict(threshold) if isinstance(threshold, Mapping) else threshold,
             'initial_state': None if initial_state is None else dict(initial_state),
             'message_seeds': None if message_seeds is None else {
                 message: set(_items(nodes, 'message seeds')) for message, nodes in message_seeds.items()
@@ -191,7 +195,8 @@ class Influence(Simulation):
             self._batch_edges = None
         self.sim_info = defaultdict()
         self.changed = set()
-        self.influence = dict.fromkeys(self.node_order, 0.0)
+        self.influence = dict.fromkeys(self.node_order, 0.)
+        self._received = {}
 
         model = self.prm['model']
         if model in {'independent_cascade', 'linear_threshold'}:
@@ -272,11 +277,17 @@ class Influence(Simulation):
             for target in self._targets(source):
                 if target in self.active:
                     continue
-                self.influence[target] += self._strength(source, target)
+                # A timeline can change links after the source has contributed.
+                total = self._received.get(target)
+                if total is None:
+                    total = threshold_number(self.influence[target])
+                self._received[target] = total + threshold_number(self._strength(source, target))
+                self.influence[target] = reported_number(self._received[target])
 
         activated = {
             node for node in self.node_order
-            if node not in self.active and self.influence[node] >= self._threshold(node)
+            if node not in self.active
+            and self._received.get(node, self.influence[node]) >= threshold_number(self._threshold(node))
         }
         self.active.update(activated)
         self.frontier = activated
@@ -386,7 +397,7 @@ class Influence(Simulation):
         targets = xp.asarray(targets_host, dtype=xp.int64)
         active = xp.asarray([node in self.active for node in self.node_order], dtype=xp.bool_)
         frontier = xp.asarray([node in self.frontier for node in self.node_order], dtype=xp.bool_)
-        influence = xp.asarray([self.influence[node] for node in self.node_order])
+        influence = xp.asarray([self.influence[node] for node in self.node_order], dtype=xp.float64)
 
         if self.prm['model'] == 'independent_cascade':
             probabilities = xp.asarray([
@@ -395,10 +406,10 @@ class Influence(Simulation):
         else:
             weights = xp.asarray([
                 self._strength(source, target) for source, target in edges
-            ])
+            ], dtype=xp.float64)
             thresholds = xp.asarray([
                 self._threshold(node) for node in self.node_order
-            ])
+            ], dtype=xp.float64)
 
         self.track_simulation(0)
         for step in range(self.prm['steps']):
@@ -414,7 +425,21 @@ class Influence(Simulation):
                 contribution = xp.zeros(len(self.node_order), dtype=xp.float64)
                 xp.add.at(contribution, targets, weights * frontier[sources])
                 influence = influence + contribution
-                activated = ~active & (influence >= thresholds)
+                activated = ~active & (contribution > 0) & (influence >= thresholds)
+                if 'strength' in self.edge_fields:
+                    # The static graph lets us recheck just the borderline sums from active
+                    # neighbors. The error bound selects sums to recompute, never activations.
+                    near = xp.abs(influence - thresholds) <= thresholds * (len(active) * np.finfo(float).eps)
+                    indices = xp.flatnonzero(~active & (contribution > 0) & near)
+                    if indices.size:
+                        previous = xp.asnumpy(active) if selected == 'gpu' else active
+                        incoming = self.graph.pred if self.graph.is_directed() else self.graph.adj
+                        for i in indices.tolist():
+                            node = self.node_order[i]
+                            total = sum(threshold_number(self._strength(v, node)) for v in incoming[node]
+                                        if previous[self.node_index[v]])
+                            influence[i] = reported_number(total)
+                            activated[i] = total >= threshold_number(self._threshold(node))
 
             active = active | activated
             frontier = activated

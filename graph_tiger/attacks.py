@@ -74,8 +74,8 @@ def _attack_targets(graph, method, k, approx=None, seed=None, backend='cpu', min
     seed = check_seed(seed)
     k = check_k(k)
     k = int(k)
-    _check_attack_samples(graph, method, approx)
     graph, fields = validated_graph(graph, edge_fields)
+    _check_attack_samples(graph, method, approx)
     if unweighted:
         fields = {}
     check_policy(graph, method, fields, direction)

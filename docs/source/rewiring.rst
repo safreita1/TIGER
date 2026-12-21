@@ -23,6 +23,12 @@ For a targeted improvement, TIGER’s
 :doc:`EdgeRewire search <research-edgerewire>` checks algebraic
 connectivity after each accepted swap.
 
+For a fixed swap budget, EdgeRewire uses the same search whenever all
+existing and proposed links have the same conductance. Descriptive labels
+and capacity values stay on the new links without changing the ranking.
+Different conductances change the gain from a swap. A cost budget can
+also change which swaps are affordable.
+
 Choosing a link to move
 -----------------------
 

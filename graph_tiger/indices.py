@@ -11,7 +11,7 @@ from scipy.sparse.linalg import eigsh, splu
 from scipy.special import logsumexp
 
 from graph_tiger._validation import check_seed, integer, native_number
-from graph_tiger._edge_fields import attribute_source, edge_changes, validated_graph
+from graph_tiger._edge_fields import attribute_source, edge_changes, require_graph, validated_graph
 from graph_tiger.utils import _natural_connectivity, get_adjacency_spectrum, get_laplacian, get_laplacian_spectrum
 
 
@@ -27,6 +27,7 @@ def cut_indices(graph, limit=16, edge_fields=None):
         vertex_tenacity
     """
 
+    require_graph(graph)
     n = len(graph)
     if graph.is_multigraph() or graph.is_directed() or not integer(limit) or not 1 <= n <= limit:
         raise ValueError('cut indices require a nonempty simple undirected graph within the size limit')
@@ -57,6 +58,7 @@ def natural_bounds(graph, k, edge_fields=None):
     :return: pair of lower and upper natural connectivity bounds, equal for the full spectrum
     """
 
+    require_graph(graph)
     if graph.is_directed() or not integer(k) or not 1 <= k <= len(graph):
         raise ValueError('choose one to n modes of an undirected graph')
     values = np.sort(get_adjacency_spectrum(graph, k=k, edge_fields=edge_fields, which='LA', eigvals_only=True))[-k:]
@@ -69,6 +71,7 @@ def natural_bounds(graph, k, edge_fields=None):
 
 
 def _check_resistance_graph(graph):
+    require_graph(graph)
     if (graph.is_directed() or graph.is_multigraph() or len(graph) < 2 or not nx.is_connected(graph)
             or nx.number_of_selfloops(graph)):
         raise ValueError('resistance calculations require a connected simple graph with at least two nodes')

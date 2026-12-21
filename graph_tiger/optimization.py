@@ -1,6 +1,7 @@
 """Bounded searches over graph interventions scored by the public evaluator."""
 
 from collections.abc import Mapping
+from fractions import Fraction
 from itertools import combinations, islice, permutations
 import math
 import warnings
@@ -12,15 +13,16 @@ import numpy as np
 from graph_tiger._direction import COMPONENT_SCORES
 from graph_tiger._edge_fields import attribute_source, edge_changes, validate_data
 from graph_tiger._parallel import ordered, workers
-from graph_tiger.evaluation import (evaluate, _apply, _check_action, _fingerprint, _Infeasible, _metric_name, _input_fields,
+from graph_tiger.evaluation import (_evaluate, _apply, _check_action, _fingerprint, _Infeasible, _metric_name, _input_fields,
                                     _duplicates, _run, _scenarios, _snapshot, _timeline, _trials, _validate_graph)
 from graph_tiger.edge_manipulation import _verified_swaps, _trial_swap, _fiedler, _swap_filter
+from graph_tiger.service import _target_fraction
 from graph_tiger.simulations import _process_metric
 from graph_tiger.utils import _items, _natural_connectivity, get_laplacian
 from graph_tiger.indices import resistance_estimates, _low_rank_scores
 from graph_tiger.measures import _validate_references, _normalized
 from graph_tiger._metrics import EDGE_MONOTONICITY, labeled_measure, resolve as resolve_measure, selections
-from graph_tiger._validation import check_seed, finite, integer, native_number
+from graph_tiger._validation import check_seed, finite, integer, native_number, reported_number
 
 
 class OptimizationWarning(UserWarning):
@@ -247,7 +249,7 @@ def _sets(pool, budget, cost, scores, sign, exact, width, limit, edge_key):
 
 def _tied(left, right, abs_tol):
     """Preserve exact count differences even beyond floating-point precision."""
-    if integer(left) and integer(right):
+    if (integer(left) or isinstance(left, Fraction)) and (integer(right) or isinstance(right, Fraction)):
         return left == right
     return math.isclose(left, right, rel_tol=1e-12, abs_tol=abs_tol)
 
@@ -396,8 +398,11 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     # Validate the decision even when the search never proposes an edit.
     cases = [scenarios] if isinstance(scenarios, dict) else scenarios or []
     prefixes = []
+    static = True
     for case in cases:
         events = _timeline(case, at, True)
+        if len(events) > 1:
+            static = False
         slot = next(i for i, event in enumerate(events) if 'decision' in event)
         prefixes.append({'timeline': events[:slot + 1]})
     delayed = any(len(case['timeline']) > 1 for case in prefixes)
@@ -504,7 +509,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             raise ValueError('dense screening is limited to 2000 nodes')
 
     if candidates is not None:
-        candidates = (_snapshot(item) for item in _items(candidates, 'candidates'))
+        candidates = (_snapshot(item, streams) for item in _items(candidates, 'candidates'))
     if floors:
         limits = {_process_metric(key, cases, measure_options, reducers): native_number(value)
                   for key, value in floors.items()}
@@ -544,14 +549,14 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         metadata['reducers'] = dict(reducers)
     # A timeline can add links independently of the chosen actions.
     if scenarios is not None and edge_attributes is not None:
-        metadata['edge_attributes'] = _snapshot(edge_attributes)
+        metadata['edge_attributes'] = _snapshot(edge_attributes, streams)
 
     def assess(item):
         _, actions = item
         if actions is None:
             return None, False, False
         try:
-            report = evaluate(graph, {'actions': actions}, **options)
+            report = _evaluate(graph, {'actions': actions}, **options)
         except _Infeasible:
             return None, False, False
         feasible = True
@@ -562,7 +567,11 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             values = [case['scores'][key] for case in report['cases']]
             if None in values:
                 return (value if not actions else None), False, True
-            if min(values) < floor:
+            minimum = min(values)
+            # Preserve exact equality when the capacity itself supplied the floating target.
+            if minimum != floor and (measure_options or {}).get(key, {}).get('measure', key) == 'delivery_fraction':
+                floor = _target_fraction(floor)
+            if minimum < floor:
                 feasible = False
         if actions and not feasible:
             return None, False, False
@@ -644,6 +653,15 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 and all(u in current and v in current and not current.has_edge(u, v)
                         and edge_key((u, v)) not in unavailable for u, v in move.get('added', [])))
 
+    def prepare_links(move):
+        added = move.get('added', [])
+        if len(added) and resolve is not None and 'attributes' not in move:
+            move['attributes'] = [resolve(u, v) for u, v in added]
+        if 'attributes' in move:
+            move['attributes'] = [validate_data(data, fields) for data in move['attributes']]
+            for data in move['attributes']:
+                check_bounds(data)
+
     fixed = None
 
     def pool_for(current):
@@ -658,16 +676,10 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 raise ValueError('candidate pool exceeds max_evaluations, restrict candidates')
             pool.append(move)
         for move in pool:
-            added = move.get('added', [])
-            if len(added) and (fields or edge_attributes is not None) and 'attributes' not in move:
-                move['attributes'] = [resolve(u, v) for u, v in added]
-            if 'attributes' in move:
-                move['attributes'] = [validate_data(data, fields) for data in move['attributes']]
-                for data in move['attributes']:
-                    check_bounds(data)
+            prepare_links(move)
             if priced:
                 key = fields['cost']
-                if added:
+                if len(move.get('added', [])):
                     move['cost'] = sum(data[key] for data in move['attributes'])
                 elif size:
                     u, v = (move.get('removed') or move['protected_edges'])[0]
@@ -718,8 +730,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
 
     # Only a fixed graph and a feasible baseline admit this proof. A timeline
     # can change the population, the failure process or the edge attributes.
-    direct = (scenarios is None and not floors and not reducers and not priced and
-              disconnected == 'by_measure' and not numerics and method not in ('miobi', 'edgerewire'))
+    direct = (static and not floors and not reducers and not priced and disconnected == 'by_measure'
+              and screen is None and not low_rank and method not in ('miobi', 'edgerewire'))
     explanation = shortcut = None
     if direct and budget and spend == 'up_to' and metadata['baseline_feasible']:
         explanation = _monotonicity(action, kernel, direction, objective_options)
@@ -730,12 +742,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         if first is None:
             explanation = None
         elif candidates is None and action == 'add_edge' and resolve is not None:
-            if callable(edge_attributes):
-                pool_for(graph)
-            else:
-                check_bounds(resolve(*first['added'][0]))
-    if (direct and not explanation and connectivity == 'require' and candidates is None and isinstance(kernel, str)
-            and (action != 'add_edge' or resolve is None)):
+            check_bounds(resolve(*first['added'][0]))
+    if direct and not explanation and connectivity == 'require' and candidates is None and isinstance(kernel, str):
         shortcut = _connectivity_plan(graph, action, budget, spend == 'exact', metadata['baseline_feasible'],
                                       connectivity_kind, kernel, objective_options)
     if explanation:
@@ -746,6 +754,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         reason, selected = shortcut
         if selected:
             move = selected[0]
+            prepare_links(move)
             spent = len(move.get('added', move.get('removed')))
             move['cost'] = spent
             best = score(selected)
@@ -756,6 +765,26 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         metadata['connectivity'] = 'require'
         options['connectivity'] = 'require'
         index = {u: i for i, u in enumerate(current)}
+
+        def swap_unit():
+            # Uniform conductance scales every eigenvalue by the same factor.
+            if priced:
+                return None
+            key = fields.get('conductance')
+            if not key:
+                return 1
+            unit = next(iter(current.edges(data=True)))[2][key]
+            if any(data[key] != unit for _, _, data in current.edges(data=True)):
+                return None
+            if callable(edge_attributes):
+                # A callback can assign different conductances to different replacements.
+                for move in _pool(current, action, mode, None):
+                    if any(resolve(u, v)[key] != unit for u, v in move['added']):
+                        return None
+            elif not isinstance(edge_attributes, Mapping) or edge_attributes.get(key) != unit:
+                return None
+            return unit
+
         def weighted_swaps():
             # The unit-edge pruning bounds do not apply to heterogeneous swaps.
             def gain(move):
@@ -774,12 +803,13 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             if len(current) < 4:
                 reason = 'shortlist_exhausted'
                 break
-            weighted = bool(fields) or edge_attributes is not None
-            proposals = weighted_swaps() if weighted else _verified_swaps(current, q)
+            unit = swap_unit()
+            proposals = weighted_swaps() if unit is None else _verified_swaps(current, q)
+            unweighted = matrix if unit in (None, 1) else matrix / unit
             check = None
             rejected = 0
             for move, estimate in proposals:
-                if weighted:
+                if unit is None:
                     if move.get('cost', cost) > budget - spent:
                         continue
                     candidate = current.copy()
@@ -795,11 +825,14 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                     if leaves >= 2:
                         continue
                     if rejected == 20 and len(current) > 100 and current.size() < 3 * len(current):
-                        check = _swap_filter(matrix, index, best)
+                        check = _swap_filter(unweighted, index, best / unit)
                     rejected += 1
                     if check is not None and not check(move):
                         continue
-                    trial = _trial_swap(matrix, index, move, q, best)
+                    trial = _trial_swap(unweighted, index, move, q, best / unit)
+                    if trial is not None and unit != 1:
+                        trial = trial * unit
+                        estimate *= unit
                 if trial is None:
                     continue
                 if metadata['evaluations'] >= max_evaluations:
@@ -808,6 +841,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 value, vector = _fiedler(trial, best, require_simple=False)
                 if improves(value):
                     matrix, q = trial, vector
+                    if unit is not None:
+                        prepare_links(move)
                     _apply(current, [move], 'require', (set(), set()), {}, fields)
                     metadata['gains'].append({'estimated': estimate, 'verified': value - best})
                     selected.append(move)
@@ -859,7 +894,9 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 if step and (candidates is not None or action.startswith('protect_')):
                     pool = [move for move in pool if _combine(selected + [move], edge_key) is not None]
                 if priced or action == 'portfolio':
-                    pool = [move for move in pool if move not in selected and move['cost'] <= budget - spent]
+                    # Distinct offers can have identical contents or contain NumPy arrays.
+                    used = {id(move) for move in selected}
+                    pool = [move for move in pool if id(move) not in used and move['cost'] <= budget - spent]
                 if method == 'miobi' and pool:
                     pool = _miobi(current, pool, direction, screen['keep'], fields)
                 elif screen and screen['method'] == 'probes' and pool:
@@ -930,8 +967,9 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     best, feasible, reason = _feasibility(best, spent, budget, spend, reason, metadata)
     for move in selected:
         move['cost'] = spent if method == 'joint' else move.get('cost', cost)
-    plan = {'actions': selected, 'before': before, 'after': best, 'feasible': feasible, 'spent': spent,
-            'remaining': budget - spent, 'stop_reason': reason, 'metadata': metadata}
+    plan = {'actions': _snapshot(selected, streams), 'before': reported_number(before), 'after': reported_number(best),
+            'feasible': feasible, 'spent': spent, 'remaining': budget - spent, 'stop_reason': reason,
+            'metadata': metadata}
     if scenarios is not None:
         plan['scenarios'] = scenarios
     return plan

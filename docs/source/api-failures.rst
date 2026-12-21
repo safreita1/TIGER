@@ -11,7 +11,9 @@ locations see :doc:`tutorial-exposure`.
 Failure samples
 ---------------
 
-Choose one sampling rule for ``sample_failures``. Use ``count`` for
+Pass the original NetworkX graph to ``sample_failures``. Prepared
+snapshots are for :doc:`repeated simulations <api-simulations>`.
+Choose one sampling rule. Use ``count`` for
 a fixed number of outages, ``probability`` for independent failures
 or ``regimes`` to draw a shared risk level for each trial.
 
@@ -23,7 +25,10 @@ If ``risk`` maps node labels to probabilities, use
 For a :doc:`geographic outage <hazards>`, supply ``positions`` for
 every site. Add ``centers`` with either a ``radius`` or a distance
 function (``hazard``), or give a ``polygon`` on its own. Use the same
-coordinate units throughout.
+coordinate units throughout. With ``edge_location="route"``, a link
+is exposed if any part of its route touches or enters the disk.
+A radius of zero includes a route that passes through the center.
+Reversing the route leaves its exposure unchanged.
 
 For individual links, set ``asset="edge"``. A mapped ``probability`` gives
 each link its own independent chance of failure. With a fixed ``count``,

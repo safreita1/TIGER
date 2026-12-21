@@ -35,7 +35,9 @@ surviving node in graph order among the tied components.
 
 To reuse a graph across runs, call ``prepare_graph``
 (for example, ``Diffusion.prepare_graph(graph)``) and pass the result to
-the constructor. The :doc:`parallel simulation tutorial <tutorial-workers>`
+the constructor, ``tiger.simulate`` or ``tiger.get_simulations``. Use the
+original NetworkX graph for measures, attacks, defenses, evaluation and
+optimization. The :doc:`parallel simulation tutorial <tutorial-workers>`
 checks that the results agree across worker counts.
 
 Use ``recalculate=True`` to update a :ref:`degree or betweenness

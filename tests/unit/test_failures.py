@@ -61,7 +61,24 @@ def test_midpoint_outages():
         assert cases == [{'remove_edges': [(0, 1)]}]
 
 
+def test_route_boundary():
+    graph = nx.path_graph(2)
+    for target, center, radius in [((2, 2), (1, 1), 0), ((6, 8), (-1, 2), 2),
+                                   ((2, 2, 2), (1, 1, 1), 0), ((6e-200, 8e-200), (-1e-200, 2e-200), 2e-200)]:
+        origin = (0,) * len(target)
+        for points in [(origin, target), (target, origin)]:
+            settings = dict(asset='edge', edge_location='route', positions=dict(enumerate(points)),
+                            centers=[center], seed=1)
+            case, = sample_failures(graph, radius=radius, **settings)
+            assert case['remove_edges'] == [(0, 1)]
+            assert evaluate(graph, scenarios=case, metrics='reachable_pairs')['scores']['reachable_pairs'] == 0
+            if radius:
+                case, = sample_failures(graph, radius=np.nextafter(radius, 0.), **settings)
+                assert case['remove_edges'] == []
+
+
 def main():
+    test_route_boundary()
     test_midpoint_outages()
     test_outage_weights_are_relative()
     test_probability_vectors_match_the_sampling_units()

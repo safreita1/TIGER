@@ -56,6 +56,11 @@ def distance_scale(weight, *graphs):
     return scale
 
 
+def require_graph(graph):
+    if not isinstance(graph, nx.Graph):
+        raise TypeError('graph must be a NetworkX graph')
+
+
 def require_undirected(graph, operation):
     """Reject a one-way input before any undirected calculation or early return."""
     if graph.is_directed():
@@ -77,6 +82,7 @@ def field_names(edge_fields):
 def validated_graph(graph, edge_fields):
     """Validate the role mapping, copying the graph only if scalar types need widening."""
 
+    require_graph(graph)
     fields = field_names(edge_fields)
     result = graph
     if fields:
@@ -100,6 +106,17 @@ def routing_graph(graph):
     ordered.add_edges_from((u, v, graph[u][v]) for u in graph for v in sorted(graph[u], key=rank.get)
                            if directed or rank[u] <= rank[v])
     return ordered
+
+
+def route_weight(graph, fields):
+    """Uniform distances are equivalent to hops, including at a tied route cutoff."""
+    distance = fields.get('distance')
+    if distance:
+        lengths = (data[distance] for _, _, data in graph.edges(data=True))
+        first = next(lengths, None)
+        if all(length == first for length in lengths):
+            return None
+    return distance
 
 
 def attribute_source(edge_attributes, fields, directed=False):

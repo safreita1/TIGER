@@ -2,7 +2,7 @@
 
 import networkx as nx
 
-from graph_tiger._edge_fields import require_undirected, validated_graph
+from graph_tiger._edge_fields import require_graph, require_undirected, validated_graph
 from graph_tiger._validation import _PolicyUnavailable, check_bool
 
 
@@ -147,6 +147,7 @@ def discovery_graph(graph, edge_fields, directed=False):
     if graph is None and edge_fields is not None:
         raise ValueError('edge_fields requires a graph')
     if graph is not None:
+        require_graph(graph)
         if graph.is_multigraph() or nx.number_of_selfloops(graph):
             raise ValueError('lookup requires a simple graph without loops')
         graph, fields = validated_graph(graph, edge_fields)

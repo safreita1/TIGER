@@ -400,8 +400,10 @@ def check_search(g, graphs, action, budget, methods, **options):
                 count += 1
                 if expected is None:
                     assert plan['after'] is None and not plan['metadata']['optimal'], context
-                    # Deletion cannot join components, even for a heuristic.
-                    proven = not graphs and (method == 'joint' or action == 'remove_edge')
+                    # Removing an edge cannot join components. Each added arc can join
+                    # at most two weak components, even when strong connectivity is required.
+                    too_few = action == 'add_edge' and budget < len(groups(g, 'weak')) - 1
+                    proven = not graphs and (method == 'joint' or action == 'remove_edge' or too_few)
                     assert plan['feasible'] is (False if proven else None), context
                     continue
                 value = evaluate(g, plan, metrics=name)['scores'][name]

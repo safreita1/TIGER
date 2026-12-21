@@ -56,7 +56,7 @@ def network(index):
 
 
 def reference(graph, fields):
-    """Compute the full scores for a connected, non-bipartite fixture."""
+    """Compute full scores for a connected fixture, including after edits."""
     n = len(graph)
     distance = fields.get('distance')
     strength = fields.get('strength')
@@ -65,9 +65,11 @@ def reference(graph, fields):
     matrix = nx.to_numpy_array(graph, weight=fields.get('conductance'))
     lap = np.diag(matrix.sum(axis=1)) - matrix
     values, vectors = np.linalg.eigh(adjacency)
-    odd = np.diag(sinhm(adjacency))
-    errors = np.log10(abs(vectors[:, -1]) / np.sqrt(odd / np.sinh(values[-1])))
-    scaling = np.sqrt(np.mean(errors ** 2))
+    scaling = None
+    if not nx.is_bipartite(graph):
+        odd = np.diag(sinhm(adjacency))
+        errors = np.log10(abs(vectors[:, -1]) / np.sqrt(odd / np.sinh(values[-1])))
+        scaling = np.sqrt(np.mean(errors ** 2))
     nodes = nx.betweenness_centrality(graph, weight=distance, normalized=False)
     edges = nx.edge_betweenness_centrality(graph, weight=distance, normalized=False)
     return dict(node_connectivity=nx.node_connectivity(graph), edge_connectivity=nx.edge_connectivity(graph),

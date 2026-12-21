@@ -50,8 +50,12 @@ support in round three.
 
 All rules read the operating sites at the beginning of a round. Failures
 take effect together at its end. A rule needs one live provider by default.
-Set ``minimum`` to the required count, or pass a provider-to-supply dictionary
-and a minimum total. Every rule on the same target must hold. A full round
+List the providers to count each one equally. For unequal contributions,
+map each provider to its supply and set ``minimum`` to the required total.
+A supply equal to the minimum is sufficient. TIGER compares the sum of
+the providers' contributions with the minimum before rounding. This
+keeps a fractional shortfall visible even when the total is large.
+Every rule on the same target must hold. A full round
 with enough supply resets the delay. Restoration requires a repair action.
 Protection blocks explicit outages. It does not supply missing inputs.
 

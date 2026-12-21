@@ -128,6 +128,31 @@ infinite value. To generate the same file locally, run
 
    python -c "from tests.accuracy.test_graph_support import write_audit; write_audit('graph-support.csv')"
 
+Checking combinations and regressions
+-------------------------------------
+
+Two equivalent descriptions of an experiment should lead to the same
+decision. For example, changing the units of demand and capacity together
+should preserve the chosen upgrade. The pull request tests check these
+relationships against small networks with independently calculated answers.
+
+The nightly run covers every four-way combination of the threshold
+experiment settings and adds random networks. The first argument is the
+number of extra draws. Supply the seed from the job log to repeat a run.
+
+.. code-block:: console
+
+   python -m tests.accuracy.test_interactions 256 17
+
+A weekly check introduces one deliberate error at a time in a temporary
+copy of TIGER. It first checks that the original tests pass, then runs the
+test responsible for detecting each change. If the test still passes,
+the job reports the change for review.
+
+.. code-block:: console
+
+   python -m tests.regression.mutations
+
 Checking the documentation
 --------------------------
 

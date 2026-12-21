@@ -28,14 +28,26 @@ For ``retained_efficiency``, ``detour_fraction`` or
 as ``reference``. Plans supply it automatically. Use ``delivery`` for
 the routes themselves and ``service_over_time`` for a series of observations.
 
-Two shortest routes can have different capacities. For automatic routes,
-TIGER visits neighbors in graph node order to break ties, even if edges
-were added in a different order. To specify a preferred route and backups,
-pass ``routes`` in priority order for each trip. The first available route
-carries the demand. Capacities must be finite, nonnegative numbers.
-For integer requests and limits, TIGER combines proportional shares
-before rounding fractional results. Use ``lost_demand`` to check for
-small shortages that a rounded fraction can hide.
+Two equally short routes can have different capacities. For automatic
+routes, TIGER visits neighbors in node order. If every link has the same
+length, counting hops and using that length select the same route.
+This rule also applies to alternative paths and their betweenness scores.
+
+To choose the route yourself, supply ``routes`` in trip order as a list,
+a finite iterator or a mapping keyed by trip index starting at zero.
+For each trip, list the preferred route first, followed by any backups.
+The first available route carries the demand. A mapping must contain
+exactly one entry per trip, with consecutive integer keys from zero.
+A list and a mapping with the same routes in trip order can share
+settings across measures. A finite iterator shared by several trips
+is read once and reused.
+
+Capacities must be finite and nonnegative. TIGER combines proportional
+shares before rounding, including when trips mix whole and fractional
+requests. The optimizer compares those shares with the required minimum
+and ranks plans before converting the results to display values.
+Use ``lost_demand`` to sum individual trip shortfalls.
+Subtracting two rounded network totals can hide a small unmet request.
 
 When calling ``delivery`` directly, pass the trip list as the second
 argument. On the line 0–1–2, five people want to travel from 0 to 2.
@@ -154,6 +166,16 @@ one of three hours. Six requests went unserved in the first interval
 and two in the second, giving an unmet share of 8/20.
 If the target is never reached, ``recovery_time`` and ``recovery_ratio``
 are both ``None``. The ratio also requires a deadline.
+
+The target is inclusive. Serving 5 of 6 requests or 2.5 of 3 meets
+``target=5 / 6``. TIGER compares amounts before rounding the reported
+fraction, so even one missing unit falls short of full service.
+
+For a floating target, equality with the supplied decimal or its
+corresponding simple fraction is sufficient. TIGER recognizes a
+fraction only if its denominator is at most one million and it rounds
+to the same float. This rule also applies to ``delivery_fraction`` floors.
+Use ``fractions.Fraction`` to specify an exact ratio directly.
 
 .. py:module:: graph_tiger.service
 

@@ -25,6 +25,15 @@ def test_graphml_round_trip():
             assert actual == pytest.approx(expected, abs=1e-8, rel=1e-7), index
 
 
+def test_bipartite_reference():
+    # A swap can remove the last odd cycle. Other scores remain available.
+    graph = nx.cycle_graph(6)
+    with np.errstate(divide='raise', invalid='raise'):
+        scores = reference(graph, {})
+    assert scores['spectral_scaling'] is scores['generalized_robustness_index'] is None
+    assert math.isclose(scores['algebraic_connectivity'], 1)
+
+
 def test_invalid_fields_before_scoring():
     graph, fields, _ = network(0)
     u, v = next(iter(graph.edges))
@@ -113,6 +122,7 @@ def test_complete_profile():
 
 def main():
     test_graphml_round_trip()
+    test_bipartite_reference()
     test_invalid_fields_before_scoring()
     test_weighted_timelines()
     test_complete_profile()

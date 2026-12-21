@@ -67,16 +67,15 @@ Two settings determine what happens when a change splits the graph.
 
 Replay the plan on the same reference graph with the same node and
 edge order. A seeded attack can select a different link if the links
-were loaded in a different order. New plans check both orders. Older
-plans can only check the topology and node order. If a saved plan used
-a former name for a measure variant, replay applies the corresponding
-options and keeps the original result label.
+were loaded in a different order. Replay checks node labels, traversal
+order and the attributes used by the plan, including node capacities
+and thresholds. For example, ``probability={1: "red", 2: "blue"}`` in a
+competitive cascade makes replay check both ``red`` and ``blue`` on every edge.
 
-New plans also check node capacities, linear thresholds and the edge
-attributes that set each message's transmission probability in a competitive
-cascade. For example, ``probability={1: "red", 2: "blue"}`` makes replay
-check both ``red`` and ``blue`` on every edge. Older plans can only check
-the inputs recorded when they were created.
+New plans accept equal numeric attributes such as ``1``, ``1.0`` and
+``np.int64(1)``. Older plans use the reference checks recorded when they
+were created. If a saved plan used a former name for a measure variant,
+replay applies the corresponding options and keeps the original result label.
 
 To test the same edits on changed inputs,
 pass ``{"actions": plan["actions"]}`` and supply the new experiment settings.
@@ -90,7 +89,9 @@ or supply a new timeline to replace the saved events. For example,
 ``evaluate(graph, plan, metrics="largest_connected_component", scenarios=None)``
 measures the largest component before any additional outages.
 
-The plan stores the values of links it adds. If a later timeline event
+The plan saves a copy of the attributes on each selected link, including
+nested lists and mappings. Editing the original values after the search
+leaves those links unchanged. If a later timeline event
 adds another link, replay uses the original ``edge_attributes`` mapping
 or callback. Keep callbacks deterministic. For a directed graph the
 arguments are source and target, in that order. Pass ``edge_attributes``
@@ -123,7 +124,8 @@ scenarios choose a common metric such as ``reachable_pairs``. See
 :doc:`graph-support` for supported policies and connectivity requirements.
 
 For one sequence of events, pass ``timeline=events`` to either function.
-For several cases, use ``scenarios`` instead.
+Pass a single mapping to ``scenarios`` for one case or a sequence of
+mappings for several cases.
 A scenario can give ``remove_nodes`` and ``remove_edges`` after the decision,
 or a ``timeline`` of ordered events. Each event specifies one operation.
 A sampled outage can include both removal keys in the same event.
@@ -181,11 +183,11 @@ With repeated trials each case includes ``trials`` and the standard error of
 each finite mean. Set the same seed when comparing strategies. A new seed
 provides a separate evaluation.
 
-Plans retain the outages and trips supplied at selection time. Changing
-the original NumPy array or the network behind a node or edge view
-does not change those saved inputs.
+A plan saves the outages, trips and routes used to select its actions.
+You can edit the original lists, mappings, NumPy arrays or network views
+without changing what the plan replays.
 
-Finite iterators in timelines, outages, infection seeds and trip tables are
+Finite iterators in timelines, outages, infection seeds, trips and routes are
 read once per call. All trials and candidate plans use the same inputs.
 If the selection scenarios contain an iterator, ``optimize`` saves the
 materialized scenarios in ``plan['scenarios']``. Omit ``scenarios`` on replay
@@ -398,12 +400,15 @@ name for a partial. A callable instance defaults to its class name.
   evaluations and numerical options. Interpret ``optimal`` only within
   the candidate pool and constraints actually searched.
 
-The optimizer compares integer scores exactly. A change of one unit can
-matter even for a large total. When scenario scores are integers and
-their weighted mean is a whole number, TIGER keeps it as an integer.
-For floating-point scores, differences
-within a relative tolerance of ``1e-12`` count as ties. Log spanning tree
-scores also allow for rounding near zero. Ties retain candidate order.
+For integer scores, the optimizer compares trial means and weighted
+scenario means exactly. An improvement of one unit in just one of two
+equally likely scenarios counts as a gain of half a unit. TIGER reports
+whole means as integers and fractional means as floats. For very large
+counts, rounding can make two different means look equal in the report.
+
+For floating-point scores, differences within a relative tolerance of
+``1e-12`` count as ties. Log spanning tree scores also allow for rounding
+near zero. Ties retain candidate order.
 
 For unrestricted unit-cost edits with ``connectivity="require"``, joining
 :math:`c` undirected or weakly connected components needs at least :math:`c-1` new
@@ -413,12 +418,20 @@ separate components. For strong connectivity, each source component
 needs an incoming arc and each sink component needs an outgoing arc.
 
 When connectivity fixes the objective, TIGER can construct a plan
-directly and verify its score. This applies to component counts, largest
+directly and verify its score. The new links retain their supplied attributes.
+This applies to component counts, largest
 component size and binary connectivity with matching connectivity rules.
 It also applies to reachable pairs when every pair can communicate.
 Weak connectivity alone does not guarantee directed reachability.
-Priced budgets, scenarios, timelines and performance floors use the
-regular search.
+A timeline containing only the decision gives the same search as
+the original graph. Explicit numerical defaults such as
+``numerics={"update": "auto"}`` also leave this choice unchanged.
+Outages, process events, priced budgets and performance floors
+require the regular search.
+
+Two offers can share a finite iterator over the sites to protect.
+TIGER reads its contents once and reuses them for both offers.
+The candidate pool itself can still be generated on demand.
 
 The default bound is 100,000 evaluations. Lower the bound or supply an
 explicit candidate list to manage time and memory.
@@ -460,8 +473,11 @@ Action costs and service limits
 When interventions have different prices, compare the demand they deliver for a fixed budget. The :ref:`portfolio tutorial <plan-10>` combines capacity upgrades with a bypass.
 
 Use ``action='portfolio'`` with a fixed list of dictionaries. One dictionary
-is an atomic action. A positive integer ``cost`` defaults to one. Ranked and
-greedy searches compare absolute objective changes among affordable moves.
+is an atomic action. Each entry can be selected once. To offer two
+identical capacity upgrades, include the increment twice. Each upgrade
+has its own positive integer ``cost``, which defaults to one.
+
+Ranked and greedy searches compare absolute objective changes among affordable moves.
 Joint enumeration evaluates sets in the supplied pool. Beam search keeps
 up to ``beam_width`` partial sets per step. Only ``method="joint"`` with
 ``solver="beam"`` accepts this setting. Its default is 10. Pruning these
@@ -480,7 +496,10 @@ to which change you intend.
 * ``attributes`` is a list of dictionaries in the order of ``added``.
   ``capacity`` holds triples of endpoints and a positive increment to
   an existing link capacity. Both the original and updated capacity
-  must be finite, nonnegative numbers. ``repaired`` restores a previously failed
+  must be finite, nonnegative numbers. TIGER retains fractional increments
+  even when the existing capacity is large. A graph snapshot can contain
+  a ``Fraction`` when a float cannot represent the updated capacity exactly.
+  ``repaired`` restores a previously failed
   edge and its attributes if both endpoints survive.
   ``repaired_nodes`` restores failed sites and their surviving incident links.
   A running built-in process can restore its original sites. Independently failed links require their own
@@ -522,7 +541,32 @@ completed run can only score the decisions already made.
   Request the name as a metric. Trials are reduced before scenarios.
   ``termination`` distinguishes the horizon, extinction, stability and a
   detected cycle. Repetition of deterministic cascade states is reported
-  at the observation time. Further scheduled events still run.
+  at the observation time. Reading the network with ``observe`` or passing
+  an empty decision preserves the last detected period. After a change to
+  the network, advance the process again to check for stability.
+
+Reading elapsed time
+^^^^^^^^^^^^^^^^^^^^
+
+Each trace row records the simulation clock in ``time``. One call to
+``advance(3)`` produces three rows, at times 1, 2 and 3 if the clock
+started at zero. Each row retains the same request in ``event``.
+Summing those requests would count the three rounds three times.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   def elapsed(rows):
+       return rows[-1]["time"] if rows else 0
+
+   events = [tiger.start("SIR", infected=[0], transmission=1, recovery=0),
+             tiger.advance(3)]
+   result = tiger.evaluate(nx.path_graph(4), timeline=events, metrics="elapsed",
+                           reducers={"elapsed": elapsed}, trace=True)
+   assert [row["time"] for row in result.history()] == [0, 1, 2, 3]
+   assert result.scores["elapsed"] == 3
 
 Use :doc:`api-service` for trip inputs and :doc:`api-structure` for
 individual sites or groups. See :doc:`api-failures` for generating

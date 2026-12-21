@@ -7,8 +7,8 @@ import networkx as nx
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 
 from graph_tiger._direction import _connected_support, fully_connected, oriented
-from graph_tiger._edge_fields import distance_scale, validated_graph
-from graph_tiger._validation import _PolicyUnavailable, check_bool, check_seed, native_number
+from graph_tiger._edge_fields import distance_scale, require_graph, validated_graph
+from graph_tiger._validation import _PolicyUnavailable, check_bool, check_seed, native_number, reported_number
 from graph_tiger.indices import _electrical
 from graph_tiger.utils import (
     _legacy_backend,
@@ -119,8 +119,7 @@ def _measure(graph, measure, backend='cpu', use_gpu=None, timeout=None, seed=Non
     seed = check_seed(seed)
     if errors not in (None, 'raise', 'coerce'):
         raise ValueError("errors must be 'raise' or 'coerce'")
-    if not isinstance(graph, nx.Graph):
-        raise TypeError('graph must be a NetworkX graph')
+    require_graph(graph)
     check_bool(raw, 'raw')
     graph, fields = validated_graph(graph, edge_fields)
     if reference is not None:
@@ -133,7 +132,8 @@ def _measure(graph, measure, backend='cpu', use_gpu=None, timeout=None, seed=Non
             raise ValueError('reference requires a simple graph of the same direction')
     timeout = native_number(timeout)
     name, options = prepare(graph, measure, options, fields, backend, reference, timeout, vectors=True)
-    return _run_score(graph, name, options, fields, backend, seed, raw, reference, {}, timeout, errors)
+    value = _run_score(graph, name, options, fields, backend, seed, raw, reference, {}, timeout, errors)
+    return reported_number(value)
 
 
 _REQUIRES_CONNECTED = {'diameter', 'average_distance'}

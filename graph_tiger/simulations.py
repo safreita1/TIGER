@@ -17,9 +17,9 @@ from matplotlib.colors import LinearSegmentedColormap
 
 from graph_tiger._direction import (COMPONENT_SCORES, DEGREE_POLICIES, RANK_POLICIES,
                                     check_direction, policy_method)
-from graph_tiger._edge_fields import require_undirected, validated_graph
+from graph_tiger._edge_fields import require_graph, require_undirected, validated_graph
 from graph_tiger._parallel import restore_labels, simulation_batches, simulation_workers, trace_labels
-from graph_tiger._validation import check_backend, check_bool, check_seed, integer, native_number
+from graph_tiger._validation import check_backend, check_bool, check_seed, integer, native_number, reported_number
 from graph_tiger.measures import _run_score, _positive_reference, _validate_references
 from graph_tiger.utils import get_sparse_graph
 
@@ -236,6 +236,7 @@ class _PreparedGraph:
     """An explicit snapshot shared by simulations in a parameter sweep."""
 
     def __init__(self, graph):
+        require_graph(graph)
         self.graph = nx.freeze(graph.copy())
         self.contacts = None
         self.cascade_load = None
@@ -406,6 +407,7 @@ class Simulation:
     def __init__(self, graph, runs, steps, **kwargs):
         self._prepared = graph if isinstance(graph, _PreparedGraph) else None
         source = self._prepared.graph if self._prepared else graph
+        require_graph(source)
         if not self._allows_directed:
             require_undirected(source, type(self).__name__)
         self.graph_og = source if self._prepared else source.copy()
@@ -569,9 +571,10 @@ class Simulation:
 
     def _measure(self, graph):
         """Use the intact network as the reference for each observation."""
-        return _run_score(graph, self._score, self._options, self.edge_fields, self.prm['backend'],
-                          self._run_seed, self.measure_options.get('raw', self._default_raw), self.graph_og, {},
-                          self.measure_options.get('timeout'))
+        value = _run_score(graph, self._score, self._options, self.edge_fields, self.prm['backend'],
+                           self._run_seed, self.measure_options.get('raw', self._default_raw), self.graph_og, {},
+                           self.measure_options.get('timeout'))
+        return reported_number(value)
 
     def _count_series(self, counts):
         if self.normalized:

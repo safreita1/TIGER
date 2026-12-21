@@ -11,7 +11,7 @@ import networkx as nx
 import numpy as np
 
 from graph_tiger._direction import check_policy, components, degree_view, fully_connected, oriented
-from graph_tiger._edge_fields import require_undirected, normalized_strength, routing_graph, validated_graph
+from graph_tiger._edge_fields import require_undirected, normalized_strength, route_weight, routing_graph, validated_graph
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.measures import _betweenness, _normalized, _bound, _positive_reference
 from graph_tiger.utils import _items
@@ -116,7 +116,6 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
 
     graph, fields = validated_graph(graph, edge_fields)
     check_bool(normalized, 'normalized')
-    distance = fields.get('distance')
     jobs = workers(n_jobs)
     k = _count(k)
     if q is not None:
@@ -133,7 +132,7 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
             return None
 
     n = len(graph)
-    graph = routing_graph(graph)
+    graph, distance = routing_graph(graph), route_weight(graph, fields)
     divisor = 1 if graph.is_directed() else 2
     total = n * (n - 1) // divisor
     sampled = q is not None and q < total

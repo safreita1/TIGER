@@ -173,8 +173,8 @@ tree. Effective resistance can only fall or stay the same.
 The shortcut applies to known exact scores on the original graph.
 The normalized Laplacian changes the degree scaling when an edge changes,
 so its second eigenvalue can move either way. TIGER also skips this
-shortcut for rewiring, custom objectives, scenarios, timelines and
-performance floors. A plateau during a greedy search alone does not prove
+shortcut for rewiring, custom objectives, outages, process events and
+performance floors. A decision on its own leaves the network unchanged. A plateau during a greedy search alone does not prove
 that no combination of edits can help.
 
 See :doc:`network-design` for ways to account for prices, feasibility

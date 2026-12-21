@@ -216,6 +216,26 @@ curves for 180 configurations on ordinary and prepared inputs with one and
 two workers. The profiles simulate uses of the library. They do not measure
 human understanding or set a performance target.
 
+### Input combinations and mutation tests
+
+Pull requests run `tests/integration/test_decision_equivalence.py` with the core suite
+and `tests/accuracy/test_interactions.py` with the scientific suite. The latter
+checks policy edits under relabeling, enumerates delayed plans, and compares
+threshold histories with an integer calculation. To vary the nightly inputs,
+change the second argument, which is the random seed.
+
+```bash
+python -m tests.accuracy.test_interactions 256 17
+python -m tests.regression.mutations
+```
+
+The first command covers every four-way interaction in the threshold matrix
+and adds 256 random draws. A failed comparison reports a smaller graph, its
+settings and the seed. The second runs the weekly checks on an isolated copy.
+Each deliberate defect must match one source location and fail its designated
+test. When refactoring, update the corresponding entry in `CHANGES` and
+confirm that the original test still detects the fault.
+
 ### Browser and guide checks
 
 When reviewing a page or section, read the opening without its example.

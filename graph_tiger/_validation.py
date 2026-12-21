@@ -1,5 +1,7 @@
 """Common scalar checks for experiment settings. A flag is never a count."""
 
+from fractions import Fraction
+from functools import lru_cache
 import math
 from numbers import Integral, Real
 
@@ -13,6 +15,38 @@ class _PolicyUnavailable(ValueError):
 def native_number(value):
     """Widen NumPy scalars before arithmetic. item() preserves extended precision when needed."""
     return value.item() if isinstance(value, (np.integer, np.floating, np.bool_)) else value
+
+
+def canonical_number(value):
+    """Keep whole quantities exact without rounding fractional values or converting flags."""
+    value = native_number(value)
+    if isinstance(value, (float, np.floating)) and value.is_integer():
+        return int(value)
+    return value
+
+
+def exact_number(value):
+    """Keep integer counts and the exact ratios of fractional inputs during arithmetic."""
+    value = canonical_number(value)
+    return Fraction(*value.as_integer_ratio()) if isinstance(value, (float, np.floating)) else value
+
+
+@lru_cache(maxsize=256, typed=True)
+def threshold_number(value):
+    """Compare sums in the decimal units supplied, keeping integral counts and ratios exact."""
+    value = canonical_number(value)
+    return Fraction(str(value)) if isinstance(value, (float, np.floating)) else value
+
+
+class _Ratio(Fraction):
+    """A dimensionless score reported as a float even at zero and one."""
+
+
+def reported_number(value):
+    """Convert exact internal ratios only when reporting a score."""
+    if isinstance(value, Fraction):
+        return value.numerator if value.denominator == 1 and not isinstance(value, _Ratio) else float(value)
+    return value
 
 
 def check_bool(value, name, error=TypeError):

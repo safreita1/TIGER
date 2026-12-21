@@ -37,6 +37,9 @@ karate club network.
      - :doc:`Models <processes>` you can run with ``tiger.simulate``
      - ``"SIR"``
 
+For the small example graphs in the :doc:`catalog`, see the ``custom``
+group in the JSON returned by ``graph_tiger.graphs.get_graph_options()``.
+
 You can browse datasets, generators, and simulations before loading a network.
 
 .. code-block:: python

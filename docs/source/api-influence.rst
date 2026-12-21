@@ -9,12 +9,19 @@ Information diffusion API
 
 For independent cascade and linear threshold, list the initial
 adopters in ``seeds``. The default is an empty set. For linear threshold,
-give every node a positive ``threshold`` attribute or pass a positive
-common threshold.
+pass a positive threshold for all nodes, a mapping from nodes to
+thresholds or the name of a node attribute. Each newly active neighbor
+contributes once. A node activates when the combined influence reaches
+its threshold. For example,
+contributions of 0.1 in the first round and 0.2 and 0.7 in the second
+reach a threshold of 1 in round two. Simulations and timelines use
+the same rule. Near a threshold TIGER sums the decimal values before
+rounding the total for display. A shortfall keeps the node inactive.
 
 For the voter model, assign an opinion to every node in ``initial_state``.
 For competition, give each message a disjoint set of starting sites in
-``message_seeds``. Use ``tracked_state`` to choose which opinion or
+``message_seeds``. For different transmission rates, map each message
+to its own ``probability`` value. Use ``tracked_state`` to choose which opinion or
 message to count. Supply a ``priority`` list only with
 ``tie_break="priority"``. Include each message once in order of preference.
 

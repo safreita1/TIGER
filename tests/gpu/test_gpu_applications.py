@@ -66,6 +66,18 @@ def test_linear_threshold_cpu_gpu_parity():
     assert gpu.state == cpu.state
     assert gpu.influence == pytest.approx(cpu.influence)
 
+    graph = nx.DiGraph()
+    graph.add_weighted_edges_from([(0, 3, .1), (0, 1, 1), (0, 2, 1), (1, 3, .2), (2, 3, .7)])
+    params.update(seeds={0}, threshold=1, steps=2, edge_fields={'strength': 'weight'})
+    for backend in ('cpu', 'gpu'):
+        assert Influence(graph, backend=backend, **params).run_single_sim() == [1, 3, 4]
+
+    graph = nx.DiGraph()
+    graph.add_weighted_edges_from([(0, 2, 2**53), (1, 2, 1.5)])
+    params.update(seeds={0, 1}, threshold=2**53 + 2, steps=1)
+    for backend in ('cpu', 'gpu'):
+        assert Influence(graph, backend=backend, **params).run_single_sim() == [2, 2]
+
 
 @pytest.mark.parametrize('tie_break', ['priority', 'random'])
 def test_competitive_influence_cpu_gpu_parity(tie_break):

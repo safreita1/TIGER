@@ -1,16 +1,30 @@
 """Demand, routes and pair service for simple directed and undirected graphs."""
 
 from collections import defaultdict
+from collections.abc import Iterator, Mapping
 from fractions import Fraction
 from itertools import islice
 import math
+import sys
 
 import networkx as nx
 import numpy as np
 
-from graph_tiger._edge_fields import distance_scale, routing_graph, validated_graph
-from graph_tiger._validation import check_bool, finite, integer, native_number, nonnegative, positive
+from graph_tiger._edge_fields import distance_scale, require_graph, route_weight, routing_graph, validated_graph
+from graph_tiger._validation import (_Ratio, canonical_number, check_bool, exact_number, finite, integer, native_number,
+                                     nonnegative, positive, reported_number, threshold_number)
 from graph_tiger.utils import _items
+
+
+def _target_fraction(target):
+    """Recover a ratio such as 5/6 only if it rounds back to the supplied target."""
+    fraction = threshold_number(target)
+    if isinstance(target, (float, np.floating)) and 0 < target < 1:
+        ratio = fraction.limit_denominator()
+        if float(ratio) == target:
+            # Equality with either the given decimal or its source ratio meets an inclusive target.
+            return min(fraction, ratio)
+    return fraction
 
 
 def service_over_time(demand, served, target, durations=None, deadline=None):
@@ -28,7 +42,7 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
     """
 
     def number(value):
-        value = native_number(value)
+        value = canonical_number(value)
         if not finite(value):
             raise ValueError('service observations and references must be finite numbers')
         return value
@@ -41,11 +55,13 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
         raise ValueError('supply one demand, amount served and duration per interval')
     if not 0 <= target <= 1 or (deadline is not None and deadline <= 0):
         raise ValueError('supply a target in [0, 1] and a positive deadline')
+    # Compare amounts before rounding the served fraction, including for large counts.
+    fraction = _target_fraction(target)
     available = []
     for d, s, dt in zip(demand, served, durations):
         if d <= 0 or dt <= 0 or not 0 <= s <= d:
             raise ValueError('positive demand and duration and a served amount within demand are required')
-        available.append(s == d if target == 1 else s / d >= target)
+        available.append(threshold_number(s) >= threshold_number(d) * fraction)
     # Only ratios require total duration and demand. Express both in bounded units.
     time_scale, amount_scale = max(durations), max(demand)
     elapsed = math.fsum(dt / time_scale for dt in durations)
@@ -53,7 +69,7 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
     requested = math.fsum(d / amount_scale for d in demand)
     try:
         recovery = math.fsum(durations[:available.index(True)]) if any(available) else None
-        unmet = math.fsum(d - s for d, s in zip(demand, served))
+        unmet = math.fsum(exact_number(d) - exact_number(s) for d, s in zip(demand, served))
     except OverflowError as error:
         raise ValueError('rescale amounts or durations to represent service totals') from error
     ratio = recovery / deadline if recovery is not None and deadline is not None else None
@@ -63,13 +79,32 @@ def service_over_time(demand, served, target, durations=None, deadline=None):
                 unmet_demand=unmet, unmet_share=unmet / amount_scale / requested)
 
 
-def _trips(trips):
+def _trips(trips, convert=native_number):
     result = []
     for u, v, amount in _items(trips, 'trips'):
         if u == v or not positive(amount):
             raise ValueError('trips require distinct endpoints and positive demand')
-        result.append((u, v, native_number(amount)))
+        result.append((u, v, convert(amount)))
     return result
+
+
+def _routes(routes):
+    """Read routes in trip order, including when trips share one backup iterator."""
+    if isinstance(routes, Mapping):
+        if not all(integer(i) and 0 <= i < len(routes) for i in routes):
+            raise ValueError('route keys must be consecutive trip indices starting at zero')
+        routes = [routes[i] for i in range(len(routes))]
+
+    streams = {}
+
+    def read(items):
+        if not isinstance(items, Iterator):
+            return items
+        if id(items) not in streams:
+            streams[id(items)] = (items, list(items))
+        return streams[id(items)][1]
+
+    return [[read(path) for path in read(group)] for group in routes]
 
 
 def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), blocked_edges=(),
@@ -80,8 +115,8 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
     :param shared_capacity: on digraphs, pool opposite arcs with equal limits. Otherwise
         each direction has its own capacity. See Orlowski et al., SNDlib (2010), doi:10.1002/net.20371.
     :param trips: triples (source, destination, positive demand)
-    :param routes: lists of paths in trip order, or a mapping from zero-based trip index to that trip's
-        paths. Use the first available path per trip, or pass None to compute shortest paths
+    :param routes: lists or finite iterators of paths in trip order, or a mapping from zero-based trip
+        index to that trip's paths. Use the first available path per trip, or pass None to compute shortest paths
     :param blocked_nodes: sites closed to this class of trips, including endpoints
     :param blocked_edges: links or directed arcs closed to this class of trips
     :param node_capacity: optional site attribute limiting demand, including at endpoints
@@ -96,6 +131,14 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
     reassigned in a second pass.
     """
 
+    values = _delivery(graph, trips, routes, edge_fields, blocked_nodes, blocked_edges, node_capacity, shared_capacity)
+    return {key: reported_number(value) for key, value in values.items()}
+
+
+def _delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), blocked_edges=(),
+              node_capacity=None, shared_capacity=False):
+    """Keep proportional shares exact through objective and constraint comparisons."""
+    require_graph(graph)
     if graph.is_multigraph() or nx.number_of_selfloops(graph):
         raise ValueError('delivery requires a simple graph')
     check_bool(shared_capacity, 'shared_capacity', ValueError)
@@ -105,7 +148,9 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
         return (u, v) if directional else frozenset((u, v))
 
     graph, fields = validated_graph(graph, edge_fields)
-    trips = _trips(trips)
+    trips = _trips(trips, exact_number)
+    if routes is not None:
+        routes = _routes(routes)
     blocked_nodes = list(_items(blocked_nodes, 'blocked_nodes'))
     blocked_edges = list(_items(blocked_edges, 'blocked_edges', edges=True))
     if blocked_nodes or blocked_edges:
@@ -114,7 +159,6 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
         graph.remove_edges_from(blocked_edges)
     if routes is not None and len(routes) != len(trips):
         raise ValueError('supply one list of routes per trip')
-    weight = fields.get('distance')
     capacity = fields.get('capacity', 'capacity')
     for u, v, data in graph.edges(data=True):
         if (shared_capacity and graph.has_edge(v, u)
@@ -130,9 +174,10 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
                 raise ValueError('each site needs a finite nonnegative capacity')
 
     requested = sum(t[2] for t in trips)
-    if not math.isfinite(requested):
+    if requested > sys.float_info.max:
         raise ValueError('rescale demand to represent the requested total')
-    network = routing_graph(graph) if routes is None and trips else graph
+    if routes is None and trips:
+        network, weight = routing_graph(graph), route_weight(graph, fields)
     load, site_load, paths = defaultdict(int), defaultdict(int), []
     for i, (u, v, amount) in enumerate(trips):
         path = []
@@ -159,13 +204,9 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
         limit = native_number(limit)
         if limit >= total:
             return amount
-        if integer(amount) and integer(limit) and integer(total):
-            # Keep proportional shares exact until the trips have been combined.
-            return Fraction(amount * limit, total)
-        # Divide the larger factor first so a small, deliverable amount survives.
-        return min(amount, limit) * (max(amount, limit) / total)
+        return Fraction(amount * exact_number(limit), total)
 
-    reachable = served = 0
+    reachable = served = lost = 0
     for path, (_, _, amount) in zip(paths, trips):
         if path:
             reachable += amount
@@ -173,15 +214,13 @@ def delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), bloc
                       for a, b in zip(path, path[1:])]
             if node_capacity is not None:
                 shares.extend(share(amount, graph.nodes[v][node_capacity], site_load[v]) for v in path)
-            served += min(shares)
-    lost = requested - served
-    if isinstance(served, Fraction):
-        served = int(served) if served.denominator == 1 else float(served)
-    if isinstance(lost, Fraction):
-        lost = int(lost) if lost.denominator == 1 else float(lost)
-    return dict(requested=requested, reachable_demand=reachable, delivered=served,
-                lost_demand=lost, delivery_fraction=served / requested if requested else None,
-                paths=paths)
+            supplied = min(shares)
+            served += supplied
+            lost += amount - supplied
+        else:
+            lost += amount
+    return dict(requested=requested, reachable_demand=reachable, delivered=served, lost_demand=lost,
+                delivery_fraction=_Ratio(served, requested) if requested else None, paths=paths)
 
 
 def alternative_paths(graph, source, target, count=3, edge_fields=None):
@@ -195,9 +234,9 @@ def alternative_paths(graph, source, target, count=3, edge_fields=None):
     if not integer(count) or count < 0:
         raise ValueError('count must be a nonnegative integer')
     graph, fields = validated_graph(graph, edge_fields)
-    weight = fields.get('distance')
+    network, weight = routing_graph(graph), route_weight(graph, fields)
     try:
-        paths = nx.shortest_simple_paths(routing_graph(graph), source, target, weight=weight)
+        paths = nx.shortest_simple_paths(network, source, target, weight=weight)
         return list(islice(paths, int(count)))
     except nx.NetworkXNoPath:
         return []
@@ -221,6 +260,8 @@ def pair_service(reference, graph, edge_fields=None, stretch=1.5, block_size=256
     if not positive(stretch) or stretch < 1 or not integer(block_size) or block_size < 1:
         raise ValueError('stretch must be at least one and block_size a positive integer')
     block_size = int(block_size)
+    require_graph(reference)
+    require_graph(graph)
     n = len(reference)
     nodes = list(reference) + [v for v in graph if v not in reference]
 
