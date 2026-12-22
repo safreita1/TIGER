@@ -143,9 +143,11 @@ def test_degradation_and_replay():
 
 def test_load_comparison_boundary():
     graph = nx.path_graph(2)
-    for tolerance, expected in [(0, 0), (1e-10, 1)]:
+    # Decimal equality fills the site. A real excess requires an explicit tolerance.
+    below = np.nextafter(.3, 0)
+    for capacity, tolerance, expected in [(.3, 0, 1), (below, 0, 0), (below, 1e-10, 1)]:
         start = dict(start='local_load_sharing', initial_load={0: .1, 1: .2},
-                     capacities={0: 1, 1: .3}, overload_tolerance=tolerance)
+                     capacities={0: 1, 1: capacity}, overload_tolerance=tolerance)
         case = {'timeline': [start, {'remove_nodes': [0]}, {'advance': 1}]}
         result = evaluate(graph, metrics=['served_load', 'pending_load', 'lost_load'], scenarios=case)
         assert result['cases'][0]['observed_nodes'] == expected

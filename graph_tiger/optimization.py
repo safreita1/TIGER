@@ -22,7 +22,7 @@ from graph_tiger.utils import _items, _natural_connectivity, get_laplacian
 from graph_tiger.indices import resistance_estimates, _low_rank_scores
 from graph_tiger.measures import _validate_references, _normalized
 from graph_tiger._metrics import EDGE_MONOTONICITY, labeled_measure, resolve as resolve_measure, selections
-from graph_tiger._validation import check_seed, finite, integer, native_number, reported_number
+from graph_tiger._validation import check_seed, exact_number, finite, integer, native_number, reported_number
 
 
 class OptimizationWarning(UserWarning):
@@ -607,11 +607,11 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 role = _validate_references(key, settings)
                 _normalized(graph, dict(settings, normalized=True, edge_fields=fields), role, directed=True)
                 key = fields[role]
-                bounds[key] = min(bounds.get(key, math.inf), float(settings['weight_bound']))
+                bounds[key] = min(bounds.get(key, math.inf), exact_number(settings['weight_bound']))
 
     def check_bounds(data):
         for key, bound in bounds.items():
-            if data[key] > bound:
+            if exact_number(data[key]) > bound:
                 raise ValueError(f'{key} exceeds weight_bound')
 
     # A single decision must work in every trial. Removals need a common edge,

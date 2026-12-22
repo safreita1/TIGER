@@ -3,9 +3,9 @@ import numpy as np
 from collections import defaultdict
 from collections.abc import Mapping
 
-from graph_tiger._direction import degree_view
+from graph_tiger._direction import degree_function
 from graph_tiger._edge_fields import validated_graph
-from graph_tiger._validation import check_seed, nonnegative, probability
+from graph_tiger._validation import check_seed, exact_number, nonnegative, probability, reported_number
 from graph_tiger.service import _trips
 from graph_tiger.simulations import Simulation, _attack_budget, _simulation_options
 from graph_tiger.graphs import graph_loader
@@ -165,15 +165,20 @@ class Cascading(Simulation):
         self._prepare_plots()
 
         if self.prm['model'] == 'local_load_sharing':
-            degree = degree_view(self.graph_og, self.prm.get('direction'))
-            self.capacity_og = (dict(degree(weight=self.edge_fields.get('strength')))
-                                if self.prm['initial_load'] is None else self.prm['initial_load'].copy())
+            degree = degree_function(self.graph_og, self.prm.get('direction'), self.edge_fields.get('strength'))
+            self._intact_degree = {n: reported_number(degree(n)) for n in self.graph_og}
+            self.capacity_og = (self._intact_degree if self.prm['initial_load'] is None
+                                else self.prm['initial_load'].copy())
+            if self.prm['capacities'] is None:
+                reserve = 1 + exact_number(self.prm['r'])
+                self.capacity_initial = {n: reserve * exact_number(value)
+                                         for n, value in self.capacity_og.items()}
+            else:
+                self.capacity_initial = self.prm['capacities'].copy()
         else:
             self.capacity_og = self._initial_load()
-        self.capacity_initial = {n: (1.0 + self.prm['r']) * value
-                                 for n, value in self.capacity_og.items()}
-        if self.prm['capacities'] is not None:
-            self.capacity_initial = self.prm['capacities'].copy()
+            self.capacity_initial = {n: (1.0 + self.prm['r']) * value
+                                     for n, value in self.capacity_og.items()}
         self.max_val = max(self.capacity_initial.values(), default=0)
         self.prm['max_val'] = self.max_val
 
@@ -230,7 +235,7 @@ class Cascading(Simulation):
                     raise ValueError(key + ' must map every graph node exactly once')
                 if not all(nonnegative(v) for v in values.values()):
                     raise ValueError(key + ' must contain finite nonnegative numbers')
-                self.prm[key] = {n: float(values[n]) for n in self.graph_og}
+                self.prm[key] = {n: reported_number(exact_number(values[n])) for n in self.graph_og}
         if self.prm['initial_failures'] is not None:
             if isinstance(self.prm['initial_failures'], (str, bytes)):
                 raise ValueError('initial_failures must be an iterable of node labels')
@@ -623,7 +628,7 @@ class Cascading(Simulation):
                  for n in self.graph if n not in self.failed}
         policy = self.prm['allocation']
         flow = self._local_capacity_flow(sources, eligible, spare) if policy == 'max_flow' else {}
-        transfers = defaultdict(float)
+        transfers = defaultdict(int)
         self.last_transfers = {}
 
         for n in sources:
@@ -634,9 +639,7 @@ class Cascading(Simulation):
                 self.lost_load += demand
             else:
                 if policy == 'degree':
-                    strength = self.edge_fields.get('strength')
-                    degree = degree_view(self.graph_og, self.prm.get('direction'))
-                    degrees = {j: degree(j, weight=strength) for j in nbrs}
+                    degrees = {j: self._intact_degree[j] for j in nbrs}
                     scale = max(degrees.values()) or 1.
                     weights = {j: (degrees[j] / scale) ** self.prm['beta']
                                if scale else 1.0 for j in nbrs}
@@ -666,19 +669,22 @@ class Cascading(Simulation):
                     self.lost_load += assigned[nb] - allowed
                     assigned[nb] = allowed
                     self.last_transfers[n, nb] = assigned[nb]
-                    transfers[nb] += assigned[nb]
+                    transfers[nb] += exact_number(allowed)
 
             self.load[n] = 0
 
-        for n, value in transfers.items():
-            self.load[n] += value
-
+        # Compare simultaneous transfers before rounding the reported load.
         self.processed.update(sources)
-
-        nodes_functioning = set(self.graph.nodes).difference(self.failed)
-        tolerance = self.prm['overload_tolerance']
-        failed_new = {n for n in nodes_functioning
-                      if self.load[n] > self.capacity[n] + tolerance * max(1, self.capacity[n])}
+        tolerance = exact_number(self.prm['overload_tolerance'])
+        failed_new = set()
+        for n in self.graph:
+            if n in self.failed:
+                continue
+            load = exact_number(self.load[n]) + transfers.get(n, 0)
+            capacity = exact_number(self.capacity[n])
+            if load > capacity + tolerance * max(1, capacity):
+                failed_new.add(n)
+            self.load[n] = reported_number(load)
         self.failed.update(failed_new)
 
         return failed_new

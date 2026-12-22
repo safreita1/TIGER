@@ -17,6 +17,30 @@ from graph_tiger.optimization import optimize
 from graph_tiger.structure import alternative_betweenness, edge_score, vertex_score
 
 
+def matrix_scores(graph, fields):
+    """Dense reference calculations on small graphs. The first node roots directed trees."""
+    n = len(graph)
+    adjacency = nx.to_numpy_array(graph, weight=fields.get('strength'))
+    matrix = nx.to_numpy_array(graph, weight=fields.get('conductance'))
+    laplacian = np.diag(matrix.sum(axis=0)) - matrix
+    paths = np.asarray(nx.floyd_warshall_numpy(graph, weight=fields.get('distance')))[~np.eye(n, dtype=bool)]
+    connected = np.isfinite(paths).all()
+    scores = dict(diameter=paths.max() if connected else None,
+                  average_distance=paths.mean() if connected else None,
+                  average_inverse_distance=np.mean(1 / paths),
+                  number_spanning_trees=np.linalg.det(laplacian[1:, 1:]))
+    if graph.is_directed():
+        scores['spectral_radius'] = max(abs(np.linalg.eigvals(adjacency)))
+    else:
+        spectrum = np.linalg.eigvalsh(adjacency)
+        positive = np.linalg.eigvalsh(laplacian)[1:]
+        scores.update(spectral_radius=spectrum[-1], spectral_gap=spectrum[-1] - spectrum[-2],
+                      natural_connectivity=np.log(np.mean(np.exp(spectrum))),
+                      algebraic_connectivity=positive[0] if connected else 0,
+                      effective_resistance=n * sum(1 / positive) if connected else np.inf)
+    return scores
+
+
 def test_weighted_spectra_and_distances():
     fields = dict(strength='s', conductance='g', distance='t')
     for n in [5, 9, 103]:
@@ -24,18 +48,7 @@ def test_weighted_spectra_and_distances():
         graph.add_edge(0, n - 1)
         for u, v in graph.edges:
             graph[u][v].update(s=1 + u % 4, g=.5 + (v % 5), t=1 + (u + v) % 3, weight=50)
-        adjacency = nx.to_numpy_array(graph, weight='s')
-        matrix = nx.to_numpy_array(graph, weight='g')
-        laplacian = np.diag(matrix.sum(axis=1)) - matrix
-        spectrum = np.linalg.eigvalsh(adjacency)
-        positive = np.linalg.eigvalsh(laplacian)[1:]
-        paths = nx.floyd_warshall_numpy(graph, weight='t')[np.triu_indices(n, 1)]
-        expected = dict(spectral_radius=spectrum[-1], spectral_gap=spectrum[-1] - spectrum[-2],
-                        natural_connectivity=np.log(np.mean(np.exp(spectrum))),
-                        algebraic_connectivity=positive[0], effective_resistance=n * sum(1 / positive),
-                        number_spanning_trees=np.linalg.det(laplacian[:-1, :-1]),
-                        diameter=max(paths), average_distance=np.mean(paths),
-                        average_inverse_distance=np.mean(1 / paths))
+        expected = matrix_scores(graph, fields)
         scores = evaluate(graph, metrics=list(expected), edge_fields=fields)['scores']
         for name, value in expected.items():
             assert math.isclose(scores[name], value, rel_tol=1e-7), (n, name)
@@ -45,7 +58,7 @@ def test_weighted_spectra_and_distances():
         lo, hi = resistance_bounds(graph, 3, edge_fields=fields)
         assert lo <= expected['effective_resistance'] <= hi
         assert math.isclose(run_measure(graph, 'spectral_radius', raw=True), 2)
-        assert run_measure(graph, 'diameter', timeout=5, edge_fields=fields) == max(paths)
+        assert run_measure(graph, 'diameter', timeout=5, edge_fields=fields) == expected['diameter']
 
 
 def test_weighted_normalization():

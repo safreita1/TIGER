@@ -9,6 +9,11 @@ below before comparing results with 0.8.0.
 
 ### Experiment API
 
+* Preserve ties in weighted degree rankings and route selection. Validate exact weight bounds before scaling and compare count-based floors before rounding.
+* Sum simultaneous load transfers before checking for overload. Keep the default strict comparison at capacity.
+* Check exact one-edit optima independently and replay reduced counterexamples in the installed suite.
+* Compare direct, normalized and evaluated scores with shared mathematical references. Recompute spectral objectives on replayed graphs.
+
 * Preserve decisions across equivalent trip amounts, capacity units, scenario weights and count ratios. Keep whole strengths exact in degree rankings.
 * Accept read-only settings and equivalent fractional attributes on replay. Existing plans retain their original reference checks.
 * Check service floors and rank plans before rounding proportional shares. Apply the same service target to whole and fractional requests.

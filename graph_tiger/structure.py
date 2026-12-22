@@ -12,11 +12,11 @@ import networkx as nx
 import numpy as np
 
 from graph_tiger._direction import check_policy, components, degree_function, degree_view, fully_connected, oriented
-from graph_tiger._edge_fields import require_undirected, normalized_strength, route_weight, routing_graph, validated_graph
+from graph_tiger._edge_fields import require_undirected, normalized_strength, routing_graph, validated_graph
 from graph_tiger._parallel import ordered, workers
-from graph_tiger.measures import _betweenness, _normalized, _bound, _positive_reference
+from graph_tiger.measures import _betweenness, _normalized, _positive_reference
 from graph_tiger.utils import _items
-from graph_tiger._validation import (_Ratio, canonical_number, check_bool, exact_number, integer, native_number,
+from graph_tiger._validation import (_Ratio, check_bool, exact_number, integer, native_number,
                                      nonnegative, reported_number)
 
 
@@ -139,7 +139,7 @@ def alternative_betweenness(graph, node=None, k=None, normalized=True, q=None, s
             return None
 
     n = len(graph)
-    graph, distance = routing_graph(graph), route_weight(graph, fields)
+    graph, distance = routing_graph(graph, fields)
     divisor = 1 if graph.is_directed() else 2
     total = n * (n - 1) // divisor
     sampled = q is not None and q < total
@@ -198,15 +198,14 @@ def _degree_score(graph, kind, fields, node=None, edge=None, direction='total', 
     scaled = _normalized(graph, dict(options, edge_fields=fields), 'strength', directed=True)
     limit = (len(graph) - 1) * (2 if graph.is_directed() and direction == 'total' else 1)
     key = fields.get('strength')
-    bound = _bound(options)
-
-    incident = degree_function(graph, direction, key, bound if scaled else None)
+    bound = exact_number(options['weight_bound']) if scaled and key else 1
+    incident = degree_function(graph, direction, key)
 
     if kind == 'node':
         def score(v):
             if scaled and not limit:
                 return None
-            return incident(v) / limit if scaled else incident(v)
+            return _Ratio(incident(v), limit * bound) if scaled else incident(v)
 
         if node is None:
             return {v: score(v) for v in graph}
@@ -216,29 +215,16 @@ def _degree_score(graph, kind, fields, node=None, edge=None, direction='total', 
     maximum = 2 * limit - shared
     values = {v: incident(v) for v in graph} if edge is None else None
 
-    def other(node, u, v):
-        if values is None:
-            return incident(node, (u, v))
-        total = values[node]
-        if (direction == 'in' and node == u) or (direction == 'out' and node == v):
-            return total
-        weight = canonical_number(graph[u][v][key])
-        if scaled:
-            weight /= bound
-        # At most one edge can dominate a finite sum. Only rescan for that edge.
-        if weight > total - weight or total == np.inf:
-            return incident(node, (u, v))
-        return total - weight
-
     def endpoint(u, v):
+        a, b = (values[u], values[v]) if values is not None else (incident(u), incident(v))
         if kind == 'degree':
             if scaled and not maximum:
                 return None
-            value = other(u, u, v) + other(v, u, v) if key else incident(u) + incident(v) - shared
-            return value / maximum if scaled else value
-        a, b = (values[u], values[v]) if values is not None else (incident(u), incident(v))
+            weight = exact_number(graph[u][v][key]) if key else 1
+            value = a + b - shared * weight
+            return _Ratio(value, maximum * bound) if scaled else value
         if scaled:
-            a, b = a / limit, b / limit
+            a, b = _Ratio(a, limit * bound), _Ratio(b, limit * bound)
         if kind == 'sum':
             return (a + b) / 2 if scaled else a + b
         if kind == 'product':
@@ -276,7 +262,7 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
     if node not in graph:
         return None
     if kind == 'strength':
-        return _degree_score(graph, 'node', fields, node=node, **options)
+        return reported_number(_degree_score(graph, 'node', fields, node=node, **options))
     if kind == 'degree':
         # Preserve the historical degree centrality, including its singleton convention.
         if len(graph) == 1:
@@ -284,7 +270,7 @@ def vertex_score(graph, node, kind, edge_fields=None, **options):
         direction = options.get('direction', 'total')
         degree = degree_function(graph, direction, fields.get('strength'))
         limit = (len(graph) - 1) * (2 if graph.is_directed() and direction == 'total' else 1)
-        return degree(node) / limit
+        return reported_number(degree(node) / limit)
     return _vertex_scores(graph, fields, kind, **options)[node]
 
 
@@ -364,7 +350,7 @@ def edge_score(graph, edge, kind, edge_fields=None, **options):
         supplied.pop('seed', None)
     validate(graph, 'edge_score', supplied, fields, 'cpu')
     if kind != 'betweenness':
-        return _degree_score(graph, kind, fields, edge=edge, **options)
+        return reported_number(_degree_score(graph, kind, fields, edge=edge, **options))
     u, v = edge
     if not graph.has_edge(u, v):
         return None

@@ -32,6 +32,10 @@ Two equally short routes can have different capacities. For automatic
 routes, TIGER visits neighbors in node order. If every link has the same
 length, counting hops and using that length select the same route.
 This rule also applies to alternative paths and their betweenness scores.
+TIGER sums decimal link lengths before breaking ties. A two-link route
+with lengths ``0.1`` and ``0.2`` ties one with lengths ``0.15`` and
+``0.15``. Specify the route explicitly if its capacity should determine
+which path carries the demand.
 
 To choose the route yourself, supply ``routes`` in trip order as a list,
 a finite iterator or a mapping keyed by trip index starting at zero.

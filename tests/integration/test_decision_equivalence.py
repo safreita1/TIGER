@@ -5,6 +5,7 @@ from fractions import Fraction
 from types import MappingProxyType
 
 import networkx as nx
+import numpy as np
 
 import graph_tiger as tiger
 from graph_tiger.evaluation import _validate_graph
@@ -73,6 +74,8 @@ def test_service_boundary():
     for scale in (.5, 1, 1 / 128):
         result = service_over_time([6 * scale], [5 * scale], target=5 / 6)
         assert result['availability'] == 1 and result['recovery_time'] == 0
+        for served, expected in ((4, 0), (6, 1)):
+            assert service_over_time([6 * scale], [served * scale], target=5 / 6)['availability'] == expected
 
     graph = nx.path_graph(2)
     for amount, demand in [(.3, 1), (3, 10), (.7, 1), (7, 10)]:
@@ -109,6 +112,14 @@ def test_delivery_fraction_type():
 
 
 def test_threshold_decisions():
+    graph = nx.DiGraph()
+    graph.add_weighted_edges_from([(0, 2, .1), (1, 2, .2)])
+    for threshold, expected in ((.3, 3), (np.nextafter(.3, 1.), 2)):
+        options = dict(seeds=[0, 1], threshold=threshold)
+        history = tiger.simulate(graph, 'linear_threshold', steps=1, trials=1,
+                                 edge_fields={'strength': 'weight'}, **options)
+        assert history.scores['active_count'] == expected
+
     for scale in (2, 1):
         graph = nx.DiGraph()
         graph.add_weighted_edges_from([(0, 2, scale * 2 ** 53), (1, 2, scale * 1.5)])

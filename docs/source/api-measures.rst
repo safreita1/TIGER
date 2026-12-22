@@ -402,6 +402,9 @@ Choosing the reference
 For hop counts and unit spectral weights use :math:`b=1` implicitly.
 For rows that use a bound and a mapped edge role, supply ``weight_bound=b``,
 a positive finite ceiling on the intact graph and every scored graph.
+TIGER compares weights to the supplied bound before converting values
+for numerical calculations. Integer and fractional bounds retain their
+precision during validation.
 Search checks proposed links before screening, including candidates
 that never reach the shortlist.
 A missing or exceeded bound raises ``ValueError``. A bound on strength
@@ -490,6 +493,9 @@ where we attached the new link has total strength 1 + 1 + 2 = 4.
 With three possible neighbors and strength at most two per link,
 the maximum is six. For ``weighted_degree``, use
 ``normalized=True`` and ``weight_bound=2`` to obtain **4/6**.
+Degree rankings use the same incident sums as individual and vector
+scores. Two incident strengths of 0.1 and 0.2 contribute the same
+amount as one strength of 0.3.
 
 Other `centrality scores <measures.html#node-and-edge-importance>`__ use different divisors.
 The normalized harmonic score averages reciprocal distances over

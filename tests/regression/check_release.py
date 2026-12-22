@@ -57,7 +57,9 @@ def main():
     files = {p.relative_to(root).as_posix(): p for p in (root / 'graph_tiger').rglob('*.py')}
     for path in (root / 'tests').rglob('*'):
         relative = path.relative_to(root / 'tests')
-        if relative.parts[0] != 'documentation' and path.suffix in ('.py', '.csv'):
+        if relative.parts[0] == 'documentation':
+            continue
+        if path.suffix in ('.py', '.csv') or relative.match('fixtures/counterexamples/*.json'):
             files['graph_tiger/_tests/' + relative.as_posix()] = path
     files['experiments/robustness/miobi/published.csv'] = root / 'tests/reproduction/miobi/published.csv'
     assert 'graph_tiger/tests.py' in files

@@ -1,5 +1,6 @@
 """Resolve edge roles consistently across TIGER's graph algorithms."""
 
+from fractions import Fraction
 import math
 import sys
 from collections.abc import Mapping
@@ -8,7 +9,7 @@ from numbers import Integral, Real
 import networkx as nx
 import numpy as np
 
-from graph_tiger._validation import native_number
+from graph_tiger._validation import exact_number, native_number
 
 
 _ROLES = {'distance', 'strength', 'conductance', 'capacity', 'probability', 'efficiency', 'cost'}
@@ -95,7 +96,7 @@ def validated_graph(graph, edge_fields):
     return result, fields
 
 
-def routing_graph(graph):
+def routing_graph(graph, fields):
     """Visit neighbors in node order, even after NetworkX rebuilds adjacency lists."""
     if graph.is_multigraph():
         raise nx.NetworkXNotImplemented('routes require a simple graph')
@@ -105,18 +106,26 @@ def routing_graph(graph):
     rank = {node: i for i, node in enumerate(graph)}
     ordered.add_edges_from((u, v, graph[u][v]) for u in graph for v in sorted(graph[u], key=rank.get)
                            if directed or rank[u] <= rank[v])
-    return ordered
-
-
-def route_weight(graph, fields):
-    """Uniform distances are equivalent to hops, including at a tied route cutoff."""
     distance = fields.get('distance')
     if distance:
-        lengths = (data[distance] for _, _, data in graph.edges(data=True))
-        first = next(lengths, None)
-        if all(length == first for length in lengths):
-            return None
-    return distance
+        # Preserve path ties across equivalent units. Uniform lengths reduce to hops.
+        first = None
+        uniform = True
+        units = 1
+        for _, _, data in ordered.edges(data=True):
+            length = data[distance] = exact_number(data[distance])
+            if first is None:
+                first = length
+            uniform &= length == first
+            if isinstance(length, Fraction) and units <= sys.maxsize:
+                units *= length.denominator // math.gcd(units, length.denominator)
+        if uniform:
+            distance = None
+        elif 1 < units <= sys.maxsize:
+            # Use integer path sums when the common denominator is small enough.
+            for _, _, data in ordered.edges(data=True):
+                data[distance] = int(data[distance] * units)
+    return ordered, distance
 
 
 def attribute_source(edge_attributes, fields, directed=False):
@@ -160,15 +169,9 @@ def normalized_strength(graph, key):
 
 
 def degree_factors(graph, key, direction=None):
-    """Scale endpoint degrees before multiplying them for a ranking."""
+    """Keep exact endpoint degrees through the ranking product."""
 
-    from graph_tiger._direction import degree_function, degree_view
+    from graph_tiger._direction import degree_function
 
     score = degree_function(graph, direction, key)
-    degree = {v: score(v) for v in graph}
-    scale = max(degree.values(), default=0)
-    if not key or not scale or all(isinstance(d, Integral) for d in degree.values()):
-        return degree
-    if scale == np.inf:
-        return dict(degree_view(normalized_strength(graph, key), direction)(weight=key))
-    return {v: d / scale for v, d in degree.items()}
+    return {v: score(v) for v in graph}

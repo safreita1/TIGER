@@ -120,16 +120,26 @@ feasible plans in the candidate set, and serial against parallel replay.
 The graph support job expands the regular matrix from 11 to 130 field
 configurations. It tests every subset of the seven roles plus plain
 and unit-weight controls. The ``graph-support`` artifact contains a CSV
-with 329,680 outcomes across eight graphs and 317 operations. Each row
+with 330,720 outcomes across eight graphs and 318 operations. Each row
 records a result, an expected rejection, an undefined score or an
 infinite value. The ``check`` column tells you what evidence each
 row provides.
 
 * ``support`` checks whether TIGER handles the input as expected.
 * ``reference`` also compares the result with an independent calculation.
-* ``equivalence`` compares two ways of running the experiment.
-* ``reference+equivalence`` checks both, for example by counting reachable
-  pairs on the graph produced by replaying a plan.
+* ``reference+equivalence`` checks the score independently and verifies
+  that replaying a plan gives the same score.
+
+The audit computes reference values once per graph and weight configuration.
+For example, it uses the Floyd–Warshall algorithm to calculate distances
+and a Laplacian determinant to count spanning trees. Direct calls and
+evaluation share these references. Normalized scores use the corresponding
+reference scale.
+
+For exact one-edit searches, the test also enumerates the best attainable
+pair count independently. A plan can replay correctly and still leave
+a better edit unused. For heuristics, the checks cover the edit, budget
+and resulting score without assuming that the search found an optimum.
 
 To generate the same file locally, run
 
@@ -147,19 +157,46 @@ relationships against small networks with independently calculated answers.
 They also test inputs just below, at and above an activation threshold
 and compare every round of the simulation with a timeline replay.
 
-The nightly run covers every four-way combination of the threshold
-experiment settings and adds random networks. The first argument is the
-number of extra draws. Supply the seed from the job log to repeat a run.
+The scientific job compares the six discovery functions with the list of
+capabilities under test. Its ``correctness.json`` report names the checks
+that ran for each entry, including the separate set of processes available
+in timelines. Use the graph support CSV to distinguish an independent
+calculation from a successful call.
+
+Reproducing a generated failure
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The generated experiments use small graphs so that the tests can enumerate
+routes, compute dense matrix references and reconstruct the network after
+each event. For example, an intervention can leave the number of infections
+unchanged while changing which sites are still connected. The tests check
+the graph and the process outcomes at each step.
+
+Pull requests exercise every pair of settings in each generator. The
+nightly run covers four settings at a time and adds random draws.
+The first argument gives the number of extra draws and the second sets
+the seed. To repeat a run, use the seed printed in the job log.
 
 .. code-block:: console
 
    python -m tests.accuracy.test_interactions 256 17
+   python -m tests.accuracy.test_properties 256 17
+
+When a generated case fails, CI saves the original input and a smaller
+case in the job artifacts. The reducer removes edges and events while
+the same check still fails. To replay both inputs, pass the downloaded
+JSON file to ``python -m tests.accuracy.test_properties``. For local runs,
+set ``TIGER_FAILURE_DIR`` to a directory where TIGER can save the cases.
+
+Checking the tests themselves
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 On pull requests and each week, the mutation job checks whether the tests
 detect deliberate errors. It first runs the original tests, then changes
 one line at a time in a temporary copy of TIGER. Each change must make
-the selected test fail an assertion. A passing test, an unexpected
-exception or an invalid run fails the job.
+the selected test fail an assertion. An assertion raised by TIGER itself
+counts as an unexpected exception. Use ``--extended`` to run the additional
+comparisons that the weekly job checks at decision boundaries.
 
 .. code-block:: console
 

@@ -24,11 +24,11 @@ from graph_tiger.edge_manipulation import _apply_edge_edit
 from graph_tiger.measures import _run_score
 from graph_tiger._metrics import DEMAND, ROUTES, labeled_measure, names, prepare, saved_options, selections
 from graph_tiger.service import _routes, _trips
-from graph_tiger.simulations import (_budget_report, _check_parameters, _default_output, _fraction, _models, _process_metric,
+from graph_tiger.simulations import (_budget_report, _check_parameters, _default_output, _models, _process_metric,
                                      _PROCESS_OUTPUTS, _simulation_details)
 from graph_tiger.structure import _binary_connectivity
 from graph_tiger.utils import _items
-from graph_tiger._validation import (_PolicyUnavailable, canonical_number, check_seed, check_trace, check_trial_seed,
+from graph_tiger._validation import (_PolicyUnavailable, _Ratio, canonical_number, check_seed, check_trace, check_trial_seed,
                                      exact_number, integer, native_number, positive, probability, reported_number)
 
 
@@ -552,7 +552,7 @@ def _population(graph, **counts):
     values = {}
     for name, count in counts.items():
         values[name + '_count'] = count
-        values[name + '_fraction'] = _fraction(count, len(graph))
+        values[name + '_fraction'] = _Ratio(count, len(graph)) if graph else None
     return values
 
 
@@ -721,6 +721,7 @@ def _run(graph, plan, case, at, seed, connectivity, backend, trace, fields, edge
             if observe is not None:
                 outcomes = dict(history[-1]['outcomes'], detected_at=detected)
                 history[-1]['scores'] = observe(current, outcomes, process is not None)
+            history[-1]['outcomes'] = {key: reported_number(value) for key, value in history[-1]['outcomes'].items()}
 
     for event in _timeline(case, at, bool(actions) or 'feasible' in plan):
         if 'start' in event:

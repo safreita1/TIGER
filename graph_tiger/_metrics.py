@@ -14,7 +14,7 @@ from graph_tiger._edge_fields import distance_scale, require_undirected
 from graph_tiger.indices import cut_indices, _resistance_decrease
 from graph_tiger.measures import (measures, _DIRECTED_MEASURES, _GPU_CAPABLE_MEASURES, _in_bound_units,
                                   _betweenness, _normalized, _reference_role, _validate_references)
-from graph_tiger.service import _delivery, pair_service
+from graph_tiger.service import _delivery, _pair_service
 from graph_tiger.structure import _degree_score, _specified_pair_reachability, _vertex_scores, structural_scores
 
 
@@ -528,7 +528,7 @@ def calculate(graph, name, options, fields, backend, seed, raw, reference, cache
     if name in ROUTES:
         key = ('routes', options.get('block_size', 256), options.get('stretch', 1.5))
         if key not in cache:
-            cache[key] = pair_service(reference, graph, fields, **options)
+            cache[key] = _pair_service(reference, graph, fields, **options)
         return cache[key][name]
     if name in COMPARISONS:
         return _comparison(graph, reference, name, fields)

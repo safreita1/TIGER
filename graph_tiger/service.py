@@ -10,7 +10,7 @@ import sys
 import networkx as nx
 import numpy as np
 
-from graph_tiger._edge_fields import distance_scale, require_graph, route_weight, routing_graph, validated_graph
+from graph_tiger._edge_fields import distance_scale, require_graph, routing_graph, validated_graph
 from graph_tiger._validation import (_Ratio, canonical_number, check_bool, exact_number, finite, integer, native_number,
                                      nonnegative, positive, reported_number)
 from graph_tiger.utils import _items
@@ -179,7 +179,7 @@ def _delivery(graph, trips, routes=None, edge_fields=None, blocked_nodes=(), blo
     if requested > sys.float_info.max:
         raise ValueError('rescale demand to represent the requested total')
     if routes is None and trips:
-        network, weight = routing_graph(graph), route_weight(graph, fields)
+        network, weight = routing_graph(graph, fields)
     load, site_load, paths = defaultdict(int), defaultdict(int), []
     for i, (u, v, amount) in enumerate(trips):
         path = []
@@ -238,7 +238,7 @@ def alternative_paths(graph, source, target, count=3, edge_fields=None):
     if not integer(count) or count < 0:
         raise ValueError('count must be a nonnegative integer')
     graph, fields = validated_graph(graph, edge_fields)
-    network, weight = routing_graph(graph), route_weight(graph, fields)
+    network, weight = routing_graph(graph, fields)
     try:
         paths = nx.shortest_simple_paths(network, source, target, weight=weight)
         return list(islice(paths, int(count)))
@@ -258,6 +258,11 @@ def pair_service(reference, graph, edge_fields=None, stretch=1.5, block_size=256
         zero denominator gives None.
     """
 
+    scores = _pair_service(reference, graph, edge_fields, stretch, block_size)
+    return {name: reported_number(value) for name, value in scores.items()}
+
+
+def _pair_service(reference, graph, edge_fields=None, stretch=1.5, block_size=256):
     from scipy.sparse import csr_matrix
     from scipy.sparse.csgraph import dijkstra
 
@@ -312,6 +317,6 @@ def pair_service(reference, graph, edge_fields=None, stretch=1.5, block_size=256
             within += int(((length <= limit) | boundary).sum())
             before += float(np.reciprocal(old[pairs]).sum())
             after += float(np.reciprocal(new[active]).sum())
-    return dict(reachable_pair_retention=reachable / total if total else None,
-                detour_fraction=within / total if total else None,
+    return dict(reachable_pair_retention=_Ratio(reachable, total) if total else None,
+                detour_fraction=_Ratio(within, total) if total else None,
                 retained_efficiency=after / before if before else None)

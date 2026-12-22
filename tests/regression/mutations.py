@@ -1,6 +1,8 @@
 """Check that critical regressions fail for a deliberate defect in an isolated copy."""
 
+import argparse
 from collections import Counter
+import json
 from pathlib import Path
 from shutil import copytree, ignore_patterns
 import subprocess
@@ -10,9 +12,17 @@ from tempfile import TemporaryDirectory
 
 DECISIONS = 'integration/test_decision_equivalence.py::test_'
 PRECISION = 'integration/test_decision_precision.py::test_'
+BOUNDARIES = 'integration/test_decision_boundaries.py::test_'
 CHANGES = [
+    ('_direction', 'sum(exact_number(w) for edges', 'sum(w for edges', BOUNDARIES + 'strength_ties'),
+    ('_edge_fields', 'data[distance] = exact_number(data[distance])', 'data[distance] = data[distance]',
+     BOUNDARIES + 'route_ties'),
+    ('structure', 'a + b - shared * weight', 'a + b - weight', BOUNDARIES + 'degree_vectors'),
+    ('service', '_Ratio(within, total)', 'within / total', BOUNDARIES + 'fraction_boundaries'),
+    ('evaluation', '_Ratio(count, len(graph))', 'count / len(graph)', BOUNDARIES + 'fraction_boundaries'),
+    ('cascading', 'if load > capacity + tolerance', 'if load >= capacity + tolerance', BOUNDARIES + 'local_overload'),
     ('_validation', 'Fraction(str(value))', 'Fraction(*value.as_integer_ratio())', PRECISION + 'split_demand'),
-    ('_direction', 'sum(map(canonical_number, values))', 'sum(values)', PRECISION + 'degree_decisions'),
+    ('_direction', 'sum(exact_number(w) for edges', 'sum(w for edges', PRECISION + 'degree_decisions'),
     ('_metrics', '_Ratio(available, installed)', 'available / installed', PRECISION + 'full_service'),
     ('_metrics', '_Ratio(connected, total)', 'connected / total', PRECISION + 'count_floors'),
     ('evaluation', 'list(map(exact_number, weights))', '[Fraction(w) for w in weights]', PRECISION + 'scenario_weights'),
@@ -49,7 +59,7 @@ CHANGES = [
 def run(work, tests):
     root = Path(__file__).resolve().parents[1]
     # Import the copy before pytest can add the original checkout to the search path.
-    command = """import graph_tiger, pathlib, pytest, sys
+    command = """import graph_tiger, pathlib, pytest, sys, unittest.case
 assert pathlib.Path(graph_tiger.__file__).parent.samefile('graph_tiger')
 calls = []
 def pytest_runtest_makereport(item, call):
@@ -57,7 +67,12 @@ def pytest_runtest_makereport(item, call):
         if call.excinfo is None:
             calls.append('passed')
         else:
-            calls.append('assertion' if call.excinfo.errisinstance(AssertionError) else 'exception')
+            # Ignore failures originating in the library, even when they are assertions.
+            frames = [pathlib.Path(frame.path).resolve() for frame in call.excinfo.traceback]
+            while frames and frames[-1] == pathlib.Path(unittest.case.__file__).resolve():
+                frames.pop()
+            check = frames and frames[-1] == pathlib.Path(item.path).resolve()
+            calls.append('assertion' if check and call.excinfo.errisinstance(AssertionError) else 'exception')
 
 code = pytest.main(sys.argv[1:], plugins=[sys.modules[__name__]])
 if code == 1 and len(calls) == 1:
@@ -74,17 +89,37 @@ def outcome(result):
     return {0: 'survived', 10: 'assertion', 11: 'exception'}.get(result.returncode, 'invalid')
 
 
+def changes(extended):
+    yield from CHANGES
+    if extended:
+        # Exercise both sides of each strict/inclusive decision and the reversed inequality.
+        for module, expression, operator, test in [
+                ('optimization', 'if minimum < floor:', '<', BOUNDARIES + 'fraction_boundaries'),
+                ('cascading', 'if load > capacity + tolerance', '>', BOUNDARIES + 'local_overload'),
+                ('service', 's >= d * fraction', '>=', DECISIONS + 'service_boundary'),
+                ('influence', 'activated[i] = total >=', '>=', DECISIONS + 'threshold_decisions')]:
+            for other in ('<', '<=', '>', '>='):
+                mutant = module, expression, expression.replace(operator, other), test
+                if other != operator and mutant not in CHANGES:
+                    yield mutant
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--extended', action='store_true')
+    parser.add_argument('--report', type=Path)
+    args = parser.parse_args()
+    mutations = list(changes(args.extended))
     source = Path(__file__).resolve().parents[2] / 'graph_tiger'
     with TemporaryDirectory() as work:
         package = Path(work) / 'graph_tiger'
         copytree(source, package, ignore=ignore_patterns('__pycache__'))
-        baseline = run(work, sorted({test for *_, test in CHANGES}))
+        baseline = run(work, sorted({test for *_, test in mutations}))
         if baseline.returncode:
             raise RuntimeError(baseline.stdout)
         print(baseline.stdout.splitlines()[-1], flush=True)
-        counts = Counter()
-        for module, old, new, test in CHANGES:
+        results = []
+        for module, old, new, test in mutations:
             file = package / (module + '.py')
             original = file.read_text(encoding='utf8')
             status = 'invalid'
@@ -97,10 +132,13 @@ def main():
                         print(result.stdout)
                 finally:
                     file.write_text(original, encoding='utf8')
-            counts[status] += 1
+            results.append(dict(module=module, original=old, replacement=new, test=test, outcome=status))
             print(status, module, repr(old), test, flush=True)
+        counts = Counter(row['outcome'] for row in results)
         print('Mutation outcomes', dict(counts))
-        if counts['assertion'] != len(CHANGES):
+        if args.report:
+            args.report.write_text(json.dumps(results, indent=2) + '\n', encoding='utf8')
+        if counts['assertion'] != len(mutations):
             raise AssertionError('every mutation must fail the selected assertion')
 
 

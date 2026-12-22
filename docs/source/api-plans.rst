@@ -229,7 +229,9 @@ of work. In that case, follow ``lost_load``.
 * ``local_load_sharing`` accepts ``initial_load``, ``capacities``,
   ``allocation``, ``beta`` and ``overload_tolerance``. The last defaults to
   zero. A positive value multiplies the larger of one and capacity in
-  the overload comparison. Report ``served_load``, ``pending_load``
+  the overload comparison. TIGER adds simultaneous transfers before
+  comparing the load with capacity. Transfers of 0.1 and 0.2 exactly
+  fill a capacity of 0.3 at a previously idle site. Report ``served_load``, ``pending_load``
   and ``lost_load``. Only degree allocation accepts ``beta``.
   The default exponent of zero gives an equal split.
   A failed site transfers once over its remaining links to functioning
@@ -483,6 +485,9 @@ Joint enumeration evaluates sets in the supplied pool. Beam search keeps
 up to ``beam_width`` partial sets per step. Only ``method="joint"`` with
 ``solver="beam"`` accepts this setting. Its default is 10. Pruning these
 sets can miss a feasible plan. Joint ``floors`` are lower bounds on each case's trial mean.
+Equality satisfies the floor. For example, when one of three nodes
+is infected, a prevalence floor of ``1 / 3`` or ``Fraction(1, 3)``
+gives the same decision. TIGER keeps count ratios exact during search.
 A floor of one requires full service even if a small shortfall would
 round away in the report. Check ``plan["feasible"]`` before replaying
 the selected edits.

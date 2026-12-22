@@ -38,6 +38,7 @@ def test_four_node_demand():
 
 
 def test_discovered_measures():
+    seen = set()
     fields = dict(strength='s', distance='d', conductance='g', capacity='c')
     for directed in (False, True):
         baseline = {}
@@ -53,6 +54,7 @@ def test_discovered_measures():
             for weights in ({}, fields):
                 options = dict(edge_fields=weights, seed=2)
                 for name, info in tiger.get_measures(graph, details=True, edge_fields=weights).items():
+                    seen.add(name)
                     keys = info['scalar_required'] + info.get('scalar_one_of', ())[:1]
                     settings = {key: values[key] for key in keys}
                     reference = dict(reference=graph) if 'reference' in info['required'] else {}
@@ -67,3 +69,4 @@ def test_discovered_measures():
                     scores = direct, inline, report.scores[name], sim.scores[name], plan['before'], replay.scores[name]
                     for score in scores:
                         assert math.isclose(score, expected, rel_tol=1e-6, abs_tol=1e-8), (name, dtype, weights)
+    assert seen == set(tiger.get_measures()), seen ^ set(tiger.get_measures())

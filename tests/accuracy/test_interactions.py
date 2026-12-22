@@ -3,7 +3,7 @@
 from collections import ChainMap, UserDict
 from fractions import Fraction
 from itertools import combinations, product
-from math import isclose, prod
+from math import isclose
 from random import Random
 import sys
 from types import MappingProxyType
@@ -12,20 +12,10 @@ import networkx as nx
 import numpy as np
 
 import graph_tiger as tiger
+from graph_tiger.influence import Influence
 from graph_tiger.simulations import Simulation
 
-
-def covering_cases(*axes, order=2):
-    """Keep a row when it covers a new interaction of the requested order."""
-    groups = list(combinations(range(len(axes)), order))
-    seen = set()
-    for row in product(*(range(len(axis)) for axis in axes)):
-        size = len(seen)
-        for group in groups:
-            seen.add((group, tuple(row[i] for i in group)))
-        if len(seen) > size:
-            yield tuple(axis[i] for axis, i in zip(axes, row))
-    assert len(seen) == sum(prod(len(axes[i]) for i in group) for group in groups)
+from .cases import covering_cases, draws, run_case
 
 
 def test_recovery_order():
@@ -39,12 +29,14 @@ def test_recovery_order():
 
 
 def test_discovered_policies():
+    seen = {tiger.get_attacks: set(), tiger.get_defenses: set()}
     # Relabeling a graph in the same node order should preserve the actual edits.
     for directed in (False, True):
         graph = nx.cycle_graph(6, create_using=nx.DiGraph if directed else nx.Graph)
         graph.add_edges_from(nx.gnp_random_graph(6, .25, directed=directed, seed=1).edges)
         for policies, event in [(tiger.get_attacks, tiger.attack), (tiger.get_defenses, tiger.defend)]:
             for method in policies(graph):
+                seen[policies].add(method)
                 settings = dict(timeline=[event(method)], seed=12, trace='graph', metrics='reachable_pairs')
                 expected = tiger.evaluate(graph, **settings).graph()
                 for labels in (list('fedcba'), [('site', i) for i in graph], [object() for _ in graph]):
@@ -54,6 +46,8 @@ def test_discovered_policies():
                     assert set(result) == {mapping[v] for v in expected}, method
                     assert result.size() == expected.size(), method
                     assert all(result.has_edge(mapping[u], mapping[v]) for u, v in expected.edges), method
+    for discover, checked in seen.items():
+        assert checked == set(discover()), checked ^ set(discover())
 
 
 def test_connectivity_defaults():
@@ -150,11 +144,12 @@ def check_threshold(graph, seed, scale, cast, wrapper, container, prepared, spli
     # Compute rounds with integer addition on the original graph, independently of TIGER.
     nodes = list(graph)
     active = {nodes[0]}
-    expected = [1]
+    states = [active.copy()]
     for _ in range(4):
         neighbors = graph.predecessors if graph.is_directed() else graph.neighbors
         active |= {v for v in nodes if sum(graph[u][v]['units'] for u in neighbors(v) if u in active) >= 4}
-        expected.append(len(active))
+        states.append(active.copy())
+    expected = list(map(len, states))
 
     network = graph.copy()
     if cast is Fraction:
@@ -166,6 +161,11 @@ def check_threshold(graph, seed, scale, cast, wrapper, container, prepared, spli
     def inputs():
         return dict(seeds=container(nodes[:1]), threshold=wrapper(dict.fromkeys(nodes, cast(4 * scale))))
 
+    process = Influence(network, 'linear_threshold', runs=1, steps=4, seed=seed,
+                        edge_fields=fields, seeds=nodes[:1], threshold=cast(4 * scale))
+    for state in states[1:]:
+        process.run_linear_threshold_step()
+        assert process.active == state, (state, process.active)
     source = Simulation.prepare_graph(network) if prepared else network
     run = tiger.simulate(source, 'linear_threshold', steps=4, trials=1, seed=seed, edge_fields=fields, **inputs())
     assert run.history() == expected, (run.history(), expected)
@@ -176,39 +176,30 @@ def check_threshold(graph, seed, scale, cast, wrapper, container, prepared, spli
     return actual
 
 
-def check_draw(seed, directed, labels, *options):
-    rng = Random(seed)
-    nodes = [labels(i) for i in range(rng.randint(4, 12))]
-    graph = nx.DiGraph() if directed else nx.Graph()
-    graph.add_nodes_from(nodes)
-    for u, v in combinations(nodes, 2):
-        if rng.random() < .32:
-            if directed and rng.randrange(2):
-                u, v = v, u
-            graph.add_edge(u, v, units=rng.randint(0, 6))
-    try:
-        check_threshold(graph, seed, *options)
-    except AssertionError as error:
-        # Minimize a failed example while keeping labels, node order and the original seed.
-        for u, v, data in list(graph.edges(data=True)):
-            graph.remove_edge(u, v)
-            try:
-                check_threshold(graph, seed, *options)
-            except AssertionError:
-                continue
-            graph.add_edge(u, v, **data)
-        raise AssertionError((seed, directed, options, nodes, list(graph.edges(data=True)))) from error
+def check_threshold_case(case):
+    labels = [int, str, lambda i: ('site', i)][case['labels']]
+    graph = nx.DiGraph() if case['directed'] else nx.Graph()
+    graph.add_nodes_from(labels(i) for i in range(case['n']))
+    graph.add_weighted_edges_from(((labels(u), labels(v), w) for u, v, w in case['edges']), weight='units')
+    check_threshold(graph, case['seed'], case['scale'], (float, np.float64, Fraction)[case['dtype']],
+                    (dict, UserDict, MappingProxyType)[case['mapping']], (list, tuple, iter)[case['container']],
+                    case['prepared'], case['split'])
 
 
-def check_interactions(order, seed, draws=0):
-    axes = [(False, True), (int, str, lambda i: ('site', i)), (1, .25, .1), (float, np.float64, Fraction),
-            (dict, UserDict, MappingProxyType), (list, tuple, iter), (False, True), ((4,), (1, 3), (2, 1, 1))]
-    for i, row in enumerate(covering_cases(*axes, order=order)):
-        check_draw(seed + i, *row)
-    rng = Random(seed)
-    for _ in range(draws):
-        check_draw(rng.randrange(2**31), *(rng.choice(axis) for axis in axes))
-    return i + 1 + draws
+def check_interactions(order, seed, extra=0):
+    axes = dict(directed=(False, True), labels=range(3), scale=(1, .25, .1), dtype=range(3),
+                mapping=range(3), container=range(3), prepared=(False, True), split=((4,), (1, 3), (2, 1, 1)))
+    for i, (child, row) in enumerate(draws(list(axes.values()), seed, extra, order), 1):
+        rng = Random(child)
+        case = dict(zip(axes, row))
+        case.update(seed=child, n=rng.randint(4, 12), edges=[])
+        for u, v in combinations(range(case['n']), 2):
+            if rng.random() < .32:
+                if case['directed'] and rng.randrange(2):
+                    u, v = v, u
+                case['edges'].append([u, v, rng.randint(0, 6)])
+        run_case(check_threshold_case, case)
+    return i
 
 
 def test_threshold_boundaries():

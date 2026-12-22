@@ -1,11 +1,9 @@
 """Shared direction conventions for scalar scores and intervention policies."""
 
-from math import fsum
-
 import networkx as nx
 
 from graph_tiger._edge_fields import require_graph, require_undirected, validated_graph
-from graph_tiger._validation import _PolicyUnavailable, canonical_number, check_bool
+from graph_tiger._validation import _PolicyUnavailable, check_bool, exact_number
 
 
 UNDIRECTED_POLICIES = {'ns_node', 'ns_line_edge'}
@@ -96,8 +94,8 @@ def degree_view(graph, direction):
     return graph.in_degree if direction == 'in' else graph.out_degree
 
 
-def degree_function(graph, direction, key, bound=None):
-    """Count whole strengths exactly, even when an edge list stores them as floats."""
+def degree_function(graph, direction, key):
+    """Use the same strength units for ranking, measurement and replay."""
     degree = degree_view(graph, direction)
     if not key:
         return degree
@@ -106,13 +104,8 @@ def degree_function(graph, direction, key, bound=None):
         views = {'total': [graph.in_edges, graph.out_edges], 'in': [graph.in_edges],
                  'out': [graph.out_edges]}[direction or 'total']
 
-    def incident(v, exclude=None):
-        # Exclude the scored link before summing to preserve small neighboring weights.
-        values = (w for edges in views for a, b, w in edges(v, data=key)
-                  if (a, b) != exclude and (graph.is_directed() or (b, a) != exclude))
-        if bound is not None:
-            return fsum(w / bound for w in values)
-        return sum(map(canonical_number, values))
+    def incident(v):
+        return sum(exact_number(w) for edges in views for _, _, w in edges(v, data=key))
 
     return incident
 

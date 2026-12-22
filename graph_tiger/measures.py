@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
 from graph_tiger._direction import _connected_support, fully_connected, oriented
 from graph_tiger._edge_fields import distance_scale, require_graph, validated_graph
-from graph_tiger._validation import _PolicyUnavailable, check_bool, check_seed, native_number, reported_number
+from graph_tiger._validation import _PolicyUnavailable, check_bool, check_seed, exact_number, native_number, positive, reported_number
 from graph_tiger.indices import _electrical
 from graph_tiger.utils import (
     _legacy_backend,
@@ -133,6 +133,8 @@ def _measure(graph, measure, backend='cpu', use_gpu=None, timeout=None, seed=Non
     timeout = native_number(timeout)
     name, options = prepare(graph, measure, options, fields, backend, reference, timeout, vectors=True)
     value = _run_score(graph, name, options, fields, backend, seed, raw, reference, {}, timeout, errors)
+    if isinstance(value, dict):
+        return {key: reported_number(score) for key, score in value.items()}
     return reported_number(value)
 
 
@@ -178,8 +180,7 @@ def _run_score(graph, measure, options, fields, backend, seed, raw, reference, c
 
 
 def _positive_reference(value, name):
-    if (isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, float, np.integer, np.floating))
-            or not 0 < value <= np.finfo(float).max):
+    if not positive(value) or value > np.finfo(float).max or not float(value):
         raise ValueError(f'{name} must be finite and positive for normalized scores')
     return float(value)
 
@@ -249,10 +250,11 @@ def _normalized(graph, options, role=None, directed=False):
         if key and bound is None:
             raise ValueError(f'normalized scores require unweighted {role} or a shared weight_bound')
         if bound is not None:
-            bound = _positive_reference(bound, 'weight_bound')
+            _positive_reference(bound, 'weight_bound')
+            bound = exact_number(bound)
             if not role or not key:
                 raise ValueError('weight_bound requires the corresponding edge_fields mapping')
-            if any(data[key] > bound for _, _, data in graph.edges(data=True)):
+            if any(exact_number(data[key]) > bound for _, _, data in graph.edges(data=True)):
                 raise ValueError(f'{role} exceeds weight_bound')
     return flag
 

@@ -83,7 +83,7 @@ setup(
     package_data={
         'experiments.robustness.miobi': ['published.csv'],
         'graph_tiger._tests.reproduction.miobi': ['published.csv'],
-        'graph_tiger._tests.fixtures': ['dataset-baselines.csv'],
+        'graph_tiger._tests.fixtures': ['dataset-baselines.csv', 'counterexamples/*.json'],
         'graph_tiger.datasets': ['as-oregon1.txt', 'p2p-Gnutella08.txt', 'ky2.txt', 'as19971108.txt', 'power.gml'],
     },
     version=version,

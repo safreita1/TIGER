@@ -1,6 +1,7 @@
 """Exercise graph inputs across the public CPU entry points on small, labelled graphs."""
 
-from itertools import product
+from functools import lru_cache
+from itertools import combinations, product
 
 import networkx as nx
 import numpy as np
@@ -13,6 +14,7 @@ from graph_tiger.evaluation import evaluate
 from graph_tiger.failures import nearby_groups, sample_failures
 from graph_tiger.influence import Influence
 from graph_tiger.optimization import optimize
+from .test_weighted import matrix_scores
 
 
 DIRECTED = {'spectral_radius', 'average_distance', 'diameter', 'average_inverse_distance',
@@ -298,7 +300,7 @@ def checks(g, fields, attrs):
         args[name] = dict(k=2)
     for name in paths:
         args[name] = dict(source=0, target=6)
-    extra = ('reachable_pair_retention reachable_pairs operating_fraction component_count delivered lost_demand '
+    extra = ('reachable_pair_retention reachable_pairs operating_fraction component_count requested delivered lost_demand '
              'reachable_demand delivery_fraction retained_efficiency detour_fraction detection_delay edge_expansion '
              'toughness vertex_integrity scattering_number vertex_tenacity link_resistance log_count '
              'resistance_decrease bridges articulation_points relative_gap relative_conductance '
@@ -311,26 +313,143 @@ def checks(g, fields, attrs):
         if name == 'available_capacity_fraction' and 'capacity' not in fields:
             reject = reject or 'capacity'
         options = {name: args[name]} if name in args else {}
-        if name in ('lost_demand', 'reachable_demand', 'delivery_fraction'):
+        if name in ('requested', 'lost_demand', 'reachable_demand', 'delivery_fraction'):
             options[name] = args['delivered']
         yield 'metric', name, reject, lambda: evaluate(g, metrics=options or name, seed=4, **opts)
 
 
-def check_answer(g, fields, family, name, result):
-    """Record which successful calls have an independent answer or a replay check."""
-    if family == 'metric' and name in ('component_count', 'reachable_pairs', 'pair_share',
-                                        'specified_pair_reachability', 'degree', 'weighted_degree'):
-        if name == 'component_count':
-            expected = nx.number_connected_components(g.to_undirected())
-        elif name == 'specified_pair_reachability':
-            expected = (1 + 3 * nx.has_path(g, 0, 6)) / 4
-        elif name in ('degree', 'weighted_degree'):
-            expected = g.degree(1, weight=fields.get('strength') if name == 'weighted_degree' else None)
+@lru_cache(maxsize=128)
+def best_reachability(directed, nodes, edges, action):
+    """Independent one-edit optimum. The support matrix varies weights on the same topologies."""
+    graph = nx.DiGraph() if directed else nx.Graph()
+    graph.add_nodes_from(nodes)
+    graph.add_edges_from(edges)
+    best = reachable(graph)
+    # With no outage, removal and protection cannot improve on doing nothing.
+    if action not in ('add_edge', 'replacement', 'fixed_endpoint', 'degree_preserving'):
+        return best
+    size = 2 if action == 'degree_preserving' else 1
+    missing = list(nx.non_edges(graph))
+    for old in combinations(edges, 0 if action == 'add_edge' else size):
+        for new in combinations(missing, size):
+            if size == 2:
+                endpoints = {v for edge in old for v in edge}
+                if len(endpoints) != 4 or endpoints != {v for edge in new for v in edge}:
+                    continue
+            if action == 'fixed_endpoint':
+                shared = any(u == v for u, v in zip(old[0], new[0])) if directed else set(old[0]) & set(new[0])
+                if not shared:
+                    continue
+            candidate = graph.copy()
+            candidate.remove_edges_from(old)
+            candidate.add_edges_from(new)
+            if directed and size == 2 and dict(candidate.in_degree()) != dict(graph.in_degree()):
+                continue
+            best = max(best, reachable(candidate))
+    return best
+
+
+def check_search(graph, final, family, name, result):
+    """Check the allowed edit and independently verify an exact search's claim."""
+    assert result['feasible'] and result['before'] == reachable(graph)
+    assert len(result['actions']) == result['spent'] == 1 - result['remaining']
+    if result['spent']:
+        change = result['actions'][0]
+        assert change['cost'] == 1
+        removed = list(change.get('removed', []))
+        added = list(change.get('added', []))
+        if name in ('replacement', 'fixed_endpoint', 'degree_preserving'):
+            assert len(removed) == len(added) == (2 if name == 'degree_preserving' else 1)
+            if name == 'fixed_endpoint':
+                if graph.is_directed():
+                    assert any(u == v for u, v in zip(removed[0], added[0]))
+                else:
+                    assert set(removed[0]) & set(added[0])
+            if name == 'degree_preserving':
+                assert dict(graph.degree()) == dict(final.degree())
+                if graph.is_directed():
+                    assert dict(graph.in_degree()) == dict(final.in_degree())
         else:
-            expected = reachable(g)
-            if name == 'pair_share':
-                expected /= len(g) * (len(g) - 1) // (1 if g.is_directed() else 2)
-        assert result['scores'][name] == expected
+            key = dict(add_edge='added', cost='added', remove_edge='removed', remove_node='removed_nodes',
+                       portfolio='protected_nodes', protect_node='protected_nodes', protect_edge='protected_edges')
+            assert len(change[key[name]]) == 1
+    if family == 'enumerate':
+        assert result['metadata']['optimal']
+        assert result['after'] == best_reachability(graph.is_directed(), tuple(graph), tuple(graph.edges), name)
+
+
+def reference_scores(g, fields):
+    """Compute each answer once for the graph and reuse it across interfaces."""
+    n = len(g)
+    directed = g.is_directed()
+    scores = matrix_scores(g, fields)
+    sizes = [len(group) for group in nx.connected_components(g.to_undirected())]
+    scores.update(component_count=len(sizes), largest_connected_component=max(sizes),
+                  component_share=max(sizes) / n, binary_connectivity=int(len(sizes) == 1),
+                  reachable_pairs=reachable(g), requested=4, reachable_demand=1 + 3 * nx.has_path(g, 0, 6))
+    scores['specified_pair_reachability'] = scores['reachable_demand'] / scores['requested']
+    scores['pair_share'] = scores['reachable_pairs'] / (n * (n - 1) // (1 if directed else 2))
+    scores['reference_pair_fraction'] = scores['pair_share']
+
+    # Node 1 and edge (0, 1) are the targets in checks(). Exclude the link from both endpoint sums.
+    for prefix, key in [('', None), ('weighted_', fields.get('strength'))]:
+        a, b = (g.degree(node, weight=key) for node in (0, 1))
+        weight = g[0][1][key] if key else 1
+        scores[prefix + 'degree'] = b
+        scores[prefix + 'edge_degree'] = a + b - 2 * weight
+        for kind, value in [('product', a * b), ('sum', a + b), ('min', min(a, b)), ('max', max(a, b))]:
+            scores[prefix + 'edge_degree_' + kind] = value
+    scores['vertex_score'] = scores['weighted_degree'] / ((n - 1) * (2 if directed else 1))
+    scores['edge_score'] = scores['weighted_edge_degree']
+    vertex = dict(degree=scores['vertex_score'], strength=scores['weighted_degree'])
+    edge = {kind: scores['weighted_edge_degree_' + kind] for kind in ('product', 'sum', 'min', 'max')}
+    edge['degree'] = scores['edge_score']
+
+    # The normalized calls in checks() use a bound of three for mapped weights.
+    length = 3 if 'distance' in fields else 1
+    strength = 3 if 'strength' in fields else 1
+    wire = 3 if 'conductance' in fields else 1
+    mean = n / 2 if directed else (n + 1) / 3
+    scales = dict(largest_connected_component=n, average_inverse_distance=1,
+                  average_distance=mean * length, diameter=(n - 1) * length, spectral_radius=(n - 1) * strength)
+    if not directed:
+        complete = np.r_[(n - 1) * strength, np.full(n - 1, -strength)]
+        scores['relative_gap'] = scores['spectral_gap'] / scores['spectral_radius']
+        scales.update(spectral_gap=scores['spectral_radius'] * n / (n - 1),
+                      natural_connectivity=np.log(np.mean(np.exp(complete))),
+                      algebraic_connectivity=n * wire, effective_resistance=n * (n - 1) / 2)
+    normalized = {name: scores[name] / scale if scores[name] is not None else None
+                  for name, scale in scales.items()}
+    return dict(measure=scores, metric=scores, normalized=normalized, vertex_score=vertex, edge_score=edge,
+                structure=dict(specified_pair_reachability=scores['specified_pair_reachability']))
+
+
+def check_answer(g, fields, family, name, result, answers):
+    """Record which successful calls have an independent answer or a replay check."""
+    if name in answers.get(family, {}):
+        expected = answers[family][name]
+        value = result['scores'][name] if family == 'metric' else result
+        exact = isinstance(expected, int) or name in ('specified_pair_reachability', 'pair_share')
+        if expected is None or value is None or exact:
+            assert value == expected, (value, expected)
+        else:
+            # Direct measures round to two decimal places. Evaluation retains full precision.
+            tolerance = .00501 if family in ('measure', 'normalized') else 1e-9
+            assert np.isclose(value, expected, atol=tolerance, rtol=1e-8), (value, expected)
+        return 'reference'
+    if family in ('evaluation', 'feasibility'):
+        count = answers['metric']['component_count']
+        if family == 'feasibility' and not nx.has_path(g.to_undirected(), 0, 3):
+            count -= 1
+        assert result['scores']['component_count'] == (1 if name == 'largest_component' else count)
+        return 'reference'
+    if family == 'aggregate':
+        outage = g.copy()
+        outage.remove_edge(0, 1)
+        a, b = reachable(outage), reachable(g.subgraph(set(g) - {6}))
+        assert [case['scores']['reachable_pairs'] for case in result['cases']] == [a, b]
+        expected = dict(mean=.25*a + .75*b, min=min(a, b), max=max(a, b))
+        assert result['scores']['reachable_pairs'] == expected[name]
         return 'reference'
     if family in ('attack', 'defense'):
         method = NAMED_POLICIES.get(name, name)
@@ -352,17 +471,24 @@ def check_answer(g, fields, family, name, result):
         replay = evaluate(g, result, trace='graph')
         final = replay['cases'][0]['trace'][-1]['graph']
         assert result['after'] == replay['scores']['reachable_pairs'] == reachable(final)
+        check_search(g, final, family, name, result)
         return 'reference+equivalence'
     if family in ('miobi', 'edgerewire', 'numerics'):
-        score = evaluate(g, result)['scores'][result['metadata']['objective']]
-        assert np.isclose(score, result['after'])
-        return 'equivalence'
+        objective = result['metadata']['objective']
+        replay = evaluate(g, result, trace='graph')
+        final = replay['cases'][0]['trace'][-1]['graph']
+        assert np.isclose(replay['scores'][objective], result['after'])
+        assert np.isclose(result['before'], answers['metric'][objective], rtol=1e-8)
+        assert np.isclose(result['after'], matrix_scores(final, fields)[objective], rtol=1e-8)
+        return 'reference+equivalence'
     return 'support'
 
 
-def check_value(g, fields, family, name, result):
+def check_value(g, fields, family, name, result, answers=None):
     status = check_support(g, fields, family, name, result)
-    return status, check_answer(g, fields, family, name, result)
+    if answers is None:
+        answers = reference_scores(g, fields)
+    return status, check_answer(g, fields, family, name, result, answers)
 
 
 def check_support(g, fields, family, name, result):
@@ -397,15 +523,6 @@ def check_support(g, fields, family, name, result):
                 assert result == np.inf
                 return 'infinite'
         assert np.isfinite(result)
-        if family != 'normalized' and name == 'spectral_radius':
-            matrix = nx.to_numpy_array(g, weight=fields.get('strength'))
-            assert np.isclose(result, max(abs(np.linalg.eigvals(matrix))), atol=.00501)
-        if family != 'normalized' and name in ('average_distance', 'diameter', 'average_inverse_distance'):
-            ds = [d for u, row in nx.all_pairs_dijkstra_path_length(g, weight=fields.get('distance'))
-                  for v, d in row.items() if u != v]
-            expected = {'average_distance': np.mean(ds), 'diameter': max(ds),
-                        'average_inverse_distance': sum(1/d for d in ds)/(len(g)*(len(g)-1))}
-            assert np.isclose(result, expected[name], atol=.00501)
     elif family == 'attack':
         assert len(result) == 1
         assert result[0] in (g.nodes if NAMED_POLICIES.get(name, name).endswith('_node') else g.edges)
@@ -429,11 +546,6 @@ def check_support(g, fields, family, name, result):
     elif family in ('ranked', 'greedy', 'enumerate', 'beam', 'miobi', 'edgerewire', 'numerics', 'budget'):
         assert 0 <= result['spent'] <= 1 and np.isfinite(result['after'])
         assert result['after'] >= result['before'] - 1e-10
-    elif family == 'evaluation' or family == 'feasibility':
-        count = nx.number_connected_components(g.to_undirected())
-        if family == 'feasibility' and not nx.has_path(g.to_undirected(), 0, 3):
-            count -= 1
-        assert result['scores']['component_count'] == (1 if name == 'largest_component' else count)
     elif family == 'timeline':
         scores = result['scores']
         assert all(np.isfinite(v) for v in scores.values())
@@ -445,10 +557,6 @@ def check_support(g, fields, family, name, result):
         if name == 'local_load_sharing':
             initial = sum(d for _, d in g.degree(weight=fields.get('strength')))
             assert np.isclose(sum(scores.values()), initial)
-    elif family == 'aggregate':
-        a, b = [c['scores']['reachable_pairs'] for c in result['cases']]
-        expected = dict(mean=.25*a + .75*b, min=min(a, b), max=max(a, b))
-        assert np.isclose(result['scores']['reachable_pairs'], expected[name])
     elif family == 'failures' and name == 'nearby_groups':
         assert sorted(v for group in result for v in group) == sorted(g)
         assert all(1 <= len(group) <= 2 for group in result)
@@ -466,8 +574,6 @@ def check_support(g, fields, family, name, result):
             assert result['reachable_demand'] == 1 + 3 * nx.has_path(g, 0, 6)
         if name == 'alternative_paths':
             assert bool(result) == nx.has_path(g, 0, 6)
-    elif family == 'structure' and name == 'specified_pair_reachability':
-        assert result == (1 if nx.has_path(g, 0, 6) else .25)
     elif family == 'structure' and name.startswith('disjoint_paths'):
         assert (result > 0) == nx.has_path(g, 0, 6)
     elif family == 'helper' and name == 'get_sparse_graph':
@@ -480,25 +586,42 @@ def check_support(g, fields, family, name, result):
 
 
 def audit(weights=WEIGHTS):
+    from .test_contracts import EXPECTED
+
+    inventory = None
+    required = {(family, name) for family in ('metric', 'attack', 'defense') for name in EXPECTED[family].split()}
+    # Lateral movement uses its own account fixtures. Check every local allocation separately.
+    models = set(EXPECTED['simulation'].split()) - {'lateral_movement', 'local_load_sharing', 'attack', 'defense'}
+    required.update(('simulation', name) for name in models | {'Attack', 'Defense'})
+    required.update(('simulation', 'local_load_sharing.' + rule)
+                    for rule in ('degree', 'greedy', 'proportional', 'max_flow'))
     for shape, weight in product(SHAPES, weights):
         g, fields, attrs = network(shape, weight)
         original = g.copy()
         for registry in (attacks.get_attack_methods, defenses.get_defense_methods):
             expected = [key for key in registry() if not policy_error(g, key)]
             assert list(registry(graph=g, edge_fields=fields)) == expected
+        answers = reference_scores(g, fields)
+        operations = set()
         for family, name, reject, call in checks(g, fields, attrs):
             key = family, name, shape, weight
+            assert (family, name) not in operations, key
+            operations.add((family, name))
             if reject:
                 with np.testing.assert_raises_regex(ValueError, reject, msg=str(key)):
                     call()
                 status, check = 'rejected', 'support'
             else:
                 try:
-                    status, check = check_value(g, fields, family, name, call())
+                    status, check = check_value(g, fields, family, name, call(), answers)
                 except Exception as error:
                     raise AssertionError(key) from error
             assert nx.utils.graphs_equal(g, original), key
             yield (*key, status, check)
+        assert required <= operations, required - operations
+        if inventory is None:
+            inventory = operations
+        assert operations == inventory, (shape, weight, operations ^ inventory)
 
 
 def test_incorrect_results():
@@ -510,6 +633,28 @@ def test_incorrect_results():
                                  ('metric', 'reachable_pairs', wrong)]:
         with np.testing.assert_raises(AssertionError):
             check_value(graph, fields, family, name, result)
+
+
+def test_incorrect_scores():
+    graph, fields, _ = network('connected', 'combined')
+    # These wrong answers have the right type, range and status.
+    for family, name in [('measure', 'number_spanning_trees'), ('normalized', 'spectral_radius'),
+                         ('metric', 'effective_resistance'), ('metric', 'weighted_edge_degree'),
+                         ('edge_score', 'product'), ('vertex_score', 'strength')]:
+        result = dict(scores={name: 1}, cases=[dict(status={name: 'ok'})]) if family == 'metric' else 1
+        with np.testing.assert_raises(AssertionError):
+            check_value(graph, fields, family, name, result)
+
+
+def test_false_optimum():
+    graph, fields, _ = network('fragmented', 'plain')
+    plan = optimize(graph, 'add_edge', 1, 'reachable_pairs', 'maximize', method='joint')
+    assert plan['metadata']['optimal'] and plan['after'] == 15
+    # Joining an isolate to a triangle is legal and replays correctly, but is suboptimal.
+    plan['actions'][0]['added'] = [(0, 6)]
+    plan['after'] = 9
+    with np.testing.assert_raises(AssertionError):
+        check_value(graph, fields, 'enumerate', 'add_edge', plan)
 
 
 def test_capability_matrix():
@@ -557,7 +702,6 @@ def write_audit(filename):
     """Save the tested contract, including all 128 subsets of the seven mapped roles."""
     import csv
     from collections import Counter
-    from itertools import combinations
 
     combos = [roles for k in range(2, len(ROLES)) for roles in combinations(ROLES, k)]
     counts, checks = Counter(), Counter()
@@ -572,8 +716,9 @@ def write_audit(filename):
 
     # Fail if a graph, field combination or group of operations disappears.
     assert len(counts) == len(SHAPES) * (2 ** len(ROLES) + 2)
-    assert min(counts.values()) >= 317, counts.most_common()[-1]
-    assert all(checks[key] for key in ('support', 'reference', 'equivalence', 'reference+equivalence'))
+    assert len(set(counts.values())) == 1
+    # Every replay in this matrix must also have an independent score.
+    assert set(checks) == {'support', 'reference', 'reference+equivalence'}
     print(sum(counts.values()), 'graph support cases checked', dict(checks))
 
 
@@ -669,6 +814,8 @@ def main():
     test_no_implicit_unit_weights()
     test_positive_strength_support()
     test_incorrect_results()
+    test_incorrect_scores()
+    test_false_optimum()
     test_capability_matrix()
     test_policy_orders()
     test_bad_fields_fail_before_scoring()

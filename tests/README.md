@@ -102,10 +102,43 @@ consistency checks. They include directional rankings, policy ordering,
 bounded searches, nine process models and serial versus two-worker replay.
 The second command expands the regular graph support test to all 128
 subsets of the seven edge roles plus plain and unit-weight controls.
-The `graph-support` job saves the 329,680 outcomes as a CSV artifact.
-Its `check` column distinguishes input support, independent reference
-calculations, comparisons between interfaces and cases that check both.
-The `scientific-results` artifact contains the JUnit reports.
+The `graph-support` job saves the 330,720 outcomes as a CSV artifact.
+Its `check` column distinguishes support checks, independent answers
+and independent answers verified on replay. Add shared calculations to
+`matrix_scores` in `accuracy/test_weighted.py` and use `reference_scores`
+in `accuracy/test_graph_support.py` for the specific targets and scales
+in the matrix.
+The `scientific-results` artifact contains the JUnit reports and
+`correctness.json`. The latter maps public capabilities to required
+passing tests by module and function. When adding a capability, add its name and checks in
+`accuracy/test_contracts.py`, then cover it with an independent reference
+or a documented invariant. The graph matrix checks operation identities
+and rejects duplicate or missing entries.
+
+### Generated experiments
+
+Run these from the repository root. The two arguments select the number
+of additional random draws and the seed. Without arguments, both modules
+run the smaller pairwise checks.
+
+```sh
+python -m tests.accuracy.test_interactions 256 17
+python -m tests.accuracy.test_properties 256 17
+python -m tests.regression.mutations --extended --report mutations.json
+```
+
+Set `TIGER_FAILURE_DIR` to save generated failures. CI uploads the JSON
+with the failed job. Use `python -m tests.accuracy.test_properties FILE.json`
+to run the reduced and original inputs after a fix. Check the diagnosis
+and expected result before copying a regression into
+`tests/fixtures/counterexamples/`. Both checkout and wheel tests replay
+these files. The reducer preserves the exception type and failing line.
+It tries individual removals and makes no global minimality guarantee.
+
+The mutation runner verifies a green baseline, edits an isolated copy
+and records the test, replacement and outcome for each change.
+An assertion in production, an unexpected exception, a missing test
+or a surviving change fails the job.
 
 For numerical changes, run
 `python -m pytest tests/accuracy/test_foundations.py tests/accuracy/test_spectral_fallbacks.py tests/reproduction/edgerewire`.
