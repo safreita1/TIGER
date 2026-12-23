@@ -1,0 +1,28 @@
+{
+  "base_seed": 0,
+  "bidirected": true,
+  "budgets": [
+    10,
+    50,
+    100,
+    500,
+    1000
+  ],
+  "exact_paper_fingerprint_required": false,
+  "experiment": "Table 3 first-order approximation correlation",
+  "inputs": [
+    {
+      "dataset": "SNAP-Oregon1-010331",
+      "path": "datasets\\as-oregon1.txt",
+      "sha256": "8c2f8803e2b68fb21445c26bbaf7d5e5276c3145ea25c4d3a90259bf3ecd4b3e"
+    }
+  ],
+  "paper": "https://doi.org/10.1145/2396761.2396795",
+  "trials": 100,
+  "versions": {
+    "networkx": "3.6.1",
+    "numpy": "2.5.3",
+    "python": "3.12.14",
+    "scipy": "1.18.1"
+  }
+}

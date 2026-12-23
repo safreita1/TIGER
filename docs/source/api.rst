@@ -1,9 +1,17 @@
 API reference
 =============
 
-.. raw:: html
+.. _direct-links-by-task:
 
-   <p>Choose a module to browse signatures, parameters, return values, and source code.</p>
+Choose a module below or search for a function by name. Within a module,
+filter by a parameter such as ``edge_fields`` to find the functions that
+accept it. Open a function to see its arguments, defaults, return value
+and source code.
+
+For example, to compare two attacks, look up the removal rules in
+:doc:`Attacks <api-attacks>` and choose a score in :doc:`Robustness
+measures <api-measures>`. To apply the same comparison to several
+outages, use :ref:`evaluate <evaluation-entry>`.
 
 .. _api-section-1:
 
@@ -11,22 +19,25 @@ API reference
 
    <span id="section-1"></span>
 
-API modules
------------
-
-.. raw:: html
-
-   <div class="table-scroll"><table><thead><tr><th>Module</th><th>Contents</th></tr></thead><tbody><tr><td><a href="api-graphs.html">graph_tiger.graphs</a></td><td>Graph generators, dataset loaders, and small reference networks.</td></tr><tr><td><a href="api-measures.html">graph_tiger.measures</a></td><td>Structural measures and measure-name dispatch.</td></tr><tr><td><a href="api-attacks.html">graph_tiger.attacks</a></td><td>Node and edge selection and attack simulation.</td></tr><tr><td><a href="api-defenses.html">graph_tiger.defenses</a></td><td>Node protection, edge addition, and rewiring.</td></tr><tr><td><a href="api-simulations.html">graph_tiger.simulations</a></td><td>Shared execution, random state, and plotting.</td></tr><tr><td><a href="api-cascading.html">graph_tiger.cascading</a></td><td>Global rerouting and local redistribution cascades.</td></tr><tr><td><a href="api-diffusion.html">graph_tiger.diffusion</a></td><td>SIS and SIR epidemic processes and interventions.</td></tr><tr><td><a href="api-influence.html">graph_tiger.influence</a></td><td>Independent-cascade, threshold, voter, and competitive influence processes.</td></tr><tr><td><a href="api-utils.html">graph_tiger.utils</a></td><td>Sparse graph matrices and spectral utilities.</td></tr></tbody></table></div>
+.. rubric:: API modules
+   :name: api-modules
 
 .. toctree::
    :maxdepth: 1
 
-   api-graphs
-   api-measures
-   api-attacks
-   api-defenses
-   api-simulations
-   api-cascading
-   api-diffusion
-   api-influence
-   api-utils
+   Package functions <api-shortcuts>
+   Graphs and datasets <api-graphs>
+   Robustness measures <api-measures>
+   Structural measures <api-structure>
+   Service and capacity <api-service>
+   Failures <api-failures>
+   Attacks <api-attacks>
+   Defenses <api-defenses>
+   Optimization and evaluation <api-plans>
+   Simulations <api-simulations>
+   Epidemic spreading <api-diffusion>
+   Information diffusion <api-influence>
+   Cascading failures <api-cascading>
+   Lateral movement <api-lateral>
+   Visualization <api-visualization>
+   Utilities <api-utils>

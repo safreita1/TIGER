@@ -1,0 +1,4 @@
+method,added,evaluations,algebraic_connectivity
+ranked,"[(1, 3), (0, 3), (3, 4)]",12,1.0
+greedy,"[(1, 3), (0, 2), (0, 3)]",27,1.0
+joint,"[(0, 3), (3, 4), (3, 5)]",120,2.0

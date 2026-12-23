@@ -1,10 +1,7 @@
-"""Generate the local load-allocation examples for graph-tiger 0.6.0."""
-import os, sys, csv, json, hashlib, tempfile
+"""Generate the local load-allocation examples for graph-tiger 0.9.0."""
+import os, csv, json, tempfile
 from pathlib import Path
 from importlib.metadata import version
-ROOT=Path(__file__).resolve().parent
-for folder in ['experiment-deps','public-0.6.0']:
-    if (ROOT/folder).exists():sys.path.insert(0,str(ROOT/folder))
 for k in ['OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS']:os.environ[k]='1'
 import networkx as nx
 import numpy as np
@@ -14,8 +11,9 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from graph_tiger.cascading import Cascading
 
-OUT=ROOT if ROOT.name=='guide-results' else ROOT/'site'/'guide-results'
-OUT.mkdir(parents=True,exist_ok=True)
+plt.rcParams['svg.hashsalt'] = 'tiger'
+OUT = Path.cwd() / "guide-results"
+OUT.mkdir(parents=True, exist_ok=True)
 
 def examples():
     # DOC-BEGIN single
@@ -27,7 +25,7 @@ def examples():
             sim = Cascading(G.copy(), model="local_load_sharing", allocation=policy,
                             initial_load={"F": demand, "a": 0, "b": 0, "c": 0},
                             capacities={"F": demand, "a": 3, "b": 5, "c": 7},
-                            initial_failures=["F"], beta=0, runs=1, steps=1)
+                            initial_failures=["F"], runs=1, steps=1)
             sim.run_single_sim()
             allocations[demand, policy] = [sim.last_transfers["F", n] for n in "abc"]
     # DOC-END
@@ -40,7 +38,7 @@ def examples():
         sim = Cascading(G.copy(), model="local_load_sharing", allocation=policy,
                         initial_load={"A": 5, "B": 7, "U": 0, "V": 0},
                         capacities={"A": 5, "B": 7, "U": 7, "V": 5},
-                        initial_failures=["A", "B"], beta=0, runs=1, steps=1)
+                        initial_failures=["A", "B"], runs=1, steps=1)
         sim.run_single_sim()
         trials[policy] = {"transfers": sim.last_transfers.copy(),
                           "failed": sim.failed.copy(), "load": sim.load.copy(),
@@ -49,9 +47,6 @@ def examples():
     return allocations,trials
 
 def main():
-    from inspect import signature
-    if 'allocation' not in signature(Cascading).parameters:
-        raise RuntimeError('graph-tiger 0.6.0 or later is required for allocation policies.')
     previous=Path.cwd()
     with tempfile.TemporaryDirectory(prefix='tiger-allocation-figures-') as tmp:
         os.chdir(tmp)
@@ -75,8 +70,7 @@ def main():
                 rows.append(dict(example='single',demand=demand,policy=policy,source='F',recipient=recipient,transfer=amount))
         for i,headroom in enumerate([3,5,7]):
             ax.hlines(headroom,i-.43,i+.43,colors='#1c3038',linestyles='--',linewidth=2)
-            ax.text(i,headroom+.2,f'Spare: {headroom}',ha='center',fontsize=10)
-        ax.set(xticks=x,xticklabels=['Recipient a','Recipient b','Recipient c'],ylim=(0,10),ylabel='Work received in the first round',title=f'One failed source: {demand} units to transfer')
+        ax.set(xticks=x,xticklabels=['Recipient a\nSpare 3', 'Recipient b\nSpare 5', 'Recipient c\nSpare 7'],ylim=(0,10),ylabel='Work received in the first round',title=f'One failed source: {demand} units to transfer')
         ax.spines[['top','right']].set_visible(False)
         ax.legend(loc='upper center',bbox_to_anchor=(.5,-.11),ncol=2,frameon=False)
         save(fig,'local-allocation-single-'+str(demand))
@@ -106,8 +100,7 @@ def main():
         'rounds':1,'beta':0,'single':{'demands':[12,18],'recipient_spare_capacity':[3,5,7]},
         'shared':{'initial_failures':['A','B'],'loads':{'A':5,'B':7,'U':0,'V':0},'recipient_spare_capacity':{'U':7,'V':5},'edges':list(G.edges)},
         'conventions':'Pre-round headroom; synchronous overload checks; Edmonds-Karp max flow with graph node/edge insertion order; equal overflow; no deliberate shedding.',
-        'shared_new_failures':{p:sorted(t['failed']-{'A','B'}) for p,t in trials.items()},
-        'files':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in OUT.glob('local-allocation-*') if f.suffix in ['svg','pdf','png']}}
+        'shared_new_failures':{p:sorted(t['failed']-{'A','B'}) for p,t in trials.items()}}
     (OUT/'local-allocation.json').write_text(json.dumps(metadata,indent=2),encoding='utf8')
     print('Six allocation figures and 36 transfers generated; full workload conserved in every example.')
 

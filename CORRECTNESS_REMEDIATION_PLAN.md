@@ -96,11 +96,37 @@ Measure names use standard graph-theoretic definitions. Exact defaults must be e
 | PKG-02 | High | package metadata and CI | Support current stable Python releases through 3.14. | Core tests pass on Python 3.8 through 3.14 and visualization tests pass on Python 3.14. |
 | PKG-03 | High | `graph_tiger/measures.py` | Remove the `stopit` dependency on unavailable `pkg_resources`. | Timeout behavior and all core imports pass on modern Python. |
 | UTL-01 | High | `graph_tiger/utils.py` | Replace deprecated NetworkX sparse APIs, `np.float`, and pip private APIs. | Supported modern NumPy, SciPy, NetworkX, and pip versions import and run. |
+| API-17 | High | Numerical reliability and coverage | Respect weak cuts, repeated modes, sample coverage and the scope of edge attributes. | Check independent forest sums, verified edit choices, full-rank equivalence and deliberate evidence omissions in the scientific job. |
+| API-16 | High | Graph support audit | Check scores independently across direct calls, normalization, evaluation and plan replay. | Shared matrix references, incorrect-score controls and replay checks in `tests/accuracy/test_graph_support.py`. |
+| API-15 | High | Decision boundaries and scientific tests | Preserve degree and route ties, exact count floors, scale limits and simultaneous transfer decisions. | Compare scalar and vector scores, enumerate legal optima, replay generated failures and check the registry and mutation reports. |
+| API-14 | High | Cross-interface decisions | Align service and count floors, split requests, scenario weights, degree rankings, mapping inputs and fractional replay. | `test_decision_precision.py`, explicit activation boundaries, per-case evidence in the graph audit and assertion checks for mutations on pull requests. |
+| API-13 | High | Decision equivalence | Preserve exact service decisions, threshold and support boundaries, shared offers, nested replay inputs, defaults and mappings. Document the trace clock. | `test_decision_equivalence.py`, `test_interactions.py`, GPU boundaries and `tests/regression/mutations.py` check the fixes and the assertions that protect them. |
+| API-12 | High | Input equivalence | Preserve threshold decisions, mapped inputs, dependency supplies and capacity changes. Keep link annotations independent of search and normalize trip routes. | `tests/integration/test_input_equivalence.py` and the GPU influence test cover equivalent inputs, graph types, plan replay and boundary values. |
+| API-11 | High | Experiment invariants | Preserve replay inputs and expected counts, align route selection, service shortfalls, portfolio entries, observations and spatial boundaries, and check graph inputs consistently. | `tests/integration/test_replay_invariants.py` and `tests/unit/test_failures.py` cover API parity, replay, geometric boundaries and compatibility. |
+| API-10 | High | Equivalent inputs and replay | Retain sampled cascade initialization, snapshot mutable collections, preserve demand arithmetic and handle centrality inputs after edits. Align sampling, trace flags and prepared graph discovery. | `tests/integration/test_representations.py` checks input types, scale, ordering, plan replay, shared trips, changing graphs and serial and parallel trials. |
+| API-09 | High | Input precision and candidate selection | Enforce limits on eligible choices, widen numeric settings, keep rewiring consistent across timelines and validate policy plans. Show where options belong and share demand inputs. | `tests/integration/test_input_invariants.py` checks candidate permutations, scalar boundaries, floors, routing, spectral inputs, empty events, policy responses, discovery and trip inheritance across interfaces. |
+| API-08 | High | Fixed decisions and trial reporting | Match available edits across trials, widen numeric inputs, prevent repeated spending and align process histories, budgets and discovery. | `tests/integration/test_framework_invariants.py` compares 1,152 optima with independent enumeration, checks all rewiring modes and generators, threshold boundaries, failed assets, replay, parallel budgets and all six discovery functions. |
+| API-07 | High | Decisions and experiment histories | Preserve scenario weights, choose feasible rewires, validate action fields and charge for protection only once. Check availability and prices at the decision. | `tests/integration/test_decision_inputs.py` checks weighted optima, 137 atlas graphs, delayed and protected assets, costs, malformed actions, attack accounting, process plots, combined traces and measure discovery. |
+| API-06 | High | Protected assets, service measures and simulation settings | Select eligible defenses, preserve service under unit and dtype changes, check inputs and expose budget and timeline options. | `tests/integration/test_experiment_invariants.py` checks directed edits, consecutive protection, 410 detour optima, 5,070 capacity comparisons, extreme distances, discovery, validation and trial replay. |
+| API-05 | High | Adaptive policies and simulation inputs | Check policy feasibility at the decision, retain blocked targets in the network and align fraction, label and option handling across interfaces. | `tests/integration/test_adaptive_experiments.py` checks 330 searches, 282 protected rankings, replay, empty graphs, timeline edits and simulation discovery. The documentation suite replays all 60 node protection trials. |
+| API-04 | High | Cross-interface experiment settings | Separate unavailable policy targets from input errors, validate model inputs and flags, and share trial means and plan replay. | `tests/integration/test_experiment_contracts.py` checks direct calls, discovery, simulations, timelines, optimization and replay. |
+| API-03 | High | Timeline initialization, replay and optimization | Keep original endpoints fixed, check message-specific edge inputs, skip unavailable seeds and preserve integer differences. | `tests/integration/test_decision_consistency.py` checks relay routes, node mappings, trial scores, replay, zero budgets and plot axes. |
+| API-02 | High | Service, routing and score selection | Keep route ties stable across copies. Resolve process scores through simulation discovery and replay recorded trial seeds. | `tests/integration/test_interface_consistency.py` compares direct scores, simulations, plans, timelines, discovery, validation and plots. |
 | API-01 | Medium | public dispatchers | Validate unknown methods, invalid probabilities, negative sizes, and impossible budgets consistently. | Boundary tests assert one documented exception policy. |
 | VIZ-01 | Medium | visualization paths | Use real node labels in coordinates/status mappings and normalize only measures whose definitions require it. | Arbitrary-label graphs render correctly; non-count measures are not divided by `N`. |
 | VIZ-02 | Medium | plotting tests | Replace smoke-only tests with file/state assertions and keep heavy optional tests separately selectable. | Each visualization test proves an observable result. |
 | DOC-01 | Medium | examples and docs | Remove unused parameters such as `capacity_approx`, correct formula claims, and state mutation/timeline semantics. | Every documented example executes under the supported environment. |
 | TST-01 | High | `tests/` | Instantiate `Attack` and `Defense`, exercise direct utilities/graphs, arbitrary labels, large spectra, invalid inputs, and reproducibility. | Each audited failure has a focused regression. |
+
+## Trace estimation follow-up for MEA-01 and MEA-02
+
+Keep exact defaults and the original graph order. Check spectral tails, random probes,
+deflation, Hutch++ and Lanczos matrix functions against independent dense references.
+Exercise score replay and unit changes in `tests/integration/test_trace_measures.py`.
+
+Check discovery, tied modes, full-rank scores, paired replay, calibrated sampling errors
+and exact finalist selection in `tests/accuracy/test_approximation.py`. Require both trace
+suites in the scientific report and test deliberate estimator defects in isolation.
 
 ## Delivery phases
 
@@ -191,6 +217,33 @@ Completed on `codex/correctness-remediation` for the 0.4.0 release candidate.
 - The core suite passes on Python 3.8 through 3.14.
 - The optional visualization suite passes on Python 3.14 with ForceAtlas2, Datashader, image, and animation coverage.
 - Motter-Lai remains the default cascading model, the weighted efficiency-dynamics implementation is available as `crucitti`, and the corrected historical TIGER rule is available only as `legacy_redistribution`.
+
+### Measure normalization follow-up for 0.9.0
+
+- API-01, CAS-07, MEA-07, DOC-01 and TST-01. Check replay dependencies,
+  trial histories and seed reuse, metric traces, omitted attack budgets,
+  discovery and parameterized measures across the public interfaces.
+
+- MEA-07, CAS-07, API-01, DOC-01 and TST-01. Verify precision from time
+  zero across serial and parallel trials, labeled measures and search
+  updates, disabled policies, discovered inputs and outcomes, mixed
+  outages and individual trial results in `tests/integration/test_public_api.py`.
+
+- MEA-02, MEA-05 through MEA-07, CAS-07, CAS-08, DOC-01 and TST-01.
+  Verify references before screening and at each observation. Cover
+  shared edge fields, exact tree ties, signed shares and interval arithmetic.
+  Run `python -m tests.experiments.scenarios.measure_matrix 4` and repeat
+  with `4 native` for policy pairs, model schedules and direct trajectories.
+
+- MEA-02, MEA-05 through MEA-07, DOC-01, TST-01. Extend the first set of
+  divisors below to fixed weight bounds and explicit references. Verify
+  graph-order versus degree normalization, weight units, ideal distances,
+  unavailable service, and plan replay in tests/accuracy/test_measure_references.py.
+
+- MEA-02 through MEA-07, TST-01 and DOC-01 cover opt-in scaling for ten
+  measures and log tree counts per node. Regression tests compare exact,
+  sampled and truncated scores, weighted inputs, changing graph order,
+  verified updates and plan replay. The measure guide lists the divisors.
 
 ## Acceptance criteria
 

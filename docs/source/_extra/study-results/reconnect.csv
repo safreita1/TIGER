@@ -1,0 +1,7 @@
+comparison,observation,value,ranking,actions
+Protect,1,97.7860456008518,id_node,1
+Build,1,97.7860456008518,id_node,1
+Reconnect,1,98.03081667870124,id_node,1
+Protect,2,98.03081667870124,ib_node,1
+Build,2,97.7860456008518,ib_node,1
+Reconnect,2,98.03081667870124,ib_node,1

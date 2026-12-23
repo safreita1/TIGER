@@ -24,7 +24,7 @@
       "B": 2.0,
       "C": 1.0
     },
-    "lost_load": 0
+    "lost_load": 0.0
   },
   {
     "round": 2,
@@ -39,7 +39,7 @@
       "B": 10.0,
       "C": 1.0
     },
-    "lost_load": 0
+    "lost_load": 0.0
   },
   {
     "round": 3,
@@ -54,6 +54,6 @@
       "B": 0,
       "C": 11.0
     },
-    "lost_load": 0
+    "lost_load": 0.0
   }
 ]

@@ -1,0 +1,61 @@
+function,group,key,name,description
+measures.node_connectivity,metric,articulation_points,Articulation points,"Counts individual nodes whose removal increases the component count. With ``normalized=True``, divide by the node count."
+measures.edge_connectivity,metric,bridges,Bridges,"Counts individual edges whose removal increases the component count. With ``normalized=True``, divide by the link count."
+measures.diameter,metric,eccentricity,Eccentricity,Supply ``node`` to measure the distance to its farthest destination. Requires a connected graph.
+measures.diameter,metric,radius,Radius,The smallest eccentricity among all nodes. Requires a connected graph.
+measures.avg_inverse_distance,metric,reference_efficiency_ratio,Efficiency ratio for original nodes,Compares sums of reciprocal distances over the original node pairs. New routes can raise the ratio above one. A zero baseline makes the ratio undefined.
+measures.average_clustering_coefficient,metric,triangle_support,Triangle support,"Supply ``edge`` to count common neighbors of its endpoints. With ``normalized=True``, divide by the number of other nodes."
+measures.average_clustering_coefficient,metric,transitivity,Transitivity,"Fraction of two-edge paths closed into triangles. Each path has equal weight, so nodes with many neighbor pairs contribute more."
+measures.average_clustering_coefficient,metric,weighted_transitivity,Weighted transitivity,Weights each two-edge path by the mean strength of its edges. Only positive-strength links count. Without a strength mapping this gives ordinary transitivity.
+measures.largest_connected_component,metric,binary_connectivity,Connectedness,"One if the graph is nonempty and all nodes can reach each other, zero otherwise."
+measures.largest_connected_component,metric,component_count,Number of components,"Counts connected components, including isolated nodes. With ``normalized=True``, c components among n nodes give (c − 1) / (n − 1) for n > 1."
+measures.largest_connected_component,metric,normalized=True,Largest component fraction,Divides the size of the largest component by the number of observed nodes. This matches ``largest_connected_component`` with ``normalized=True``.
+measures.spectral_gap,metric,relative=True,Relative spectral gap,"Set ``relative=True`` to divide the gap by the positive spectral radius. For n ≥ 2 nodes the ratio is in [0, n/(n − 1)]. On a four-node ring this gives 1. Using ``normalized=True`` on ``spectral_gap`` also multiplies by (n − 1)/n and gives 0.75."
+measures.algebraic_connectivity,metric,"laplacian=""normalized""",Normalized Laplacian connectivity,"Set ``laplacian=""normalized""`` to scale by local degrees before computing the second-smallest eigenvalue. Its range is [0, 2] for n ≥ 2. On a four-node ring with unit edges, this gives 1. Setting ``normalized=True`` on ``algebraic_connectivity`` divides the ordinary eigenvalue by the complete-graph bound and gives 0.5."
+measures.num_spanning_trees,metric,log=True,Log spanning tree count,"Natural log of the tree count. Use ``run_measure(graph, ""number_spanning_trees"", log=True)`` to compute the log directly from a determinant and avoid overflow. The result is zero for a singleton, negative infinity for a disconnected graph and ``None`` for an empty graph. For a connected unweighted graph with n ≥ 2 nodes, it lies in [0, (n − 2) log n]. Setting ``normalized=True`` for this metric divides the log by n. For weighted trees, ``weight_unit`` sets the conductance unit before normalization. Weighted logs can be negative."
+measures.effective_resistance,metric,"source, target",Effective resistance between two nodes,Pass ``source`` and ``target`` to ``effective_resistance`` to measure resistance between two nodes. A node has zero resistance to itself. A missing or unreachable endpoint gives infinity on a nonempty graph. An empty graph gives ``None``.
+measures.effective_resistance,metric,relative_conductance,Relative conductance,"On a connected graph with n ≥ 2 nodes, divide n − 1 by the product of effective resistance and the conductance bound. Set ``weight_bound`` for weighted links. A complete graph at that bound scores one."
+measures.effective_resistance,metric,resistance_decrease,Decrease in effective resistance,Pass the original graph as ``reference`` to ``run_measure``. TIGER subtracts the current graph's effective resistance from the original graph's score. A positive value is an improvement. Requires two connected graphs on the same nodes and supports up to 128 changed links on the CPU. TIGER uses a sparse grounded factorization and one dense column per changed link.
+structure.specified_pair_reachability,metric,reachable_pairs,Reachable pairs,Count reachable pairs (ordered for directed graphs). Set ``normalized=True`` to divide by the number of current pairs. A zero denominator gives zero.
+structure.specified_pair_reachability,metric,reference_pair_fraction,Original pair fraction,Share of all original node pairs connected in the current graph. A zero denominator gives zero.
+structure.disjoint_paths,kind,vertex,Node-disjoint paths,The paths may share their endpoints. Each intermediate node belongs to at most one path.
+structure.disjoint_paths,kind,edge,Edge-disjoint paths,"The paths may share junctions, but no two paths can use the same edge."
+structure.vertex_score,kind,degree,Degree centrality,Number of neighbors or total incident strength divided by the number of other nodes. A singleton scores one.
+structure.vertex_score,kind,strength,Node strength,Sum of the strengths of all links incident to a node.
+structure.vertex_score,kind,eigenvector,Eigenvector centrality,Node score proportional to the weighted sum of its neighbors’ scores.
+structure.vertex_score,kind,katz,Katz centrality,"A baseline score plus contributions from walks, discounted at each step."
+structure.vertex_score,kind,pagerank,PageRank,Long-run visit probability for a random walk with occasional restarts.
+structure.vertex_score,kind,harmonic,Harmonic centrality,Sum of reciprocal distances from other nodes. Unreachable nodes contribute zero.
+structure.vertex_score,kind,betweenness,Node betweenness,"Sum over other node pairs of the fraction of shortest paths through this node, normalized by default."
+structure.vertex_score,kind,core,Core number,Largest k for which the node belongs to a subgraph with minimum degree k.
+structure.edge_score,kind,betweenness,Edge betweenness,"Sum over node pairs of the fraction of shortest paths using this edge, normalized by default."
+structure.edge_score,kind,degree,Edge degree,Number or total strength of other links incident to either endpoint.
+structure.edge_score,kind,sum,Endpoint degree sum,Sum of the two endpoint degrees or strengths.
+structure.edge_score,kind,product,Endpoint degree product,Product of the two endpoint degrees or strengths.
+structure.edge_score,kind,min,Minimum endpoint degree,Smaller of the two endpoint degrees or strengths.
+structure.edge_score,kind,max,Maximum endpoint degree,Larger of the two endpoint degrees or strengths.
+structure.subgraph_size,kind,core,k-core size,Number of nodes left after repeatedly pruning nodes with fewer than k neighbors.
+structure.subgraph_size,kind,shell,k-shell size,Number of nodes whose core number is exactly k.
+structure.subgraph_size,kind,truss,k-truss size,Number of nodes left after repeatedly removing edges in fewer than k − 2 triangles and discarding isolates.
+structure.subgraph_size,kind,vertex,k-node-connected region size,Number of nodes in the largest subgraph with node connectivity at least k.
+structure.subgraph_size,kind,edge,k-edge-connected region size,Number of nodes in the largest subgraph with edge connectivity at least k.
+structure.conductance,metric,boundary_size,Boundary size,Supply ``group`` to return the number or total strength of boundary edges before dividing by volume.
+indices.cut_indices,field,edge_expansion,Edge expansion,Minimum boundary strength per node on the smaller side of a cut.
+indices.cut_indices,field,vertex_integrity,Vertex integrity,Minimum sum of nodes removed and nodes in the largest remaining component.
+indices.cut_indices,field,toughness,Toughness,Minimum number of nodes removed per resulting component over cuts that disconnect the graph.
+indices.cut_indices,field,scattering_number,Scattering number,Maximum number of resulting components minus nodes removed over disconnecting cuts.
+indices.cut_indices,field,vertex_tenacity,Vertex tenacity,"For each separating cut, divide the removal count plus largest remaining component size by the number of components. Take the minimum."
+service.pair_service,field,reachable_pair_retention,Reachable pair retention,Share of initially connected pairs that still have a route. All three ratios are undefined if the original graph has no connected pair.
+service.pair_service,field,detour_fraction,Detour fraction,Share of initially connected pairs whose current distance is at most ``stretch`` times their original distance. Lost routes count against the share.
+service.pair_service,field,retained_efficiency,Retained efficiency,Ratio of current to original sums of reciprocal distance over initially connected pairs. A value above one means that shorter trips outweighed any loss of routes.
+service.delivery,field,requested,Requested demand,Sum of the amounts requested by all trips.
+service.delivery,field,reachable_demand,Reachable demand,"Amount requested by trips with an available route, before capacity limits apply."
+service.delivery,field,delivered,Delivered demand,Demand served after each trip receives the smallest proportional allocation along its route.
+service.delivery,field,lost_demand,Lost demand,Requested demand minus delivered demand.
+service.delivery,field,delivery_fraction,Delivery fraction,Delivered demand divided by total requested demand. Undefined when total demand is zero.
+service.delivery,field,paths,Selected routes,One path per trip in input order. An empty path means the trip has no available route.
+service.service_over_time,field,availability,Availability,Fraction of elapsed time when service meets the required share of demand.
+service.service_over_time,field,recovery_time,Recovery time,Elapsed time to the start of the first interval that meets the service target. Returns ``None`` if the target is never met.
+service.service_over_time,field,recovery_ratio,Recovery ratio,Recovery time divided by the allowed time to recover. Requires a deadline and a recorded recovery time.
+service.service_over_time,field,unmet_demand,Unmet demand,Sum of the amounts requested but unserved across all intervals.
+service.service_over_time,field,unmet_share,Unmet demand fraction,Total unmet demand divided by total requested demand across all intervals.
