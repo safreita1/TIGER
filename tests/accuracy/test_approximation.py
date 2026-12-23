@@ -262,14 +262,16 @@ def test_weak_links():
     fields = dict(conductance='c')
     name = 'effective_resistance'
     for n in (10, 99, 100, 101):
-        for weak in (1e-14, 1e-17):
+        # Start with a resolvable mode so a missing fallback fails the exactness check
+        # before the eigensolver rejects the smaller modes.
+        for weak in (1e-9, 1e-14, 1e-17):
             graph = nx.path_graph(n)
             nx.set_edge_attributes(graph, 1., 'c')
             mid = n // 2
             graph[mid - 1][mid]['c'] = weak
             # Each edge of a tree carries one unit for every pair across its cut.
             expected = math.fsum(i * (n - i) / graph[i - 1][i]['c'] for i in range(1, n))
-            for settings in [{}, dict(rtol=.01), dict(probes=12), dict(k=3, probes=12),
+            for settings in [dict(k=3), {}, dict(rtol=.01), dict(probes=12), dict(k=3, probes=12),
                              dict(approximation='hutch++', probes=12)]:
                 report = tiger.measure(graph, name, diagnostics=True, seed=4, edge_fields=fields, **settings)
                 assert report['exact'] and math.isclose(report['value'], expected)
