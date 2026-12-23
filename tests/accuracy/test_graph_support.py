@@ -585,16 +585,73 @@ def check_support(g, fields, family, name, result):
     return 'ok'
 
 
-def audit(weights=WEIGHTS):
+def required_operations():
+    """Keep the expected calls independent of the loops that produce them."""
     from .test_contracts import EXPECTED
 
-    inventory = None
-    required = {(family, name) for family in ('metric', 'attack', 'defense') for name in EXPECTED[family].split()}
-    # Lateral movement uses its own account fixtures. Check every local allocation separately.
-    models = set(EXPECTED['simulation'].split()) - {'lateral_movement', 'local_load_sharing', 'attack', 'defense'}
-    required.update(('simulation', name) for name in models | {'Attack', 'Defense'})
-    required.update(('simulation', 'local_load_sharing.' + rule)
-                    for rule in ('degree', 'greedy', 'proportional', 'max_flow'))
+    measures = ('node_connectivity edge_connectivity diameter average_distance average_inverse_distance '
+                'average_vertex_betweenness average_edge_betweenness average_clustering_coefficient '
+                'largest_connected_component spectral_radius spectral_gap natural_connectivity spectral_scaling '
+                'generalized_robustness_index algebraic_connectivity number_spanning_trees effective_resistance')
+    nodes = ' ns_node pr_node eig_node id_node rd_node ib_node rb_node rnd_node '
+    processes = 'SIS SIR independent_cascade linear_threshold competitive_cascade voter motter_lai crucitti '
+    actions = 'remove_node remove_edge add_edge protect_node protect_edge portfolio replacement fixed_endpoint degree_preserving'
+    groups = dict(
+        generator='rewired_graph', measure=measures, normalized=measures,
+        metric=EXPECTED['metric'] + ' disjoint_paths vertex_score edge_score subgraph_size detection_delay '
+                                    'link_resistance log_count relative_gap pair_share scaled_laplacian component_share',
+        attack=EXPECTED['attack'] + nodes + 'netmelt_edge ns_line_edge pr_line_edge eig_line_edge deg_line_edge '
+                                            'id_edge rd_edge ib_edge rb_edge rnd_edge',
+        defense=EXPECTED['defense'] + nodes + 'add_edge_netgel add_edge_pr add_edge_eig add_edge_deg',
+        simulation=processes + 'legacy_redistribution Attack Defense local_load_sharing.degree '
+                               'local_load_sharing.greedy local_load_sharing.proportional local_load_sharing.max_flow',
+        service='delivery alternative_paths pair_service',
+        structure='specified_pair_reachability disjoint_paths.edge disjoint_paths.vertex modularity conductance '
+                  'alternative_betweenness fault_tolerant_routes',
+        vertex_score='degree strength eigenvector katz pagerank harmonic betweenness core',
+        edge_score='degree product sum min max betweenness', subgraph_size='core shell truss vertex edge',
+        helper='get_sparse_graph get_shortest_path_statistics get_largest_component_size get_adjacency_spectrum '
+               'get_laplacian_spectrum get_laplacian leading_eigenpair get_edge_spectral_scores spectral_candidates '
+               'cut_indices natural_bounds resistance_bounds resistance_estimates',
+        failures='nearby_groups count.node probability.node count.edge probability.edge count.both probability.both '
+                 'groups regimes radius polygon hazard',
+        timeline=processes + 'local_load_sharing', aggregate='mean min max', evaluation='by_measure largest_component raise',
+        ranked=actions, greedy=actions, enumerate=actions, beam=actions, miobi='add_edge remove_edge',
+        edgerewire='degree_preserving', numerics='first_order probes low_rank', budget='cost',
+        feasibility='allow preserve require')
+    return {(family, name) for family, names in groups.items() for name in names.split()}
+
+
+# Keep evidence requirements separate from the functions computing the answers.
+_SCORES = set(('diameter average_distance average_inverse_distance largest_connected_component spectral_radius '
+               'spectral_gap natural_connectivity algebraic_connectivity effective_resistance').split())
+_REFERENCES = {
+    'measure': _SCORES | {'number_spanning_trees'},
+    'normalized': _SCORES,
+    'metric': _SCORES | set(('number_spanning_trees component_count component_share binary_connectivity reachable_pairs '
+                             'requested reachable_demand specified_pair_reachability reference_pair_fraction pair_share '
+                             'degree weighted_degree vertex_score edge_score relative_gap').split()) |
+              {prefix + suffix for prefix in ('edge_degree', 'weighted_edge_degree')
+               for suffix in ('', '_min', '_max', '_product', '_sum')},
+    'structure': {'specified_pair_reachability'},
+    'vertex_score': {'degree', 'strength'},
+    'edge_score': {'degree', 'min', 'max', 'product', 'sum'},
+    'simulation': {'linear_threshold'},
+}
+
+
+def required_check(family, name):
+    if family in ('ranked', 'greedy', 'enumerate', 'beam', 'budget', 'miobi', 'edgerewire', 'numerics'):
+        return 'reference+equivalence'
+    if family in ('evaluation', 'feasibility', 'aggregate') or name in _REFERENCES.get(family, ()):
+        return 'reference'
+    if family in ('attack', 'defense') and NAMED_POLICIES.get(name, name) in ('id_node', 'rd_node', 'id_edge', 'rd_edge'):
+        return 'reference'
+    return 'support'
+
+
+def audit(weights=WEIGHTS):
+    required = required_operations()
     for shape, weight in product(SHAPES, weights):
         g, fields, attrs = network(shape, weight)
         original = g.copy()
@@ -614,14 +671,12 @@ def audit(weights=WEIGHTS):
             else:
                 try:
                     status, check = check_value(g, fields, family, name, call(), answers)
+                    assert check == required_check(family, name), (key, check)
                 except Exception as error:
                     raise AssertionError(key) from error
             assert nx.utils.graphs_equal(g, original), key
             yield (*key, status, check)
-        assert required <= operations, required - operations
-        if inventory is None:
-            inventory = operations
-        assert operations == inventory, (shape, weight, operations ^ inventory)
+        assert operations == required, (shape, weight, required ^ operations)
 
 
 def test_incorrect_results():
@@ -655,6 +710,33 @@ def test_false_optimum():
     plan['after'] = 9
     with np.testing.assert_raises(AssertionError):
         check_value(graph, fields, 'enumerate', 'add_edge', plan)
+
+
+def test_matrix_controls():
+    from unittest.mock import patch
+
+    original, answers, references = checks, check_answer, reference_scores
+
+    def omit(g, fields, attrs):
+        for row in original(g, fields, attrs):
+            if row[0] != 'numerics':
+                yield row
+
+    def downgrade(g, fields, family, name, result, references):
+        if family == 'numerics':
+            return 'support'
+        return answers(g, fields, family, name, result, references)
+
+    def missing(g, fields):
+        scores = references(g, fields)
+        scores['metric'].pop('effective_resistance')
+        return scores
+
+    for key, changed, reason in [('checks', omit, 'numerics'), ('check_answer', downgrade, 'numerics'),
+                                 ('reference_scores', missing, 'effective_resistance')]:
+        with patch(__name__ + '.' + key, changed):
+            with np.testing.assert_raises_regex(AssertionError, reason):
+                list(audit(['plain']))
 
 
 def test_capability_matrix():
@@ -816,6 +898,7 @@ def main():
     test_incorrect_results()
     test_incorrect_scores()
     test_false_optimum()
+    test_matrix_controls()
     test_capability_matrix()
     test_policy_orders()
     test_bad_fields_fail_before_scoring()

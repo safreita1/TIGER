@@ -17,7 +17,7 @@ from matplotlib.colors import LinearSegmentedColormap
 
 from graph_tiger._direction import (COMPONENT_SCORES, DEGREE_POLICIES, RANK_POLICIES,
                                     check_direction, policy_method)
-from graph_tiger._edge_fields import require_graph, require_undirected, validated_graph
+from graph_tiger._edge_fields import check_edge_attributes, require_graph, require_undirected, validated_graph
 from graph_tiger._parallel import restore_labels, simulation_batches, simulation_workers, trace_labels
 from graph_tiger._validation import check_backend, check_bool, check_seed, integer, native_number, reported_number
 from graph_tiger.measures import _run_score, _positive_reference, _validate_references
@@ -477,8 +477,8 @@ class Simulation:
         if options.get('edge_attributes') is not None:
             from graph_tiger.defenses import get_defense_category
             edits = self.prm.get('k_d') and get_defense_category(self.prm['defense']) == 'edge'
-            if not edits and not (self.prm.get('diffusion') == 'max' and self.prm.get('k')):
-                raise ValueError('edge_attributes requires an edge addition or rewiring defense')
+            added = self.prm.get('diffusion') == 'max' and self.prm.get('k')
+            check_edge_attributes(options['edge_attributes'], edits or added, strict=True)
         if 'recalculate' in options:
             policy_method(self.prm[policy], options['recalculate'])
         if 'robust_measure' in self.prm:

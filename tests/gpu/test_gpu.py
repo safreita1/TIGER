@@ -142,6 +142,14 @@ def test_sparse_gpu_eigenpairs():
     if not gpu_available():
         pytest.skip('CUDA device unavailable')
 
+    for size in [100, 258]:
+        graph = nx.wheel_graph(size)
+        for name in ('spectral_scaling', 'generalized_robustness_index'):
+            cpu, gpu = [run_measure(graph, name, k=3, diagnostics=True, raw=True, backend=device)
+                        for device in ('cpu', 'gpu')]
+            assert cpu['k'] == gpu['k'] == 2
+            assert np.isclose(cpu['value'], gpu['value'])
+
     # Above the 256-node dense fallback, accurate eigenvalues alone do
     # not guarantee an orthonormal basis for a repeated eigenspace.
     for graph in [nx.path_graph(257), nx.complete_graph(258)]:

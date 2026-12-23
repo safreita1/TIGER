@@ -852,7 +852,7 @@ def get_laplacian_spectrum(
             )
         else:
             eigpairs = eigsh(
-                matrix, k=k, which=which, tol=tol,
+                matrix, k=k, which=which, tol=tol, v0=np.random.default_rng(29).normal(size=n),
                 return_eigenvectors=not eigvals_only
             )
         if which == 'SM':

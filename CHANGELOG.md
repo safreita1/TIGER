@@ -9,6 +9,10 @@ below before comparing results with 0.8.0.
 
 ### Experiment API
 
+* Stabilize resistance, connectivity and spanning-tree calculations across weak links. Scale tree products before division and keep tied spectral modes together.
+* Use the actual retained rank and sample coverage when reporting optimality. Trial records list the estimated scores.
+* Warn about unused `edge_attributes` in evaluation and optimization. Existing shared configurations remain valid.
+
 * Discover supported spectral and probe methods with `get_measures(details=True)`. Use `numerics={"verify": "exact", "keep": 5}` to rescore finalists. Searches distinguish estimated from exact optimality.
 * Keep vertex probes consistent across edge edits. Earlier plans and paired link estimates retain their streams. Deflation respects tied modes, full-rank requests use exact scores, and diagnostics separate sampling uncertainty from a Lanczos step limit.
 

@@ -3,6 +3,7 @@
 from fractions import Fraction
 import math
 import sys
+import warnings
 from collections.abc import Mapping
 from numbers import Integral, Real
 
@@ -126,6 +127,23 @@ def routing_graph(graph, fields):
             for _, _, data in ordered.edges(data=True):
                 data[distance] = int(data[distance] * units)
     return ordered, distance
+
+
+def check_edge_attributes(attributes, adds_edges, cases=(), strict=False):
+    """Only new links consume edge attributes. A policy can propose links at runtime."""
+    if attributes is None or adds_edges:
+        return
+    from graph_tiger.defenses import get_defense_category
+
+    for case in cases:
+        for event in case.get('timeline', ()):
+            if 'policy' in event or any(move.get('added') for move in event.get('actions', ())):
+                return
+            if 'defense' in event and event.get('budget', 1) and get_defense_category(event['defense']) == 'edge':
+                return
+    if strict:
+        raise ValueError('edge_attributes requires an edge addition or rewiring defense')
+    warnings.warn('edge_attributes is unused without an edge addition or rewiring', FutureWarning, stacklevel=3)
 
 
 def attribute_source(edge_attributes, fields, directed=False):

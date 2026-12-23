@@ -10,9 +10,9 @@ from random import Random
 import networkx as nx
 import numpy as np
 
-from graph_tiger._approximation import APPROXIMATIONS, TRACE_OPTIONS, clean_options
+from graph_tiger._approximation import APPROXIMATIONS, TRACE_OPTIONS, clean_options, estimated as _estimated
 from graph_tiger._direction import COMPONENT_SCORES
-from graph_tiger._edge_fields import attribute_source, edge_changes, validate_data
+from graph_tiger._edge_fields import attribute_source, check_edge_attributes, edge_changes, validate_data
 from graph_tiger._parallel import ordered, workers
 from graph_tiger.evaluation import (_evaluate, _apply, _check_action, _fingerprint, _Infeasible, _metric_name, _input_fields,
                                     _duplicates, _run, _scenarios, _snapshot, _timeline, _trials, _validate_graph)
@@ -28,15 +28,6 @@ from graph_tiger._validation import check_seed, exact_number, finite, integer, n
 
 class OptimizationWarning(UserWarning):
     """An optional budget cannot improve the requested objective."""
-
-
-def _estimated(name, options):
-    if name in APPROXIMATIONS:
-        return (options.get('k', math.inf) != math.inf or
-                bool({'probes', 'approximation', 'rtol'}.intersection(options)))
-    if name in ('average_vertex_betweenness', 'average_edge_betweenness') or options.get('kind') == 'betweenness':
-        return options.get('k', math.inf) != math.inf
-    return name == 'alternative_betweenness' and options.get('q') is not None
 
 
 def _monotonicity(action, name, direction, options):
@@ -417,6 +408,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         slot = next(i for i, event in enumerate(events) if 'decision' in event)
         prefixes.append({'timeline': events[:slot + 1]})
     delayed = any(len(case['timeline']) > 1 for case in prefixes)
+    check_edge_attributes(edge_attributes, action in ('add_edge', 'rewire_edge', 'portfolio'), cases)
     resolve = attribute_source(edge_attributes, fields, graph.is_directed())
     edge_key = tuple if graph.is_directed() else frozenset
     if numerics is not None and not isinstance(numerics, Mapping):
@@ -566,19 +558,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     if any(isinstance(settings, dict) and settings.get('measure', label) == 'effective_resistance'
            for label, settings in (measure_options or {}).items()):
         metadata['probe_stream'] = 'vertex'
-    estimated_floor = False
-    for label in floors or {}:
-        if isinstance(label, str):
-            settings = (measure_options or {}).get(label, {})
-            if not isinstance(settings, dict):
-                raise ValueError('each measure requires a dictionary of options')
-            metric, settings = labeled_measure(label, settings, reducers)
-            metric, settings = resolve_measure(metric, settings)
-            if _estimated(metric, clean_options(metric, settings)):
-                estimated_floor = True
     if verify == 'exact':
-        if estimated_floor:
-            raise ValueError('exact verification requires exact floors')
         # Replay the winning plan with the same full measure and units.
         exact = {key: value for key, value in measure_options[name].items()
                  if key not in TRACE_OPTIONS and key != 'k'}
@@ -595,14 +575,20 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     if scenarios is not None and edge_attributes is not None:
         metadata['edge_attributes'] = _snapshot(edge_attributes, streams)
 
+    estimated_metrics = set()
+
     def assess(item, settings=options):
         _, actions = item
         if actions is None:
-            return None, False, False
+            return None, False, False, ()
         try:
-            report = _evaluate(graph, {'actions': actions}, **settings)
+            report = _evaluate(graph, {'actions': actions}, search=True, **settings)
         except _Infeasible:
-            return None, False, False
+            return None, False, False, ()
+        sampled = {label for case in report['cases'] for run in case.get('trials', [case])
+                   for label in run.get('estimated', ())}
+        if verify == 'exact' and sampled.intersection(floors or {}):
+            raise ValueError('exact verification requires exact floors')
         feasible = True
         if not actions and connectivity == 'require':
             feasible = all(run['decision_feasible'] for case in report['cases'] for run in case.get('trials', [case]))
@@ -610,7 +596,7 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         for key, floor in (floors or {}).items():
             values = [case['scores'][key] for case in report['cases']]
             if None in values:
-                return (value if not actions else None), False, True
+                return (value if not actions else None), False, True, sampled
             minimum = min(values)
             # Compare exact service shares and means with the same target as service_over_time.
             if isinstance(minimum, Fraction):
@@ -618,9 +604,9 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
             if minimum < floor:
                 feasible = False
         if actions and not feasible:
-            return None, False, False
+            return None, False, False, sampled
         skipped = value is None or not math.isfinite(value)
-        return None if skipped else value, feasible, skipped and feasible
+        return None if skipped else value, feasible, skipped and feasible, sampled
 
     def counted(items):
         for key, actions in items:
@@ -633,11 +619,13 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     def finalists(results, count):
         # Keep the original proposal order, including partial sets needed by beam search.
         batch = list(results)
-        ranked = [(i, value) for i, ((_, actions), (value, _, _)) in enumerate(batch)
-                  if actions and value is not None]
+        # Full-rank scores already qualify. Only estimates compete for verification slots.
+        ranked = [(i, value) for i, ((_, actions), (value, _, _, sampled)) in enumerate(batch)
+                  if actions and value is not None and name in sampled]
         chosen = {i for i, _ in islice(_rank(ranked, sign), int(keep))}
         metadata['screened_out'] += len(ranked) - len(chosen)
-        selected = ((i, actions) for i, ((_, actions), _) in enumerate(batch) if i in chosen or actions == [])
+        selected = ((i, actions) for i, ((_, actions), result) in enumerate(batch)
+                    if i in chosen or (actions == [] and name in result[3]))
 
         def full(item):
             return assess(item, exact_options)
@@ -647,8 +635,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 metadata['verified'] += 1
             batch[i] = batch[i][0], result
         for i, (item, result) in enumerate(batch):
-            if i not in chosen and item[1] and result[0] is not None:
-                result = None, False, False
+            if i not in chosen and item[1] and result[0] is not None and name in result[3]:
+                result = None, False, False, ()
             yield item, result
 
     def scores(items, count=jobs):
@@ -656,7 +644,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         results = ordered(assess, counted(items), count)
         if verify == 'exact':
             results = finalists(results, count)
-        for (key, actions), (value, feasible, skipped) in results:
+        for (key, actions), (value, feasible, skipped, sampled) in results:
+            estimated_metrics.update(sampled)
             if actions == []:
                 metadata['baseline_feasible'] = feasible
             if skipped:
@@ -1037,10 +1026,10 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
         metadata['optimal'] = False
         if feasible is False:
             feasible, reason = None, 'incomplete'
-    elif verify != 'exact' and (estimated or estimated_floor):
+    elif verify != 'exact' and estimated_metrics:
         metadata['estimated_optimal'] = metadata['optimal']
         metadata['optimal'] = False
-        if estimated_floor and feasible is False:
+        if estimated_metrics.intersection(floors or {}) and feasible is False:
             feasible, reason = None, 'incomplete'
     for move in selected:
         move['cost'] = spent if method == 'joint' else move.get('cost', cost)

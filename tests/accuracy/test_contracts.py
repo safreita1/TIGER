@@ -43,6 +43,134 @@ EXPECTED = dict(
     timeline=PROCESSES + 'coupled')
 
 
+# Independent of pytest collection. Keep the scientific job and its required evidence in sync.
+REQUIRED = {
+    'accuracy.test_alternative_betweenness': (
+        'pair_sampling_matches_independent_reference sampling_convergence_and_work_limit '
+        'sampling_plan_seed_and_exact_rescore three_routes_with_mixed_pair_counts sampling_domains'),
+    'accuracy.test_approximation': (
+        'tied_modes full_rank_and_units common_probes sampling_limits verified_decisions discovery '
+        'calibration experiment_decisions verification_options weak_links weak_forests unresolved_modes tree_product_range '
+        'spectral_permutations executed_rank registry_defaults edge_attribute_scope'),
+    'accuracy.test_atlas': (
+        'vertex_regions_against_induced_subgraphs spectral_rankings_against_full_matrices '
+        'connected_nonbipartite_objectives centrality_orders_against_dense_solves'),
+    'accuracy.test_contracts': 'inventory inventory_controls report_controls evidence_controls',
+    'accuracy.test_datasets': (
+        'observed_club_split full_gnutella offline_graphs low_mode_candidates empirical_outages '
+        'empirical_processes'),
+    'accuracy.test_direction_contracts': (
+        'radius_by_direction_and_order weighted_cycle_and_sparse_component symmetric_domain '
+        'directed_distance_scale directed_requests capacity_per_direction'),
+    'accuracy.test_edge_field_units': (
+        'conductance_units unsigned_conductance strength_units odd_walk_support small_odd_walks '
+        'small_natural_connectivity small_improvements rewiring_units efficiency_units '
+        'fixed_width_fields signed_resistance_units resistance_probe_units replacement_estimate_units '
+        'mixed_strength_types neighbor_strength large_strength_rankings voter_units '
+        'strength_shared_with_cost'),
+    'accuracy.test_foundations': (
+        'routes_and_order grounded_and_projected_identities dense_sparse_boundary '
+        'disruption_and_target_selection graph_atlas_measures'),
+    'accuracy.test_graph_order': (
+        'deletion_isolation_and_projection normalization_and_large_orders two_step_spectral_searches'),
+    'accuracy.test_graph_support': (
+        'direction_checked_at_entry no_implicit_unit_weights positive_strength_support '
+        'incorrect_results incorrect_scores false_optimum capability_matrix policy_orders '
+        'bad_fields_fail_before_scoring zero_weights_and_singletons scores_during_simulation '
+        'one_way_and_component_examples matrix_controls'),
+    'accuracy.test_independent_usage': 'timelines failure_sampling plans extended_plans',
+    'accuracy.test_interactions': (
+        'recovery_order discovered_policies connectivity_defaults delayed_plans service_decisions '
+        'service_targets threshold_boundaries interactions'),
+    'accuracy.test_measure_references': (
+        'fixed_weight_bounds reference_and_relative_scores normalized_spectral_gap '
+        'normalized_gap_screen_and_replay normalized_profiles weighted_normalized_replay '
+        'support_and_strength_conventions rankings_depend_on_comparator service_reference_populations '
+        'unit_reference_and_screening score_scale_and_option_validation fixed_bound_before_screening '
+        'shared_reference_fields signed_shares_and_missing_vertices log_tree_ties '
+        'service_numeric_limits'),
+    'accuracy.test_monotonicity': (
+        'warning_and_exact_budget registered_directions no_unsafe_shortcut '
+        'connectivity_against_enumeration required_decision bounds_and_fixed_scores '
+        'unknown_feasibility constrained_search connectivity_at_decision'),
+    'accuracy.test_numerics': (
+        'signed_replacement_scores verified_spectral_shortlists spectral_scaling_large_eigenvalue '
+        'edgeless_sparse_eigenvectors odd_walks_and_truncated_log_domain'),
+    'accuracy.test_objectives': 'objective_matrix',
+    'accuracy.test_processes': (
+        'legacy_redistribution_rounds final_count_distributions timed_protection_failure_and_block '
+        'local_load_transfers'),
+    'accuracy.test_properties': 'generated_properties state_sequences invalid_sequences failure_replay',
+    'accuracy.test_protection': 'protection_methods attack_and_defense_histories',
+    'accuracy.test_representation_matrix': 'four_node_demand discovered_measures',
+    'accuracy.test_sampling_laws': (
+        'joint_failure_laws random_selection_without_replacement rewire_first_removal '
+        'multistep_influence'),
+    'accuracy.test_search_matrix': 'search_and_replay_matrix',
+    'accuracy.test_spectral_estimates': 'spectral_intervals probe_formulas cycle_resistance_modes',
+    'accuracy.test_spectral_fallbacks': (
+        'directed_perron_and_solver_failures invalid_laplacian_modes '
+        'bad_grounded_solve_and_signed_update signed_update_falls_back_to_direct_scoring '
+        'failed_swap_does_not_edit_input repeated_mode_after_improving_swap'),
+    'accuracy.test_structure': (
+        'three_pair_populations_and_repair '
+        'new_relays_can_route_but_do_not_enlarge_the_reference_population '
+        'structural_scores_and_replay local_scores_and_regions hybrid_resistance_on_paths'),
+    'accuracy.test_weighted': (
+        'weighted_spectra_and_distances weighted_normalization weighted_shortlists_and_updates '
+        'weighted_probes_and_resistance_change weighted_paths_and_rankings '
+        'priced_degree_preserving_swaps'),
+    'experiments.optimization.test_spectral_pilot': 'matched_controls repair_denominators',
+    'experiments.scenarios.test_interactions_matrix': 'policy_interactions',
+    'experiments.scenarios.test_pairwise': (
+        'intervention_pairs costed_traffic attempt_budgets road_comparison_rejects_nonfinite_scores'),
+    'experiments.scenarios.test_profiles': (
+        'graphml_round_trip bipartite_reference invalid_fields_before_scoring weighted_timelines '
+        'complete_profile'),
+    'performance.test_quality': (
+        'full_spectrum_quality_and_screening approximate_rankings_on_fixed_pools '
+        'probe_shortlists_against_every_candidate probe_study_rejects_insufficient_nonedges '
+        'wider_probe_shortlists_do_not_worsen_verified_score'),
+    'performance.test_search_cost': 'search_evaluation_counts',
+    'integration.test_decision_boundaries': (
+        'strength_ties route_ties distinct_routes fraction_boundaries degree_vectors exact_bounds '
+        'local_overload'),
+    'integration.test_decision_equivalence': (
+        'service_floor service_objective_units shared_offer_inputs saved_link_attributes '
+        'explicit_numerical_defaults service_boundary delivery_fraction_type threshold_decisions '
+        'support_below_minimum single_scenario_mapping standalone_mapping elapsed_time'),
+    'integration.test_trace_measures': (
+        'resistance_trace triangle_example dense_trace_references spectral_bounds '
+        'approximation_replay trace_boundaries trace_units_and_convergence '
+        'approximate_search_uses_measured_scores'),
+    'integration.test_replay_properties': 'weighted_portfolios failure_histories',
+    'integration.test_interface_consistency': 'process_metric',
+    'integration.test_lateral_timelines': 'trials_and_standalone_agree',
+    'integration.test_interdependence': 'solver',
+    'integration.test_input_equivalence': 'dependency_supply',
+    'unit.test_generators': (
+        'registered_generators directed_generators enterprise generator_boundaries swap_ensemble '
+        'component_selection parallel_bridge_projection'),
+    'unit.test_model_contracts': 'dataset_projections_without_downloads',
+}
+
+
+def required_tests():
+    checks = {'tests.' + module + '.test_' + name for module, names in REQUIRED.items() for name in names.split()}
+    cases = ['overrides0-action', 'overrides1-direction', 'overrides2-solver', 'overrides3-swaps',
+             'overrides4-budget', 'overrides5-max_evaluations', 'overrides6-beam_width', 'overrides7-candidates',
+             'overrides8-objective', 'overrides9-candidate node', 'overrides10-endpoints', 'overrides11-availability',
+             'overrides12-low_rank', 'overrides13-floors', 'overrides14-low_rank', 'overrides15-miobi',
+             'overrides16-verification', 'overrides17-probe', 'overrides18-first-order', 'overrides19-edgerewire',
+             'overrides20-fixed endpoint', 'overrides21-number of replacement', 'overrides22-four distinct']
+    checks.update('tests.accuracy.test_search_matrix.test_incompatible_searches_fail_explicitly[' + case + ']' for case in cases)
+    cases = ['alternative_betweenness-options0', 'specified_pair_reachability-options1', 'specified_pair_reachability-options2', 'subgraph_size-options3',
+             'modularity-options4', 'disjoint_paths-options5', 'conductance-options6', 'fault_tolerant_routes-options7',
+             'vertex_score-options8', 'edge_score-options9', 'eccentricity-options10']
+    checks.update('tests.accuracy.test_structure.test_reject_invalid_options[' + case + ']' for case in cases)
+    return checks
+
+
 def check_names(family, actual):
     expected = EXPECTED[family].split()
     assert len(set(expected)) == len(expected) and len(set(actual)) == len(actual), family
@@ -75,9 +203,21 @@ def evidence(family, name):
         if name in ('natural_connectivity', 'number_spanning_trees', 'effective_resistance'):
             checks.extend(['tests.integration.test_trace_measures.test_dense_trace_references',
                            'tests.accuracy.test_approximation.test_experiment_decisions'])
+        if name == 'alternative_betweenness':
+            checks.extend(['tests.accuracy.test_alternative_betweenness.test_pair_sampling_matches_independent_reference',
+                           'tests.accuracy.test_alternative_betweenness.test_sampling_convergence_and_work_limit'])
+        if name in ('spectral_scaling', 'generalized_robustness_index'):
+            checks.extend(['tests.accuracy.test_approximation.test_spectral_permutations',
+                           'tests.accuracy.test_atlas.test_connected_nonbipartite_objectives'])
+        if name in ('effective_resistance', 'number_spanning_trees', 'algebraic_connectivity'):
+            checks.append('tests.accuracy.test_approximation.test_weak_links')
         return checks
     if family in ('attack', 'defense'):
-        return ['tests.accuracy.test_interactions.test_discovered_policies', matrix]
+        checks = ['tests.accuracy.test_interactions.test_discovered_policies', matrix,
+                  'tests.accuracy.test_graph_support.test_policy_orders']
+        if name in ('netgel', 'netmelt', 'line_eigenvector'):
+            checks.append('tests.accuracy.test_atlas.test_spectral_rankings_against_full_matrices')
+        return checks
     if family == 'generator':
         check = 'test_enterprise' if name == 'ENT' else 'test_registered_generators'
         return ['tests.unit.test_generators.' + check]
@@ -106,29 +246,7 @@ def report(filename, destination):
         for name in names.split():
             checks = evidence(family, name)
             rows.append(dict(family=family, name=name, checks=checks, missing=sorted(set(checks) - passed)))
-    required = {
-        'accuracy.test_contracts': 'test_inventory test_inventory_controls test_report_controls',
-        'accuracy.test_foundations': 'test_graph_atlas_measures',
-        'accuracy.test_graph_support': 'test_incorrect_scores test_false_optimum test_policy_orders',
-        'accuracy.test_interactions': 'test_interactions test_threshold_boundaries test_recovery_order',
-        'accuracy.test_monotonicity': 'test_required_decision',
-        'accuracy.test_processes': 'test_final_count_distributions',
-        'accuracy.test_properties': 'test_generated_properties test_state_sequences test_failure_replay test_invalid_sequences',
-        'accuracy.test_search_matrix': 'test_search_and_replay_matrix',
-        'accuracy.test_spectral_estimates': 'test_probe_formulas',
-        'accuracy.test_approximation': ('test_discovery test_tied_modes test_full_rank_and_units '
-                                        'test_common_probes test_sampling_limits test_verified_decisions '
-                                        'test_calibration test_experiment_decisions test_verification_options'),
-        'integration.test_trace_measures': ('test_resistance_trace test_triangle_example test_dense_trace_references '
-                                            'test_spectral_bounds test_approximation_replay test_trace_boundaries '
-                                            'test_trace_units_and_convergence test_approximate_search_uses_measured_scores'),
-        'integration.test_decision_boundaries': ('test_strength_ties test_route_ties test_distinct_routes '
-                                                 'test_fraction_boundaries test_degree_vectors test_exact_bounds '
-                                                 'test_local_overload'),
-        'integration.test_decision_equivalence': 'test_threshold_decisions test_service_boundary',
-        'integration.test_replay_properties': 'test_weighted_portfolios',
-    }
-    checks = {'tests.' + module + '.' + name for module, names in required.items() for name in names.split()}
+    checks = required_tests()
     missing = sorted(checks - passed)
     failures = [key for key, case in results if case.find('failure') is not None or case.find('error') is not None]
     data = dict(capabilities=rows, required_missing=missing, failures=failures, collected=len(cases),
@@ -153,11 +271,41 @@ def test_report_controls():
             assert {'tests.accuracy.test_contracts.test_inventory', 'tests.accuracy.test_properties.test_generated_properties',
                     'tests.integration.test_decision_boundaries.test_route_ties'} <= set(data['required_missing'])
             assert all(row['missing'] for row in data['capabilities'])
+            assert 'tests.accuracy.test_atlas.test_spectral_rankings_against_full_matrices' in data['required_missing']
         else:
             raise AssertionError('accepted an incomplete test run')
 
 
+def test_evidence_controls():
+    # Dropping a single independent check must fail even when all broad interface tests pass.
+    required = required_tests()
+    for family, names in EXPECTED.items():
+        for name in names.split():
+            assert set(evidence(family, name)) <= required
+    with TemporaryDirectory() as folder:
+        source, output = Path(folder, 'suite.xml'), Path(folder, 'report.json')
+        suite = ElementTree.Element('testsuite')
+        for check in sorted(required):
+            module, name = check.rsplit('.test_', 1)
+            ElementTree.SubElement(suite, 'testcase', classname=module, name='test_' + name)
+        ElementTree.ElementTree(suite).write(source)
+        report(source, output)
+        case = suite.find("./testcase[@name='test_pair_sampling_matches_independent_reference']")
+        suite.remove(case)
+        ElementTree.ElementTree(suite).write(source)
+        try:
+            report(source, output)
+        except AssertionError:
+            data = json.loads(output.read_text(encoding='utf8'))
+            assert len(data['required_missing']) == 1
+            assert [row['name'] for row in data['capabilities'] if row['missing']] == ['alternative_betweenness']
+        else:
+            raise AssertionError('accepted a missing independent reference')
+
+
 def main():
+    if len(sys.argv) == 1:
+        test_evidence_controls()
     test_report_controls()
     test_inventory()
     test_inventory_controls()

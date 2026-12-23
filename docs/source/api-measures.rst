@@ -244,6 +244,8 @@ Trace estimates
 For undirected natural connectivity, effective resistance and log
 spanning-tree counts, see :ref:`trace-estimators` for method selection.
 A direct call with ``diagnostics=True`` returns the following fields.
+Spectral scaling and the generalized robustness index report only
+``value``, ``approximation``, ``exact`` and the retained rank ``k``.
 
 .. list-table::
    :header-rows: 1
@@ -257,12 +259,14 @@ A direct call with ``diagnostics=True`` returns the following fields.
      - True for a full calculation, including when the requested subspace spans the graph.
    * - ``k``, ``probes``
      - Retained spectral modes and total probe budget used.
+   * - ``fallback``
+     - Present as ``"electrical"`` when weak links require a full electrical calculation.
    * - ``samples``, ``sketch_rank``
      - Independent residual samples and Hutch++ sketch columns.
    * - ``standard_deviation``, ``standard_error``
      - Sample spread and uncertainty of the mean in score units. One sample gives ``None``. A full-rank fallback has zero sampling error.
    * - ``relative_error_bound``, ``error_target``, ``confidence``
-     - Bound on ``value`` or the ``exponential_sum`` before taking logs. A deterministic bound needs no confidence level. An unavailable bound is ``None``.
+     - Bound on ``value`` or the ``exponential_sum`` before taking logs. Truncation and sampling bounds exclude roundoff. An unavailable bound is ``None``.
    * - ``sampling_error_bound``, ``sampling_confidence``
      - Sampling bound and confidence assuming exact matrix actions. If a Lanczos step limit interrupts the calculation, the main bound and confidence are withheld.
    * - ``lanczos_steps``, ``max_steps_used``, ``step_limit_reached``

@@ -15,7 +15,11 @@ PRECISION = 'integration/test_decision_precision.py::test_'
 BOUNDARIES = 'integration/test_decision_boundaries.py::test_'
 APPROXIMATION = 'accuracy/test_approximation.py::test_'
 CHANGES = [
-    ('_approximation', 'while count and abs(values[count]', 'while False and abs(values[count]',
+    ('indices', 'return not nx.is_connected(strong)', 'return False', APPROXIMATION + 'weak_links'),
+    ('indices', 'return math.ldexp(product / divisor, exponent)', 'return math.inf',
+     APPROXIMATION + 'tree_product_range'),
+    ('optimization', 'and estimated_metrics:', 'and estimated:', APPROXIMATION + 'executed_rank'),
+    ('indices', 'while 0 < count < len(values)', 'while False and 0 < count < len(values)',
      APPROXIMATION + 'tied_modes'),
     ('_approximation', "if not result.get('step_limit_reached'):", 'if True:', APPROXIMATION + 'sampling_limits'),
     ('_approximation', 'padding = 0', 'padding = graph.size()', APPROXIMATION + 'common_probes'),

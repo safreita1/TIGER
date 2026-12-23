@@ -348,7 +348,10 @@ depends on how the measure uses them.
 * **Spectral scaling** and the **generalized robustness index** use
   adjacency eigenpairs with the largest absolute eigenvalues. Positive
   and negative terms can cancel. The estimate may move in either
-  direction or return ``None`` if a logarithm is undefined.
+  direction or return ``None`` if a logarithm is undefined. When the cutoff
+  splits a tie in magnitude, TIGER drops the tied group. This keeps the
+  result independent of the solver's choice of eigenvectors. Use
+  ``diagnostics=True`` to see how many modes contributed.
 * **Effective resistance** across all pairs (the Kirchhoff index)
   weights small positive Laplacian eigenvalues most heavily. The first
   ``k`` include zero, so use at least two on a connected graph with
@@ -363,9 +366,11 @@ depends on how the measure uses them.
   known count using truncation or a first-order calculation. TIGER
   has no built-in version of those two edit estimates.
 
-By default ``run_measure`` uses the full spectrum for these scores.
-The direct ``generalized_robustness_index`` function defaults to ``k=30``.
-A dense solver may compute every mode even when the score uses only a few.
+Named measures use the full spectrum by default in ``tiger.measure``,
+``run_measure``, evaluation and optimization. The historical direct function
+``generalized_robustness_index(graph)`` retains its default of ``k=30``.
+Pass the same ``k`` to compare these interfaces. A dense solver may
+compute every mode even when the score uses only a few.
 
 To calculate effective resistance, multiply the sum of the reciprocals
 of the positive Laplacian eigenvalues by the number of nodes. On a
@@ -571,8 +576,23 @@ winner of a search.
 Numerical accuracy
 ~~~~~~~~~~~~~~~~~~
 
-For resistance, TIGER solves a grounded Laplacian system and checks
-the residual. For natural connectivity and log tree counts, **Lanczos
+Spectral bounds describe the contribution of omitted modes. They assume
+accurate eigenvalues. In particular, a small error in a tiny positive
+Laplacian eigenvalue can cause a large error in its reciprocal.
+
+When connectivity depends on very weak links, TIGER switches to a full
+electrical calculation for resistance and spanning trees. Each edge of
+a tree contributes its resistance once for every pair separated by that
+edge. On graphs with cycles, TIGER eliminates nodes by combining positive
+conductances. This can require dense storage. A trace report with
+``fallback="electrical"`` and ``probes=0`` identifies the switch. A zero
+truncation bound means all contributions were included. Floating-point
+roundoff can still affect the result. If the first positive mode cannot
+be distinguished from zero, TIGER raises ``ArithmeticError`` before
+inverting it.
+
+For ordinary resistance probes, TIGER solves a grounded Laplacian system
+and checks the residual. For natural connectivity and log tree counts, **Lanczos
 quadrature** approximates each matrix action using a small symmetric
 matrix built from repeated matrix-vector products. For trees, the solver
 removes the constant mode and accounts for the conductance scale separately.
@@ -627,6 +647,11 @@ with ``robust_measure``. For a timeline, pass the mapping in ``metrics``.
    assert abs(replay.scores[name] - plan["after"]) < 1e-9
    exact = tiger.evaluate(graph, plan, metrics={name: {}})
    print(plan["after"], exact.scores[name])
+
+Each trial lists the scores it estimated in ``estimated``. A full-rank
+calculation is exact even if you requested an approximation. An exhaustive
+search can report ``optimal=True`` when all objective and constraint
+calculations were exact and every eligible candidate was checked.
 
 With fixed node order and seed, adding a link keeps the same random
 signs on the nodes. This helps isolate the effect of the edit. A change

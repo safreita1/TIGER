@@ -9,7 +9,8 @@ from scipy.linalg import eigh_tridiagonal
 from scipy.special import logsumexp
 
 from graph_tiger._validation import check_seed, native_number
-from graph_tiger.indices import _electrical, _grounded_solver, _low_modes
+from graph_tiger.indices import (_check_modes, _complete_rank, _electrical, _grounded_solver, _low_modes,
+                                 _rank_window, _stable_electrical, _tree_product, _weak_cut)
 from graph_tiger.utils import (_natural_connectivity, _sparse_matrix, get_adjacency_spectrum,
                                get_laplacian, get_laplacian_spectrum)
 
@@ -19,14 +20,14 @@ _TRACE = _SPECTRAL + ('hutchinson', 'deflation', 'hutch++')
 
 
 def _support(methods, bound=False, lanczos=False):
-    defaults = dict(approximation=None)
+    defaults = dict(approximation=None, diagnostics=False)
     if methods == _TRACE:
-        defaults.update(probes=None, diagnostics=False)
+        defaults.update(probes=None)
         if bound:
             defaults.update(rtol=None, confidence=None)
         if lanczos:
             defaults.update(lanczos_steps=None)
-    return dict(methods=methods, defaults=defaults, relative_error_bound=bound,
+    return dict(methods=methods, defaults=defaults, default_k=math.inf, relative_error_bound=bound,
                 sampling_error=methods == _TRACE)
 
 
@@ -35,7 +36,7 @@ APPROXIMATIONS = {
     'effective_resistance': _support(_TRACE, bound=True),
     'number_spanning_trees': _support(_TRACE, lanczos=True),
     'spectral_scaling': _support(_SPECTRAL),
-    'generalized_robustness_index': _support(_SPECTRAL),
+    'generalized_robustness_index': dict(_support(_SPECTRAL), legacy_k=30),
 }
 TRACE_OPTIONS = set().union(*(entry['defaults'] for entry in APPROXIMATIONS.values()))
 
@@ -49,6 +50,19 @@ def clean_options(name, options):
         defaults = dict(defaults, root=None, direction=None)
     return {key: value for key, value in options.items()
             if key not in defaults or native_number(value) is not defaults[key]}
+
+
+def estimated(name, options, graph=None):
+    """Check the requested approximation, or actual sample coverage on an observed graph."""
+    if name in APPROXIMATIONS and {'probes', 'approximation', 'rtol'}.intersection(options):
+        return True
+    if (name in APPROXIMATIONS or name in ('average_vertex_betweenness', 'average_edge_betweenness')
+            or options.get('kind') == 'betweenness'):
+        k = options.get('k', math.inf)
+        return k != math.inf if graph is None else k < len(graph)
+    if name == 'alternative_betweenness' and options.get('q') is not None:
+        return graph is None or options['q'] < len(graph) * (len(graph) - 1) // (1 if graph.is_directed() else 2)
+    return False
 
 
 def _method(k, options):
@@ -167,6 +181,8 @@ def _spectrum(graph, name, k, options, vectors=False):
     else:
         result = get_laplacian_spectrum(graph, tol=1e-12, **dict(args, k=max(k, 8)))
     values, basis = result if vectors else (result, None)
+    if not adjacency:
+        _check_modes(values)
     order = np.argsort(values)
     indices = order[::-1][:k] if adjacency else order[:k]
     return values[indices], basis[:, indices] if vectors else None
@@ -199,11 +215,7 @@ def _spectral(graph, name, k, options, result):
                 tail = remaining * (scale / values[k])
                 bound = tail / (known + tail)
         else:
-            if options.get('log'):
-                unit = options.get('weight_unit', 1.)
-                value = np.sum(np.log(values[1:k]) - math.log(unit)) - math.log(n)
-            else:
-                value = np.prod(values[1:k]) / n
+            value = _tree_product(values[1:k], n, options.get('log'), options.get('weight_unit', 1.))
             bound = None if remaining else 0.
         if tol is None or bound <= tol:
             result.update(k=k, relative_error_bound=bound)
@@ -237,14 +249,12 @@ def _deflate(graph, name, rank, options, seed, lap, result):
     adjacency = lap is None
     count = rank if adjacency else rank - 1
     if adjacency:
-        values, basis = _spectrum(graph, name, count + 1, options, vectors=True)
+        values, basis = _spectrum(graph, name, _rank_window(count, len(graph)), options, vectors=True)
         scale = abs(values[0])
     else:
-        values, basis = _low_modes(lap, count + 1, seed)
+        values, basis = _low_modes(lap, _rank_window(count, len(graph) - 1), seed)
         scale = 2.  # Laplacian scaled by maximum degree
-    tolerance = 64 * np.finfo(float).eps * len(graph) * scale
-    while count and abs(values[count] - values[count - 1]) <= tolerance:
-        count -= 1
+    count = _complete_rank(values, count, len(graph), scale)
     result['k'] = count + int(not adjacency)
     return values[:count], basis[:, :count]
 
@@ -346,6 +356,10 @@ def estimate(graph, name, k, options, divisor=1.):
         value = (0. if n else None) if options.get('log') else float(n)
     elif name != 'natural_connectivity' and not nx.is_connected(graph):
         value = math.inf if name == 'effective_resistance' else (-math.inf if options.get('log') else 0.)
+    elif name != 'natural_connectivity' and _weak_cut(graph, options['edge_fields'].get('conductance')):
+        value = _stable_electrical(graph, options['edge_fields']['conductance'], name,
+                                   options.get('normalized'), options.get('log'), options.get('weight_unit', 1.))
+        result.update(k=n, relative_error_bound=0., fallback='electrical')
     elif selected == 'exact' and options.get('log'):
         value = _electrical(graph, name, options['edge_fields'].get('conductance'),
                             weight_unit=options.get('weight_unit'), normalized=options.get('normalized', False))

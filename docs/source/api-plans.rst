@@ -98,6 +98,12 @@ or callback. Keep callbacks deterministic. For a directed graph the
 arguments are source and target, in that order. Pass ``edge_attributes``
 again to change the assumptions for links created by the timeline.
 
+Only additions and rewiring need ``edge_attributes``. A later defense
+or a policy callback can add links even if an earlier event only removes
+nodes. For compatibility, ``evaluate`` and ``optimize`` warn when a shared
+configuration supplies unused attributes. Standalone simulations reject
+them when no operation can add links.
+
 For a timeline, ``metrics="process"`` selects the model's
 :ref:`default score <simulation-names>`. Use ``maximize="process"`` or
 ``minimize="process"`` to optimize that score. The plan stores its
@@ -615,14 +621,19 @@ To optimize an estimated score directly, use the same
 A probe screen only chooses the shortlist for exact scoring. A sampled
 objective uses the estimator to compare the candidates themselves.
 
-With the default ``verify="direct"``, an exhaustive search can establish
-``estimated_optimal`` for the estimated objective. It leaves ``optimal``
-false. For a spectral or probe objective, set
+With the default ``verify="direct"``, an exhaustive search reports
+``estimated_optimal`` and leaves ``optimal`` false if any objective or floor
+used an estimate. A full spectrum, a full-rank sketch or a sample covering
+the entire population counts as exact. Each trial lists its estimated
+score names in ``estimated``.
+
+For a spectral or probe objective, set
 ``numerics={"verify": "exact", "keep": 5}`` to :ref:`check finalists
 <verify-estimates>`. Five is the default shortlist size. The baseline,
 ``after`` and replay use the full score. The original settings are in
 ``metadata["estimate_options"]``. Counts of ``verified`` and ``screened_out``
-exclude the baseline. Each second evaluation counts toward
+exclude the baseline. Candidates already scored exactly remain eligible
+without using a verification slot. Each second evaluation counts toward
 ``max_evaluations``. Use exact floors on other measures. Do not combine
 this option with another screen or a low-rank update.
 

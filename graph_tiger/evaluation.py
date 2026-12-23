@@ -15,8 +15,9 @@ from random import Random
 import networkx as nx
 import numpy as np
 
+from graph_tiger._approximation import APPROXIMATIONS, estimated
 from graph_tiger._direction import COMPONENT_SCORES, components, largest_component
-from graph_tiger._edge_fields import attribute_source, require_graph, validate_data, validated_graph
+from graph_tiger._edge_fields import attribute_source, check_edge_attributes, require_graph, validate_data, validated_graph
 from graph_tiger._parallel import ordered, restore_labels, trace_labels, workers
 from graph_tiger.attacks import get_attack_category, _attack_targets
 from graph_tiger.defenses import get_defense_category, run_defense_method
@@ -296,7 +297,7 @@ def _apply(graph, actions, connectivity, protected, unavailable, edge_fields=Non
 
 
 def _observations(graph, reference, metrics, disconnected, prepared, seed, backend, outcomes,
-                  fields, connectivity_kind):
+                  fields, connectivity_kind, estimates):
     if disconnected == 'raise' and (not graph or len(next(components(graph, connectivity_kind))) != len(graph)):
         raise ValueError('measurement requires a connected graph')
     if disconnected == 'largest_component' and graph:
@@ -329,8 +330,17 @@ def _observations(graph, reference, metrics, disconnected, prepared, seed, backe
                     nx.set_edge_attributes(base, 1., 'distance')
                 current = Cascading.get_efficiency_graph(graph, {'efficiency': Cascading._efficiency_field(fields)})
                 roles = {'distance': 'distance'}
+            sampled = estimated(key, options, current)
+            if sampled and key in APPROXIMATIONS:
+                options = dict(options, diagnostics=True)
             try:
                 value = _run_score(current, key, options, roles, backend, seed, True, base, cache, timeout)
+                if sampled:
+                    if isinstance(value, dict):
+                        sampled = not value['exact']
+                        value = value['value']
+                    if sampled:
+                        estimates.add(name)
             except (FutureTimeoutError, TimeoutError):
                 status[name] = 'timeout'
                 value = None
@@ -1063,7 +1073,7 @@ def evaluate(graph, plan=None, metrics=None, scenarios=..., aggregate=None, at=N
 
 def _evaluate(graph, plan, metrics, scenarios, aggregate, at, connectivity, disconnected, measure_options,
               seed, backend, trials, reducers, edge_fields, edge_attributes, connectivity_kind,
-              *, trace=False, n_jobs=1, timeline=None, trial_seed=None):
+              *, trace=False, n_jobs=1, timeline=None, trial_seed=None, search=False):
     """Keep fractional means of counts exact until search and feasibility checks finish."""
     trace = check_trace(trace)
     plan = {'actions': []} if plan is None else _snapshot(plan)
@@ -1102,6 +1112,9 @@ def _evaluate(graph, plan, metrics, scenarios, aggregate, at, connectivity, disc
                          "or an explicit empty list for an intentional empty input")
     if edge_attributes is None:
         edge_attributes = metadata.get('edge_attributes')
+    elif not search:
+        cases = [scenarios] if isinstance(scenarios, dict) else scenarios or ()
+        check_edge_attributes(edge_attributes, any(move.get('added') for move in plan['actions']), cases)
     if 'edge_fields' in metadata and fields != metadata['edge_fields']:
         raise ValueError('replay requires the original edge_fields')
     if 'reference' in metadata:
@@ -1229,6 +1242,7 @@ def _evaluate(graph, plan, metrics, scenarios, aggregate, at, connectivity, disc
     def trial(item):
         case, child = item
         last = None
+        estimates = set()
         tracked = metrics if trace in ('metrics', 'both') else []
         if trace and not tracked:
             # Some processes report a graph measure rather than a state variable.
@@ -1248,7 +1262,7 @@ def _evaluate(graph, plan, metrics, scenarios, aggregate, at, connectivity, disc
                 last = None
                 return {}
             last = _observations(current, graph, available, disconnected, prepared, child, backend,
-                                 outcomes, fields, connectivity_kind)
+                                 outcomes, fields, connectivity_kind, estimates)
             return {name: reported_number(value) for name, value in last[0].items()}
 
         current, history, outcomes, termination, period, decision_feasible = _run(
@@ -1263,10 +1277,10 @@ def _evaluate(graph, plan, metrics, scenarios, aggregate, at, connectivity, disc
         missing = [m for m in metrics if _metric_name(m) not in values]
         if missing:
             final, states, count = _observations(current, graph, missing, disconnected, prepared, child,
-                                                  backend, outcomes, fields, connectivity_kind)
+                                                  backend, outcomes, fields, connectivity_kind, estimates)
             values = {**values, **final}
             status = {**status, **states}
-        return {'scores': values, 'status': status, 'seed': child,
+        return {'scores': values, 'status': status, 'seed': child, 'estimated': sorted(estimates),
                 'observed_nodes': count, 'reference_nodes': len(graph), 'trace': history if trace else [],
                 'termination': termination, 'period': period, 'decision_feasible': decision_feasible}, labels
 

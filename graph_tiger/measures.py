@@ -6,11 +6,11 @@ import numpy as np
 import networkx as nx
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 
-from graph_tiger._approximation import estimate
+from graph_tiger._approximation import APPROXIMATIONS, estimate
 from graph_tiger._direction import _connected_support, fully_connected, oriented
 from graph_tiger._edge_fields import distance_scale, require_graph, validated_graph
 from graph_tiger._validation import _PolicyUnavailable, check_bool, check_seed, exact_number, native_number, positive, reported_number
-from graph_tiger.indices import _electrical
+from graph_tiger.indices import _check_modes, _complete_rank, _electrical, _rank_window, _stable_electrical, _weak_cut
 from graph_tiger.utils import (
     _legacy_backend,
     _sparse_matrix,
@@ -807,7 +807,8 @@ def spectral_scaling(
 
     :param graph: undirected NetworkX graph
     :param use_gpu: deprecated Boolean alias. Use backend instead.
-    :param k: number of retained adjacency modes. Infinity keeps all modes.
+    :param k: maximum retained rank. A tie at the cutoff is omitted as a group.
+    :param diagnostics: include the retained rank and whether all modes contributed
     :return: root-mean-square base-10 log residual, or None when the logarithms are undefined
     """
     graph = _measure_input(graph, 'spectral_scaling', kwargs, k=k, backend=backend,
@@ -823,17 +824,27 @@ def _scaling(graph, k, min_gpu_nodes, operation, kwargs):
     if key and any(data[key] == 0 for _, _, data in graph.edges(data=True)):
         graph = graph.copy()
         graph.remove_edges_from([(u, v) for u, v, data in graph.edges(data=True) if not data[key]])
+
+    def result(value, rank):
+        if kwargs.get('diagnostics'):
+            return dict(value=value, k=rank, exact=rank == len(graph), approximation='spectral')
+        return value
+
     if not graph or not nx.is_connected(graph) or nx.is_bipartite(graph):
-        return None
+        return result(None, 0)
 
     lam, u = get_adjacency_spectrum(
-        graph, edge_fields=kwargs.get('edge_fields'), k=k, which='LM', eigvals_only=False, backend=kwargs['backend'],
+        graph, edge_fields=kwargs.get('edge_fields'), k=_rank_window(k, len(graph)), which='LM',
+        eigvals_only=False, backend=kwargs['backend'],
         min_gpu_nodes=min_gpu_nodes,
         operation=operation
     )
 
     idx = np.abs(lam).argsort()[::-1]  # sort descending magnitude
-    idx = idx[:_retained(k, len(idx))]
+    rank = _complete_rank(np.abs(lam[idx]), _retained(k, len(idx)), len(graph), abs(lam[idx[0]]))
+    if not rank:
+        return result(None, 0)
+    idx = idx[:rank]
     lam = lam[idx]
     u = u[:, idx]
 
@@ -856,19 +867,21 @@ def _scaling(graph, k, min_gpu_nodes, operation, kwargs):
         scaled = np.sinh(lam)
     leading = np.abs(u[:, 0])
     if scaled[0] <= 0 or np.any(leading <= 0) or np.any(odd <= 0):
-        return None
+        return result(None, rank)
     error = np.log10(leading) - 0.5 * (np.log10(odd) - np.log10(scaled[0]))
-    return np.sqrt(np.mean(error ** 2))
+    return result(np.sqrt(np.mean(error ** 2)), rank)
 
 
 def generalized_robustness_index(
-        graph, k=30, backend='cpu', use_gpu=None, min_gpu_nodes=None, **kwargs):
+        graph, k=APPROXIMATIONS['generalized_robustness_index']['legacy_k'], backend='cpu', use_gpu=None,
+        min_gpu_nodes=None, **kwargs):
     """
     Estimate spectral scaling from the adjacency modes of largest magnitude :cite:`malliaros2012fast`.
 
     :param graph: undirected NetworkX graph
     :param use_gpu: deprecated Boolean alias. Use backend instead.
-    :param k: number of retained adjacency modes. Infinity keeps all modes.
+    :param k: maximum retained rank. Defaults to 30 here and infinity in named measure calls.
+    :param diagnostics: include the retained rank and whether all modes contributed
     :return: root-mean-square base-10 log residual, or None when the logarithms are undefined
     """
     graph = _measure_input(graph, 'generalized_robustness_index', kwargs, k=k, backend=backend,
@@ -900,12 +913,16 @@ def algebraic_connectivity(graph, laplacian='combinatorial', **kwargs):
         return 0
 
     graph, fields = _in_bound_units(graph, kwargs, 'conductance')
+    if _weak_cut(graph, fields.get('conductance')):
+        value = _stable_electrical(graph, fields['conductance'], 'algebraic_connectivity')
+        return _value(value / len(graph) if normalized else value, kwargs)
     lam = get_laplacian_spectrum(
         graph, edge_fields=fields, k=2, backend=kwargs.get('backend', 'cpu'),
         min_gpu_nodes=kwargs.get('min_gpu_nodes'),
         operation='algebraic_connectivity'
     )
 
+    _check_modes(lam)
     return _value(lam[1] / len(graph) if normalized else lam[1], kwargs)
 
 

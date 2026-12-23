@@ -218,7 +218,7 @@ def measure_details(label, directed=False, fields=None, selected=None):
     if name in APPROXIMATIONS and 'approximation' in parameters:
         support = APPROXIMATIONS[name]
         info.update(approximations=support['methods'], relative_error_bound=support['relative_error_bound'],
-                    sampling_error=support['sampling_error'])
+                    sampling_error=support['sampling_error'], default_k=support['default_k'])
     info['parameters'] = tuple(sorted(parameters))
     return info
 
@@ -524,8 +524,8 @@ def _comparison(graph, reference, name, fields):
 def calculate(graph, name, options, fields, backend, seed, raw, reference, cache):
     """Share grouped results only within one observation of one graph."""
     if name in measures:
-        if name == 'generalized_robustness_index' and 'k' not in options:
-            options = dict(options, k=math.inf)
+        if name in APPROXIMATIONS and 'k' not in options:
+            options = dict(options, k=APPROXIMATIONS[name]['default_k'])
         # Keep normalized counts exact through search, without changing the direct measure API.
         divisor = None
         if raw and options.get('normalized') and len(graph) > 1 and name in (

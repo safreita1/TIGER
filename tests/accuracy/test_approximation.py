@@ -124,10 +124,10 @@ def test_discovery():
     for name in sorted(names):
         info = details[name]
         methods = ('spectral',)
-        defaults = dict(approximation=None)
+        defaults = dict(approximation=None, diagnostics=False)
         if name in ('natural_connectivity', 'effective_resistance', 'number_spanning_trees'):
             methods += ('hutchinson', 'deflation', 'hutch++')
-            defaults.update(probes=None, diagnostics=False)
+            defaults.update(probes=None)
             if name != 'effective_resistance':
                 defaults.update(lanczos_steps=None)
             if name != 'number_spanning_trees':
@@ -256,7 +256,229 @@ def test_verification_options():
         assert np.isclose(tiger.evaluate(graph, plan).scores['effective_resistance'], plan['after'])
 
 
+def test_weak_links():
+    from graph_tiger.indices import resistance_bounds
+
+    fields = dict(conductance='c')
+    name = 'effective_resistance'
+    for n in (10, 99, 100, 101):
+        for weak in (1e-14, 1e-17):
+            graph = nx.path_graph(n)
+            nx.set_edge_attributes(graph, 1., 'c')
+            mid = n // 2
+            graph[mid - 1][mid]['c'] = weak
+            # Each edge of a tree carries one unit for every pair across its cut.
+            expected = math.fsum(i * (n - i) / graph[i - 1][i]['c'] for i in range(1, n))
+            for settings in [{}, dict(rtol=.01), dict(probes=12), dict(k=3, probes=12),
+                             dict(approximation='hutch++', probes=12)]:
+                report = tiger.measure(graph, name, diagnostics=True, seed=4, edge_fields=fields, **settings)
+                assert report['exact'] and math.isclose(report['value'], expected)
+                assert report['relative_error_bound'] == 0
+            assert np.allclose(resistance_bounds(graph, 2, edge_fields=fields), expected)
+            assert math.isclose(tiger.measure(graph, name, edge_fields=fields, source=0, target=n-1),
+                                1 / weak + n - 2)
+            assert math.isclose(tiger.measure(graph, name, normalized=True, edge_fields=fields),
+                                expected / (n * (n - 1) / 2))
+            assert math.isclose(tiger.measure(graph, 'number_spanning_trees', edge_fields=fields), weak)
+            assert tiger.measure(graph, 'algebraic_connectivity', edge_fields=fields) > 0
+
+    graph = nx.path_graph(10)
+    nx.set_edge_attributes(graph, 1., 'c')
+    graph[4][5]['c'] = 1e-16
+    from graph_tiger.indices import resistance_estimates
+
+    args = dict(edge_fields=fields, edge_attributes={'c': 1.})
+    links = [(0, 9), (0, 4)]
+    gains = resistance_estimates(graph, links, seed=7, **args)
+    assert np.allclose(gains['resistance'], [1e16, 4])
+    assert math.isclose(gains['decrease'][0], 25e16) and 0 < gains['decrease'][1] < 165
+    for edge, expected in zip(links, gains['decrease']):
+        plan = {'actions': [dict(added=[edge], attributes=[{'c': 1.}])]}
+        result = tiger.evaluate(graph, plan, metrics='resistance_decrease', edge_fields=fields)
+        assert math.isclose(result.scores['resistance_decrease'], expected)
+    # Each half has volume 8. The cut contributes 1e-16 * (1/8 + 1/8) to first order.
+    gap = tiger.measure(graph, 'algebraic_connectivity', laplacian='normalized', edge_fields=fields)
+    assert math.isclose(gap, 2.5e-17)
+    for settings in [dict(screen=dict(method='probes', keep=1)), dict(update='low_rank')]:
+        plan = tiger.optimize(graph, 'add_edge', 1, minimize=name, spend='exact', candidates=links,
+                              numerics=settings, seed=7, **args)
+        assert math.isclose(plan['after'], 165)
+    for edges in [links, links[::-1]]:
+        plan = tiger.optimize(graph, 'add_edge', 1, minimize=name, method='joint', spend='exact',
+                              candidates=edges, edge_fields=fields, edge_attributes={'c': 1.}, seed=7)
+        assert plan['metadata']['optimal'] and plan['actions'][0]['added'] == [(0, 9)]
+        assert math.isclose(plan['after'], 165.)
+        assert tiger.evaluate(graph, plan).scores[name] == plan['after']
+    graph.add_edge(0, 4, c=1.)
+    # A five-cycle with a path attached by the weak link.
+    assert math.isclose(tiger.measure(graph, name, edge_fields=fields), 25e16)
+    assert math.isclose(tiger.measure(graph, 'number_spanning_trees', edge_fields=fields), 5e-16)
+
+
+def test_unresolved_modes():
+    from unittest.mock import patch
+
+    # A finite positive value can still be indistinguishable from the null mode.
+    graph = nx.path_graph(4)
+    for mode in [-1e-16, 0., 1e-16, np.nan]:
+        with patch('graph_tiger._approximation.get_laplacian_spectrum', return_value=np.array([0., mode, 2., 3.])):
+            with np.testing.assert_raises(ArithmeticError):
+                tiger.optimize(graph, 'add_edge', 1, minimize='effective_resistance', method='joint', spend='exact')
+            with np.testing.assert_raises(ArithmeticError):
+                tiger.measure(graph, 'number_spanning_trees')
+
+
+def test_weak_forests():
+    from itertools import combinations
+
+    # Two-component spanning forests separate s(n-s) pairs. Dividing their
+    # weighted sum by the tree weight gives the Kirchhoff index.
+    for n in range(4, 8):
+        graph = nx.cycle_graph(n)
+        graph.add_edge(0, 2)
+        for u, v in graph.edges():
+            graph[u][v]['c'] = (u + v + 1) * (1e-18 if v == n - 1 else 1.)
+        totals = {1: 0., 2: 0.}
+        for count in totals:
+            for edges in combinations(graph.edges, n - count):
+                forest = nx.Graph()
+                forest.add_nodes_from(graph)
+                forest.add_edges_from(edges)
+                if nx.number_connected_components(forest) == count:
+                    size = len(nx.node_connected_component(forest, 0))
+                    pairs = size * (n - size) if count == 2 else 1
+                    totals[count] += pairs * math.prod(graph[u][v]['c'] for u, v in edges)
+        other = nx.Graph()
+        other.add_nodes_from(reversed(list(graph)))
+        other.add_edges_from(graph.edges(data=True))
+        for network in (graph, other):
+            for name, value in [('effective_resistance', totals[2] / totals[1]), ('number_spanning_trees', totals[1])]:
+                actual = tiger.measure(network, name, edge_fields={'conductance': 'c'})
+                assert math.isclose(value, actual, rel_tol=1e-12)
+
+
+def test_tree_product_range():
+    name = 'number_spanning_trees'
+    for weight in [4e102, 1e-100, 1.]:
+        graph = nx.path_graph(4)
+        nx.set_edge_attributes(graph, weight, 'c')
+        for settings in [{}, dict(k=4)]:
+            with np.errstate(over='raise'):
+                value = tiger.measure(graph, name, edge_fields={'conductance': 'c'}, **settings)
+            logged = tiger.measure(graph, name, log=True, edge_fields={'conductance': 'c'})
+            assert math.isclose(value, weight ** 3) and math.isclose(value, math.exp(logged))
+
+
+def test_spectral_permutations():
+    from graph_tiger.indices import resistance_estimates
+
+    # A wheel with a 99-node rim has two modes at the third-largest magnitude.
+    for n, ranks in [(9, {2: 1, 3: 3}), (100, {3: 2, 4: 4}), (101, {4: 3, 5: 3})]:
+        graph = nx.wheel_graph(n)
+        other = nx.Graph()
+        other.add_nodes_from(reversed(list(graph)))
+        other.add_edges_from(graph.edges())
+        for name in ('spectral_scaling', 'generalized_robustness_index'):
+            for k, expected in ranks.items():
+                values = [tiger.measure(g, name, k=k, diagnostics=True) for g in (graph, other)]
+                assert values[0]['k'] == values[1]['k'] == expected
+                assert np.isclose(values[0]['value'], values[1]['value'])
+                assert np.isclose(tiger.evaluate(other, metrics={name: dict(k=k)}).scores[name],
+                                  values[0]['value'])
+        cycle = nx.cycle_graph(n)
+        base, tied = [resistance_estimates(cycle, [(0, 2)], 5, 3, modes=i) for i in [0, 1]]
+        assert np.isclose(base['total'], tied['total'])
+
+
+def test_executed_rank():
+    graph = nx.path_graph(5)
+    name = 'effective_resistance'
+    for metric, settings in [(name, dict(k=5)), (name, dict(probes=15, approximation='hutch++')),
+                             (name, dict(rtol=.001)), ('average_vertex_betweenness', dict(k=5)),
+                             ('alternative_betweenness', dict(node=0, k=1, q=10))]:
+        plan = tiger.optimize(graph, 'add_edge', 1, minimize={metric: settings}, method='joint', spend='exact', seed=7)
+        assert plan['metadata']['optimal'] and 'estimated_optimal' not in plan['metadata'], (metric, settings)
+    # A full-rank request needs no second pass or shortlist, including for a floor.
+    for method in ['ranked', 'joint']:
+        plan = tiger.optimize(graph, 'add_edge', 2, minimize={name: dict(k=5)}, spend='exact', method=method,
+                              floors={'natural_connectivity': 0} if method == 'joint' else None,
+                              measure_options={'natural_connectivity': dict(k=5)} if method == 'joint' else None,
+                              numerics=dict(verify='exact', keep=1))
+        assert plan['spent'] == 2 and not plan['metadata']['screened_out']
+        assert plan['metadata']['optimal'] == (method == 'joint')
+    # A partial floor affects the proof even when the objective is exact.
+    for k in (3, 5):
+        plan = tiger.optimize(graph, 'add_edge', 1, maximize='reachable_pairs', method='joint', spend='exact',
+                              measure_options={name: dict(k=k)}, floors={name: 0})
+        assert plan['metadata']['optimal'] == (k == 5)
+
+
+def test_registry_defaults():
+    from graph_tiger._approximation import APPROXIMATIONS
+    from graph_tiger.measures import measures
+
+    graph = nx.watts_strogatz_graph(50, 6, .3, seed=9)
+    for name, entry in APPROXIMATIONS.items():
+        k = entry['default_k']
+        assert k == math.inf
+        value = tiger.measure(graph, name)
+        assert np.isclose(value, measures[name](graph, k=k, raw=True))
+        reverse = nx.Graph()
+        reverse.add_nodes_from(reversed(list(graph)))
+        reverse.add_edges_from(graph.edges())
+        for network in (graph, reverse):
+            for method in entry['methods']:
+                if method == 'hutchinson':
+                    continue  # No exact rank for random signs alone.
+                settings = dict(approximation=method)
+                if method != 'hutch++':
+                    settings['k'] = np.int64(len(graph))
+                if method != 'spectral':
+                    settings['probes'] = 3 * len(graph)
+                if name == 'number_spanning_trees':
+                    settings['log'] = True
+                report = tiger.measure(network, name, diagnostics=True, **settings)
+                assert report['exact']
+                expected = math.log(value) if settings.get('log') else value
+                assert np.isclose(report['value'], expected), (name, settings)
+                result = tiger.evaluate(network, metrics={name: settings})
+                assert np.isclose(result.scores[name], expected) and not result['cases'][0]['estimated']
+        assert np.isclose(value, tiger.evaluate(graph, metrics=name).scores[name])
+        assert np.isclose(value, run_measure(graph, name, raw=True, k=np.inf))
+        if 'legacy_k' in entry:
+            assert np.isclose(measures[name](graph, raw=True), tiger.measure(graph, name, k=entry['legacy_k']))
+
+
+def test_edge_attribute_scope():
+    import warnings
+
+    graph = nx.cycle_graph(6)
+    nx.set_edge_attributes(graph, 1., 's')
+    args = dict(edge_fields={'strength': 's'}, edge_attributes={'s': 1.})
+    with np.testing.assert_raises_regex(ValueError, 'edge_attributes'):
+        tiger.simulate(graph, 'attack', attack='degree', steps=2, trial_seed=7, **args)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', FutureWarning)
+        tiger.evaluate(graph, timeline=[tiger.attack('degree', 2)], trial_seed=7, **args)
+        tiger.optimize(graph, 'remove_edge', 1, minimize='reachable_pairs', **args)
+        assert sum(w.category is FutureWarning and 'edge_attributes' in str(w.message) for w in caught) == 2
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', FutureWarning)
+        tiger.evaluate(graph, timeline=[tiger.attack('degree', 1), tiger.defend('add_edge_random', 1)],
+                       trial_seed=7, **args)
+        plan = tiger.optimize(graph, 'add_edge', 1, minimize='diameter', **args)
+        tiger.evaluate(graph, plan)
+
+
 def main():
+    test_weak_links()
+    test_unresolved_modes()
+    test_weak_forests()
+    test_tree_product_range()
+    test_spectral_permutations()
+    test_executed_rank()
+    test_registry_defaults()
+    test_edge_attribute_scope()
     test_tied_modes()
     test_full_rank_and_units()
     test_common_probes()

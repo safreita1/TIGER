@@ -163,6 +163,22 @@ that ran for each entry, including the separate set of processes available
 in timelines. Use the graph support CSV to distinguish an independent
 calculation from a successful call.
 
+The job checks every required test ID against passing results. The graph
+matrix checks its operations against a separate inventory, including
+first-order screens, probe screens and low-rank updates. The controls
+remove a whole family, drop an independent answer, downgrade a check
+and omit a test result to verify that each omission fails CI.
+
+Run the numerical checks locally with
+
+.. code-block:: console
+
+   python -m pytest tests/accuracy/test_approximation.py tests/accuracy/test_spectral_estimates.py
+
+These compare full-rank calculations across interfaces and node orders,
+check both sides of the dense and sparse solver cutoff, and verify
+resistance using edge cuts on trees and spanning forests on small graphs.
+
 Reproducing a generated failure
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

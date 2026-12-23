@@ -14,6 +14,7 @@ import numpy as np
 from graph_tiger._direction import check_policy, components, degree_function, degree_view, fully_connected, oriented
 from graph_tiger._edge_fields import require_undirected, normalized_strength, routing_graph, validated_graph
 from graph_tiger._parallel import ordered, workers
+from graph_tiger.indices import _stable_electrical, _weak_cut
 from graph_tiger.measures import _betweenness, _normalized, _positive_reference
 from graph_tiger.utils import _items
 from graph_tiger._validation import (_Ratio, check_bool, exact_number, integer, native_number,
@@ -546,6 +547,10 @@ def _laplacian_connectivity(graph, edge_fields=None):
     if len(graph) < 2:
         return None
     key = (edge_fields or {}).get('conductance')
+    if not nx.is_connected(graph):
+        return 0.
+    if _weak_cut(graph, key):
+        return _stable_electrical(graph, key, 'algebraic_connectivity', normalized=True)
     return nx.algebraic_connectivity(graph, weight=key, normalized=True, seed=0)
 
 
