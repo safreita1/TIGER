@@ -81,7 +81,7 @@ for that technique. A dash marks combinations outside this comparison.
    * - `Natural connectivity <adjacency.html#natural-connectivity>`_
      - *Book only*
      - ``k`` largest
-     - *Book only*
+     - Score
      - Screen, MIOBI
    * - `Spectral scaling <adjacency.html#spectral-scaling>`_
      -
@@ -111,7 +111,7 @@ for that technique. A dash marks combinations outside this comparison.
    * - `Number of spanning trees <laplacian.html#number-spanning-trees>`_
      -
      - Partial product
-     - Log gain
+     - Log count and log gain
      - *Book only*
    * - Reachability within a distance limit
      - *Book only*
@@ -135,8 +135,9 @@ For spectral truncation, ``k`` counts modes.
 
 Pass these options directly to ``run_measure``. In ``evaluate``,
 ``optimize`` and simulation observations, put them under the measure's
-name in :ref:`measure_options <measure-options>`. Probes and first-order
-estimates have separate functions and search settings, shown below.
+name in :ref:`measure_options <measure-options>`. See
+:ref:`trace-estimators` for the four methods available for graph scores.
+Screening candidate edits uses separate search settings.
 
 .. _plan-estimate:
 
@@ -414,14 +415,194 @@ its lower endpoint.
 Random probes
 -------------
 
-A **random probe** tests many nodes at once. For effective resistance,
-TIGER assigns random signs to nodes, balances the currents to sum to
-zero and solves for the voltages. Averaging the resulting estimates
-over many probes gives an estimate of the graph score.
+.. _trace-estimators:
 
-We can combine probes with spectral truncation. Calculate a few modes
-exactly, then use probes to estimate only the missing contribution.
-Removing the known modes from the estimate is called **deflation**.
+Choosing a trace estimator
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A matrix **trace** is the sum of its diagonal entries, or equivalently
+the sum of its eigenvalues. For a symmetric matrix :math:`M`, give each
+entry of a vector :math:`z` an independent random sign. In the average
+of :math:`z^T M z`, off-diagonal terms cancel in expectation. The
+diagonal terms remain because each squared sign is one.
+
+When a few modes dominate the trace, computing their contribution
+separately can reduce the variation between probes. The four methods
+differ in how they find those modes and how they handle the rest.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 23 40 37
+
+   * - Method
+     - Contribution computed directly
+     - Remaining contribution
+   * - ``spectral``
+     - First ``k`` modes in the measure's ordering
+     - Omitted. Check the tail bound where available.
+   * - ``hutchinson``
+     - None
+     - Estimate the entire trace with random signs.
+   * - ``deflation``
+     - Explicit eigenpairs
+     - Probe the space perpendicular to those eigenvectors.
+   * - ``hutch++``
+     - Project onto a subspace found with random probes.
+     - Use fresh, independent probes on the remaining space.
+
+All four apply to **undirected** graph scores. The matrix behind each
+score determines how to interpret the estimate.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 38 32
+
+   * - Score
+     - Calculation
+     - Accuracy target
+   * - Natural connectivity
+     - Trace of the adjacency matrix exponential, divided by the node count, then logged
+     - Exponential sum before taking the logarithm
+   * - Effective resistance
+     - Trace of the Laplacian pseudoinverse times the node count
+     - Graph score, including its normalized form
+   * - Spanning trees with ``log=True``
+     - Sum of the logs of positive Laplacian eigenvalues minus the log of the node count
+     - Sampling error only. Signed terms can cancel.
+
+Omit the approximation settings for an exact score. A finite ``k`` selects
+spectral truncation, ``probes`` alone selects Hutchinson and both together
+select deflation. To truncate a log tree count, explicitly set
+``approximation="spectral"`` with ``k``. A partial product of eigenvalues
+can give a poor estimate of the count. Probes always require ``log=True``
+for trees.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   ring = nx.cycle_graph(4)
+   name = "effective_resistance"
+   exact = tiger.measure(ring, name)
+   assert abs(exact - 5) < 1e-10
+   for settings in [dict(k=3), dict(probes=32), dict(k=3, probes=32),
+                    dict(approximation="hutch++", probes=32)]:
+       report = tiger.measure(ring, name, seed=7, diagnostics=True, **settings)
+       print(report["approximation"], report["value"], report["standard_error"])
+
+Here ``k=3`` includes the Laplacian zero mode. Two positive modes account
+for four of the five ohms. Deflation estimates the remaining one ohm.
+The older ``resistance_estimates`` helper counts positive modes directly,
+so its equivalent setting is ``modes=2``.
+
+Comparing methods at the same cost
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A probe budget counts matrix actions. Hutchinson uses the entire budget
+for samples. With 30 probes and at least ten nodes, Hutch++ spends ten
+finding a subspace, ten measuring its contribution and ten on residual
+samples. In general the sketch uses the smaller of the node count and
+one third of the budget rounded down. The minimum budget is three.
+Each random method defaults to 30 probes when selected by name.
+
+Deflation also needs eigenpairs. Hutch++ needs space to store and
+orthogonalize its sketch. Compare elapsed time as well as probe counts.
+Use a fixed graph and vary the seed to check how often an estimate
+changes a decision. Recheck close choices with the exact measure.
+
+Accuracy and uncertainty
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+For a positive sum, the largest omitted term times the number of
+omitted terms bounds the missing contribution. If the retained sum
+is :math:`S` and that upper bound is :math:`B`, the relative error
+is at most :math:`B/(S+B)`. With ``rtol`` alone TIGER doubles the
+spectral rank until it meets this target. This may need the full spectrum.
+
+For probes, the **standard deviation** describes the spread of individual
+estimates. The **standard error** divides that spread by the square root
+of the number of independent samples. Deflation and Hutch++ use the
+residual samples. For natural connectivity, both values use a first-order
+conversion to the logarithmic score. A single sample gives no estimate
+of the spread.
+
+A probability bound answers a different question. For a positive
+semidefinite matrix with positive trace, a sufficient number of
+independent sign probes for relative tolerance :math:`\epsilon` and
+failure probability :math:`\delta` is
+:math:`\lceil 6\log(2/\delta)/\epsilon^2 \rceil`.
+This conservative bound also applies to a positive semidefinite
+residual conditional on the captured subspace.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(8)
+   report = tiger.measure(graph, "effective_resistance", approximation="hutchinson",
+                          rtol=.05, confidence=.95, seed=7, diagnostics=True)
+   assert report["probes"] == 8854
+   assert report["relative_error_bound"] <= .05
+
+Use either ``probes`` or ``rtol`` for a random method. Both ``rtol`` and
+``confidence`` lie strictly between zero and one. Confidence defaults to
+0.95. With automatic budgeting, Hutch++ adds two matrix actions per
+sketch column to the required residual sample count. The sketch width
+is the square root of that count rounded up, capped at the graph order.
+
+The bound covers sampling under exact matrix operations. The logarithm
+of a trace estimate can be biased. A trace bound does not carry over
+to the relative error of its logarithm, a ratio of estimates or the
+winner of a search.
+
+Numerical accuracy
+~~~~~~~~~~~~~~~~~~
+
+For resistance, TIGER solves a grounded Laplacian system and checks
+the residual. For natural connectivity and log tree counts, **Lanczos
+quadrature** approximates each matrix action using a small symmetric
+matrix built from repeated matrix-vector products. For trees, the solver
+removes the constant mode and accounts for the conductance scale separately.
+
+The default limit is 30 Lanczos steps per vector. If
+``step_limit_reached`` is true, repeat with a larger ``lanczos_steps`` and
+the same seed. Increasing the number of probes reduces sampling noise
+but cannot correct an inaccurate matrix action. Neither the standard
+error nor the probability bound includes numerical error.
+
+Using estimates in experiments
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Experiments need a scalar score, so use ``diagnostics=True`` only on a
+direct measure call. Set the seed on the experiment. With
+``trial_seed=7``, a single observation uses the same random stream as
+a direct call with ``seed=7``.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(8)
+   name = "effective_resistance"
+   options = {name: {"approximation": "hutch++", "probes": 12}}
+   plan = tiger.optimize(graph, "add_edge", 1, minimize=options, seed=7, spend="exact")
+   replay = tiger.evaluate(graph, plan, metrics=name)
+   assert abs(replay.scores[name] - plan["after"]) < 1e-9
+   exact = tiger.evaluate(graph, plan, metrics={name: {}})
+   print(plan["after"], exact.scores[name])
+
+For an attack, defense or cascade that records a graph score, pass
+``robust_measure=name`` and ``measure_options=options``. A timeline
+uses the same mapping in ``metrics``. Probes run on the CPU. Direct
+pair resistance and directed rooted trees use their existing exact
+solvers. For several candidate links, the following helper shares the
+work across all pairs.
+
+Estimating several link gains
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 On the same ring, ``modes=2`` keeps the two lowest **nonzero** modes.
 That covers the same four ohms as ``k=3`` above. Use 32 probes for the
@@ -455,15 +636,20 @@ logarithm of the spanning-tree count. For a unit link the gain is
 :math:`\log(1 + R)`, where :math:`R` is the resistance between the
 endpoints before addition. Here the estimate is **0.724**. The
 diagonal doubles the tree count from four to eight, so the exact
-log gain is :math:`\log 2`, about **0.693**. The book's probe methods
-for the log count itself and natural connectivity require separate
-implementations.
+log gain is :math:`\log 2`, about **0.693**.
 
 In a greedy search for **edge additions**, ``optimize`` can rank links
 by the estimated resistance decrease or log tree gain. Set
 ``numerics={"screen": {"method": "probes", "probes": 32, "keep": 5}}``
 to score up to five finalists on the CPU without scenarios. See the
 :ref:`comparison with exact rankings <approx-quality>`.
+
+The sampling bound follows
+`Roosta-Khorasani and Ascher (2015) <https://arxiv.org/abs/1308.2475>`_.
+For the randomized subspace construction see
+`Meyer et al. (2021) <https://arxiv.org/abs/2010.09649>`_.
+The matrix function estimates use
+`Ubaru, Chen and Saad (2017) <https://doi.org/10.1137/16M1104974>`_.
 
 .. _first-order-approximations:
 

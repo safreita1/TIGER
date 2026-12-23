@@ -236,6 +236,32 @@ measure option you supply. For example, omit ``k`` for ``reachable_pairs``
 because it never samples sources. The older ``run_measure`` interface
 still accepts its positional defaults for every measure.
 
+Trace estimates
+~~~~~~~~~~~~~~~
+
+For undirected natural connectivity, effective resistance and log
+spanning-tree counts, see :ref:`trace-estimators` for method selection.
+A direct call with ``diagnostics=True`` returns the following fields.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 38 62
+
+   * - Field
+     - Meaning
+   * - ``value``, ``approximation``
+     - Score in the requested units and method used. Use ``tiger.measure`` or ``raw=True`` to preserve precision.
+   * - ``k``, ``probes``
+     - Retained spectral modes and total probe budget used.
+   * - ``samples``, ``sketch_rank``
+     - Independent residual samples and Hutch++ sketch columns.
+   * - ``standard_deviation``, ``standard_error``
+     - Sample spread and uncertainty of the mean in score units. Both are ``None`` with fewer than two samples.
+   * - ``relative_error_bound``, ``error_target``, ``confidence``
+     - Bound on ``value`` or the ``exponential_sum`` before taking logs. A deterministic bound needs no confidence level. An unavailable bound is ``None``.
+   * - ``lanczos_steps``, ``max_steps_used``, ``step_limit_reached``
+     - For Lanczos calculations, the step cap, longest iteration and whether any probe reached the cap with a residual.
+
 Invalid options
 ~~~~~~~~~~~~~~~
 

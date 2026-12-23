@@ -33,7 +33,8 @@ def _monotonicity(action, name, direction, options):
     """Return an explanation only when the exact score has a known direction."""
     if action not in ('add_edge', 'remove_edge') or not isinstance(name, str):
         return
-    if options.get('laplacian') == 'normalized' or options.get('k', math.inf) != math.inf:
+    if (options.get('laplacian') == 'normalized' or options.get('k', math.inf) != math.inf
+            or {'probes', 'approximation', 'rtol'}.intersection(options)):
         return
     delta = EDGE_MONOTONICITY.get(name, 0) * (1 if action == 'add_edge' else -1)
     if delta == (1 if direction == 'minimize' else -1):

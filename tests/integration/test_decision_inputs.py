@@ -235,7 +235,8 @@ def test_discovered_options():
                       max_iter=1000, n_jobs=1, node_capacity='limit', normalized=True, nstart=vector,
                       personalization=vector, q=3, relative=True, routes=[[[0, 1, 2]]], shared_capacity=True,
                       sources=[0, 1, 2], stretch=1.2, sum_one=True, tol=1e-5, weight_unit=3,
-                      direction='out', connectivity_kind='strong')
+                      direction='out', connectivity_kind='strong', approximation='spectral', probes=30,
+                      diagnostics=True, confidence=.95, rtol=.1, lanczos_steps=4)
         for name, info in tiger.get_measures(graph, details=True, edge_fields=fields).items():
             for key in info['parameters']:
                 options = {k: values[k] for k in info['required'] + (key,)}
@@ -247,6 +248,12 @@ def test_discovered_options():
                             options[bound] = values[bound]
                     if name == 'number_spanning_trees':
                         options.update(log=True, weight_unit=3)
+                if key == 'approximation':
+                    options['k'] = 3
+                if key in ('confidence', 'lanczos_steps'):
+                    options['probes'] = 30
+                if name == 'number_spanning_trees' and key in ('probes', 'lanczos_steps'):
+                    options['log'] = True
                 if name == 'effective_resistance' and key in ('source', 'target'):
                     options.update(source=0, target=2)
                 score = tiger.measure(graph, name, edge_fields=fields, seed=5, **options)

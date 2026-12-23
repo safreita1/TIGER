@@ -8,6 +8,7 @@ from numbers import Integral, Real
 import networkx as nx
 import numpy as np
 
+from graph_tiger._approximation import TRACE_MEASURES, TRACE_OPTIONS, validate_approximation
 from graph_tiger._direction import check_direction, components
 from graph_tiger._validation import _Ratio, check_bool, exact_number, native_number
 from graph_tiger._edge_fields import distance_scale, require_undirected
@@ -109,11 +110,12 @@ _CENTRALITY = {
 }
 _CORE = {'normalized', 'weight_bound', 'ideal_efficiency', 'min_gpu_nodes'}
 _COUNTS = ('k', 'q', 'limit', 'block_size', 'distance_block_size', 'min_gpu_nodes', 'max_iter',
-           'hops', 'failures', 'n_jobs')
-_NUMERIC = _COUNTS + ('alpha', 'beta', 'tol', 'stretch', 'weight_bound', 'ideal_efficiency', 'weight_unit')
+           'hops', 'failures', 'n_jobs', 'probes', 'lanczos_steps')
+_NUMERIC = _COUNTS + ('rtol', 'confidence', 'alpha', 'beta', 'tol', 'stretch', 'weight_bound',
+                      'ideal_efficiency', 'weight_unit')
 _KNOWN = {key.lstrip('*') for spec in [*_OPTIONS.values(), *_CENTRALITY.values()] for key in spec.split()}
-_KNOWN.update(_CORE | {'weight', 'weight_kind', 'distance', 'reference', 'raw', 'backend', 'seed', 'use_gpu',
-                       'edge_fields', 'timeout', 'miss'})
+_KNOWN.update(_CORE | TRACE_OPTIONS | {'weight', 'weight_kind', 'distance', 'reference', 'raw', 'backend',
+                                       'seed', 'use_gpu', 'edge_fields', 'timeout', 'miss'})
 
 
 def names():
@@ -148,6 +150,14 @@ def _parameters(name, kind=None):
     allowed = {key.lstrip('*') for key in _OPTIONS.get(name, '').split()}
     if name in measures:
         allowed.update(_CORE)
+    if name in TRACE_MEASURES:
+        allowed.update(TRACE_OPTIONS)
+        if name == 'effective_resistance':
+            allowed.discard('lanczos_steps')
+        if name == 'number_spanning_trees':
+            allowed.difference_update(('rtol', 'confidence'))
+    if name in ('spectral_scaling', 'generalized_robustness_index'):
+        allowed.add('approximation')
     if name == 'edge_score':
         if kind not in (None, 'degree', 'product', 'sum', 'min', 'max', 'betweenness'):
             raise ValueError('unknown edge score')
@@ -208,6 +218,7 @@ def measure_details(label, directed=False, fields=None, selected=None):
     if name == 'number_spanning_trees':
         if directed:
             parameters.discard('k')
+            parameters.difference_update(TRACE_OPTIONS)
         if not fields or 'conductance' not in fields:
             parameters.discard('weight_unit')
     info['parameters'] = tuple(sorted(parameters))
@@ -339,7 +350,7 @@ def validate(graph, label, options, fields, backend, target=None):
                 raise ValueError('directed spanning trees require an exact calculation without k')
         elif 'root' in options:
             raise ValueError('root requires a directed graph')
-    for key in ('log', 'normalized', 'relative', 'sum_one', 'endpoints', 'shared_capacity'):
+    for key in ('log', 'diagnostics', 'normalized', 'relative', 'sum_one', 'endpoints', 'shared_capacity'):
         if key in options:
             check_bool(options[key], key)
     for key in _COUNTS:
@@ -383,8 +394,15 @@ def validate(graph, label, options, fields, backend, target=None):
     if pair and (options.get('source') is None or options.get('target') is None):
         raise ValueError('pair resistance requires both source and target')
     logged = options.get('log', False)
-    if (logged or pair) and options.get('k', math.inf) != math.inf:
-        raise ValueError('log tree counts and pair resistance require an exact calculation without k')
+    if name in TRACE_MEASURES and TRACE_OPTIONS.intersection(options):
+        validate_approximation(name, options, graph.is_directed(), backend)
+    if name in ('spectral_scaling', 'generalized_robustness_index') and 'approximation' in options:
+        if options['approximation'] != 'spectral' or options.get('k', math.inf) == math.inf:
+            raise ValueError('spectral scaling and robustness index support spectral truncation with k')
+    if pair and options.get('k', math.inf) != math.inf:
+        raise ValueError('pair resistance requires an exact calculation without k')
+    if logged and options.get('k', math.inf) != math.inf and not {'approximation', 'probes'}.intersection(options):
+        raise ValueError('specify approximation explicitly for a log tree count with k')
     if 'weight_unit' in options:
         if not logged or not normalized or 'conductance' not in fields:
             raise ValueError('weight_unit requires normalized weighted log tree counts')
@@ -436,7 +454,10 @@ def prepare(graph, name, options, fields, backend, reference=None, timeout=None,
     if name in COMPARISONS and reference is None:
         raise TypeError(f'{name} requires a reference graph')
     target = TARGETS.get(name) if vectors and not {'node', 'edge'}.intersection(options) else None
-    return validate(graph, name, options, fields, backend, target)
+    name, options = validate(graph, name, options, fields, backend, target)
+    if not vectors and options.get('diagnostics'):
+        raise ValueError('diagnostics require a direct measure call, experiments need scalar scores')
+    return name, options
 
 
 def _pairs(graph):

@@ -36,6 +36,12 @@ COMMON = {
     'excluded': 'Unavailable endpoint pairs to omit from candidate links.',
     'seed': 'Seed for local random draws. Reuse it with the same graph order to repeat a sample.',
     'rng': 'NumPy random stream for selection. None uses the global NumPy stream.',
+    'approximation': 'Select spectral, hutchinson, deflation or hutch++. Omit to infer the method from k and probes.',
+    'probes': 'Positive CPU probe budget. Hutch++ needs at least three and includes its sketch in this budget.',
+    'rtol': 'Target relative error in the positive sum before any logarithm. Choose a value between zero and one.',
+    'confidence': 'Probability between zero and one for a sampling bound under exact matrix actions.',
+    'diagnostics': 'Return a dictionary with value, work counts and uncertainty. Direct measure calls only.',
+    'lanczos_steps': 'Maximum Krylov dimension per probe. Increase it to check numerical accuracy.',
     'source': 'Starting vertex of the route.',
     'target': 'Destination vertex of the route.',
     'step': 'Zero-based index of a stored observation.',
@@ -73,12 +79,12 @@ TYPES = {
     'int': ('n m k q dim size count runs steps step seed trial_seed load_seed i block_size distance_block_size '
             'min_gpu_nodes max_tries swaps limit k_a k_d attack_approx hops failures budget '
             'hubs peers beam_width trials trial max_evaluations probes modes minimum_degree per_end '
-            'retirement_cap case offset fa_iter'),
-    'number': ('radius p b c d beta r l tol rtol timeout intensity stretch overload_tolerance max_val '
+            'retirement_cap case offset fa_iter lanczos_steps'),
+    'number': ('radius p b c d beta r l tol rtol confidence timeout intensity stretch overload_tolerance max_val '
                'weight_bound weight_unit ideal_efficiency deadline servers steal detection'),
-    'bool': ('raw normalized relative log include_options directed use_gpu exact eigvals_only simple largest_component remove_self_loops shared_capacity '
+    'bool': ('raw diagnostics normalized relative log include_options directed use_gpu exact eigvals_only simple largest_component remove_self_loops shared_capacity '
              'gif_snaps gif_animation plot_transition recalculate'),
-    'str': ('laplacian errors action aggregate allocation asset at attack backend budget_unit dataset defense direction disconnected '
+    'str': ('approximation laplacian errors action aggregate allocation asset at attack backend budget_unit dataset defense direction disconnected '
             'edge_location graph_type kind measure method mode model node_capacity operation solver spend tie_break '
             'which connectivity connectivity_kind edge_style node_style diffusion'),
     'mapping': ('capacities credentials edge_fields floors initial_load initial_state measure_options message_seeds numerics '
@@ -176,6 +182,14 @@ def keyword_defaults(module, name):
         options.update(seed=None)
     if name in ('algebraic_connectivity', 'effective_resistance', 'num_spanning_trees'):
         options.update(use_gpu=None)
+    if name in ('spectral_scaling', 'generalized_robustness_index'):
+        options.update(approximation='spectral')
+    if name in ('natural_connectivity', 'effective_resistance', 'num_spanning_trees'):
+        options.update(approximation=None, probes=None, seed=None, diagnostics=False)
+        if name != 'num_spanning_trees':
+            options.update(rtol=None, confidence=.95)
+        if name != 'effective_resistance':
+            options.update(lanczos_steps=30)
     if name == 'num_spanning_trees':
         options.update(root=None, direction=None)
     if name not in ('spectral_scaling', 'generalized_robustness_index'):
@@ -303,6 +317,8 @@ def parameters(module, name, signature, fields):
         text = fields.get('param ' + key) or COMMON[key]
         if key == 'kwargs' and name in SIMULATIONS:
             text = 'Optional simulation settings listed below. Pass each by name.'
+        if key == 'approximation' and name in ('spectral_scaling', 'generalized_robustness_index'):
+            text = 'Only spectral truncation with a finite k is supported when selecting a method explicitly.'
         if key == 'seed' and name in SIMULATIONS:
             text = 'Initial seed for independent, repeatable runs. Each reset advances the stream.'
         row = '<tr>' if default in ('required', '—') else '<tr class="has-default">'

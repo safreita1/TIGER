@@ -9,6 +9,8 @@ below before comparing results with 0.8.0.
 
 ### Experiment API
 
+* Estimate natural connectivity, effective resistance and log spanning-tree counts with Hutchinson, spectral deflation or Hutch++. Inspect sampling uncertainty, spectral tail bounds and Lanczos work on direct calls. Existing exact defaults and partial spectra remain available.
+
 * Preserve ties in weighted degree rankings and route selection. Validate exact weight bounds before scaling and compare count-based floors before rounding.
 * Sum simultaneous load transfers before checking for overload. Keep the default strict comparison at capacity.
 * Check exact one-edit optima independently and replay reduced counterexamples in the installed suite.

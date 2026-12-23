@@ -610,6 +610,11 @@ have been left out. To compare all eligible additions for effective
 resistance, omit the screen and use ``numerics={'update': 'low_rank'}``.
 This checks the winning score directly at each greedy step.
 
+To optimize an estimated score directly, use the same
+:ref:`trace estimator settings <trace-estimators>` as in ``evaluate``.
+A probe screen only chooses the shortlist for exact scoring. A sampled
+objective uses the estimator to compare the candidates themselves.
+
 Using too few eigenvalues can underestimate effective resistance. On a
 connected graph with unit or positive conductances, use
 ``resistance_bounds(graph, k=16, rtol=0.01)`` from ``graph_tiger.indices``

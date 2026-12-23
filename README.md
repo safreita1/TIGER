@@ -112,6 +112,7 @@ candidates on the network at that event. A fixed plan must work in every trial.
 ## Guides and examples
 
 * The [user guide](https://graph-tiger.readthedocs.io/en/latest/guide.html) covers inputs, measures, simulations, failures, interventions, visualization and experiments.
+* Compare [spectral truncation, Hutchinson, deflation and Hutch++](https://graph-tiger.readthedocs.io/en/latest/approximation.html#trace-estimators) and check the uncertainty of a score.
 * Work through [20 tutorials](https://graph-tiger.readthedocs.io/en/latest/plans.html) or run the [Python scripts](examples/) individually.
 * Explore [eight case studies](https://graph-tiger.readthedocs.io/en/latest/case-studies.html) or see how TIGER compares with published results in [Research validation](https://graph-tiger.readthedocs.io/en/latest/research.html).
 * Find [API signatures](https://graph-tiger.readthedocs.io/en/latest/api.html), [edge weight options](https://graph-tiger.readthedocs.io/en/latest/network-inputs.html#edge-weight-roles), [CPU and GPU support](https://graph-tiger.readthedocs.io/en/latest/parallelism.html) and [test commands](https://graph-tiger.readthedocs.io/en/latest/testing.html).

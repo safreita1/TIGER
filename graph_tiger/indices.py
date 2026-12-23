@@ -115,6 +115,33 @@ def resistance_bounds(graph, k, rtol=None, edge_fields=None):
         k = min(n, 2 * k)
 
 
+def _grounded_solver(lap):
+    """Apply the Laplacian pseudoinverse to one or more columns."""
+    factor = splu(lap[:-1, :-1].tocsc(), permc_spec='MMD_AT_PLUS_A')
+
+    def solve(rhs):
+        rhs = rhs - rhs.mean(axis=0)
+        values = np.zeros_like(rhs, dtype=float)
+        values[:-1] = factor.solve(rhs[:-1])
+        values -= values.mean(axis=0)
+        tolerance = 1e-8 * np.maximum(1, np.linalg.norm(rhs, axis=0))
+        if not np.all(np.linalg.norm(lap @ values - rhs, axis=0) <= tolerance):
+            raise ArithmeticError('unreliable grounded solve')
+        return values
+
+    return solve
+
+
+def _low_modes(lap, modes, seed):
+    n = lap.shape[0]
+    if modes == n - 1 or n <= 64:
+        values, vectors = np.linalg.eigh(lap.toarray())
+    else:
+        values, vectors = eigsh(lap, k=modes + 1, sigma=-.001 * lap.diagonal().max(), which='LM',
+                                v0=np.random.default_rng(seed).normal(size=n))
+    return values[1:modes + 1], vectors[:, 1:modes + 1]
+
+
 def resistance_estimates(graph, edges, probes=30, seed=None, modes=0, edge_fields=None, edge_attributes=None):
     """Estimate effective resistance and single-addition gains using shared random signs.
 
@@ -159,28 +186,15 @@ def resistance_estimates(graph, edges, probes=30, seed=None, modes=0, edge_field
         resolve = attribute_source(edge_attributes, edge_fields)
         gain = np.array([resolve(a, b)[conductance] for a, b in edges], dtype=float) / unit
     lap = (incidence @ incidence.T).tocsc()
-    factor = splu(lap[:-1, :-1], permc_spec='MMD_AT_PLUS_A')
+    solve = _grounded_solver(lap)
     rng = np.random.default_rng(seed)
-
-    def solve(rhs):
-        values = np.zeros(n)
-        values[:-1] = factor.solve(rhs[:-1])
-        values -= values.mean()
-        if not np.linalg.norm(lap @ values - rhs) <= 1e-8 * max(1, np.linalg.norm(rhs)):
-            raise ArithmeticError('unreliable grounded solve')
-        return values
 
     # Deflate only the trace estimator. The pair and edit estimates still
     # need the full solution, including the slow modes.
     known = 0.
     if modes:
-        if modes == n - 1 or n <= 64:
-            values, vectors = np.linalg.eigh(lap.toarray())
-        else:
-            values, vectors = eigsh(lap, k=modes + 1, sigma=-.001 * lap.diagonal().max(), which='LM',
-                                    v0=np.random.default_rng(seed).normal(size=n))
-        low = vectors[:, 1:modes + 1]
-        known = n * np.sum(1 / values[1:modes + 1])
+        values, low = _low_modes(lap, modes, seed)
+        known = n * np.sum(1 / values)
     total = 0.
     squared, resistance = np.zeros((2, len(edges)))
     for _ in range(probes):

@@ -6,6 +6,7 @@ import numpy as np
 import networkx as nx
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 
+from graph_tiger._approximation import estimate
 from graph_tiger._direction import _connected_support, fully_connected, oriented
 from graph_tiger._edge_fields import distance_scale, require_graph, validated_graph
 from graph_tiger._validation import _PolicyUnavailable, check_bool, check_seed, exact_number, native_number, positive, reported_number
@@ -76,13 +77,12 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     :param graph: NetworkX graph. Use get_measures(directed=True) for directed support.
     :param measure: scalar key from get_measures(include_options=True). Supply node for a node
         measure such as degree or pagerank, or edge for a link measure such as edge_betweenness.
-    :param k: source sample size or retained spectral rank for measures supporting approximation.
-        Infinity requests the full calculation.
+    :param k: source sample size or retained spectral rank. Omit all approximation options for the full score.
     :param backend: cpu, gpu or auto for supported operations
     :param use_gpu: deprecated Boolean alias. Use backend instead.
     :param min_gpu_nodes: optional override for the measured auto threshold
     :param timeout: optional number of seconds to wait for the measure.
-    :param seed: random seed for approximate betweenness measures
+    :param seed: local random seed for sampled betweenness and trace estimators
     :param distance_block_size: GPU source block size for shortest-path measures
     :param edge_fields: edge attribute names by role, including distance, strength, conductance and capacity
     :param normalized: request a supported comparison before rounding. None uses the measure's default.
@@ -90,7 +90,8 @@ def run_measure(graph, measure, k=np.inf, backend='cpu', use_gpu=None,
     :param ideal_efficiency: positive mean inverse ideal distance for the same pairs
     :param reference: original graph for comparisons such as resistance_decrease
     :param errors: 'raise' or 'coerce' for timeouts and NetworkX errors. Omit for the legacy raw behavior.
-    :param options: keywords of the selected measure, such as log=True for number_spanning_trees
+    :param options: keywords of the selected measure. For trace estimates, use approximation, probes,
+        rtol, confidence or lanczos_steps where supported. diagnostics=True returns a report with the score.
     :param raw: preserve numerical precision and propagate timeout and NetworkX errors. This flag
         does not normalize scores.
     :return: a dictionary for a named node or edge measure without a target. Otherwise a number
@@ -758,24 +759,13 @@ def natural_connectivity(
     :param k: number of retained adjacency modes. Infinity keeps all modes.
     :param normalized: divide by the complete graph value at the shared strength bound
     :param weight_bound: common upper bound on mapped strengths for normalization
-    :return: by default, logarithmic score using n as the divisor even for a partial spectrum
+    :return: logarithmic score using n as the divisor, or a diagnostics dictionary containing value
     """
     graph = _measure_input(graph, 'natural_connectivity', kwargs, k=k, backend=backend,
                            use_gpu=use_gpu, min_gpu_nodes=min_gpu_nodes)
     normalized = _normalized(graph, kwargs, 'strength')
-    if len(graph) == 0:
-        return 0
-
-    lam = get_adjacency_spectrum(
-        graph, edge_fields=kwargs.get('edge_fields'), k=k, which='LA', eigvals_only=True, backend=kwargs['backend'],
-        min_gpu_nodes=min_gpu_nodes,
-        operation='natural_connectivity'
-    )
-
-    if len(lam) > _retained(k, len(lam)):
-        lam = np.sort(lam)[-int(k):]
     n = len(graph)
-    value = _natural_connectivity(lam.real, n, not nx.number_of_selfloops(graph))
+    reference = 1.
     if normalized and n > 1:
         # Wu et al., Spectral Measure of Robustness in Complex Networks, Eq. (4).
         # The complete graph at strength b has spectrum ((n-1)b, -b, ..., -b).
@@ -790,8 +780,7 @@ def natural_connectivity(
             reference = np.logaddexp(leading, np.log(n - 1) - bound) - np.log(n)
         if reference <= 0:
             raise ValueError('rescale strengths and weight_bound to avoid underflow')
-        value /= reference
-    return _value(value, kwargs)
+    return estimate(graph, 'natural_connectivity', k, kwargs, reference)
 
 
 def odd_subgraph_centrality(i, lam, u):
@@ -928,10 +917,10 @@ def num_spanning_trees(graph, k=np.inf, log=False, weight_unit=None, **kwargs):
     :param root: root of a directed spanning tree
     :param direction: out from the root (default) or in toward the root
     :param k: number of retained eigenvalues for an undirected graph. Infinity keeps all modes.
-    :param log: compute the natural logarithm directly from a grounded determinant
+    :param log: compute the natural logarithm using a grounded determinant by default. Required for probes.
     :param normalized: divide the log count by the node count. Requires log=True.
     :param weight_unit: positive conductance unit for a normalized weighted log count
-    :return: tree count or sum of products of conductances, optionally on a log scale
+    :return: tree count or sum of products of conductances, optionally on a log scale or in a diagnostics dictionary
     """
     if weight_unit is not None:
         kwargs['weight_unit'] = weight_unit
@@ -945,26 +934,8 @@ def num_spanning_trees(graph, k=np.inf, log=False, weight_unit=None, **kwargs):
             if 'conductance' not in kwargs['edge_fields'] and np.isfinite(value):
                 value = round(value)
         return _value(value, kwargs) if value is not None else None
-    if log:
-        value = _electrical(graph, 'number_spanning_trees', kwargs['edge_fields'].get('conductance'),
-                            normalized=kwargs.get('normalized', False), weight_unit=weight_unit)
-        return _value(value, kwargs) if value is not None else None
-    _require_unnormalized(kwargs)
-    if len(graph) == 0:
-        return 0
-    if len(graph) == 1:
-        return 1
-    if not nx.is_connected(graph):
-        return 0
-
-    lam = get_laplacian_spectrum(
-        graph, edge_fields=kwargs.get('edge_fields'), k=max(8, k), tol=1e-12,
-        backend=kwargs.get('backend', 'cpu'), min_gpu_nodes=kwargs.get('min_gpu_nodes'),
-        operation='number_spanning_trees'
-    )
-    num_trees = np.prod(lam[1:_retained(k, len(lam))]) / len(graph)
-
-    return _value(float(num_trees), kwargs)
+    divisor = len(graph) if kwargs.get('normalized') else 1
+    return estimate(graph, 'number_spanning_trees', k, dict(kwargs, log=log), divisor)
 
 
 def effective_resistance(graph, k=np.inf, source=None, target=None, **kwargs):
@@ -976,7 +947,7 @@ def effective_resistance(graph, k=np.inf, source=None, target=None, **kwargs):
     :param source: first node for pair resistance. Supply both endpoints or neither.
     :param target: second node for pair resistance
     :param normalized: divide the total by the number of unordered pairs (None without pairs)
-    :return: by default, Kirchhoff index in reciprocal conductance units, infinite for disconnected graphs
+    :return: Kirchhoff index in reciprocal conductance units, infinite for disconnected graphs, or a diagnostics dictionary
     """
     if source is not None or target is not None:
         kwargs.update(source=source, target=target)
@@ -984,23 +955,8 @@ def effective_resistance(graph, k=np.inf, source=None, target=None, **kwargs):
     if source is not None:
         value = _electrical(graph, 'effective_resistance', kwargs['edge_fields'].get('conductance'), source, target)
         return _value(value, kwargs) if value is not None else None
-    normalized = _normalized(graph, kwargs)
-    if len(graph) <= 1:
-        return None if normalized else 0
-    if not nx.is_connected(graph):
-        return np.inf
-
-    # A narrow Krylov space can skip a repeated low mode. Solve for a
-    # few extra modes at small ranks and sum only the requested prefix.
-    lam = get_laplacian_spectrum(
-        graph, edge_fields=kwargs.get('edge_fields'), k=max(8, k), tol=1e-12, backend=kwargs.get('backend', 'cpu'),
-        min_gpu_nodes=kwargs.get('min_gpu_nodes'),
-        operation='effective_resistance'
-    )
-    trace = np.sum(1.0 / lam[1:_retained(k, len(lam))])
-    resistance = (2 / (len(graph) - 1) if normalized else len(graph)) * trace
-
-    return _value(float(resistance), kwargs)
+    divisor = len(graph) * (len(graph) - 1) / 2 if kwargs.get('normalized') else 1
+    return estimate(graph, 'effective_resistance', k, kwargs, divisor)
 
 
 measures = {

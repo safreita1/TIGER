@@ -117,6 +117,12 @@ Measure names use standard graph-theoretic definitions. Exact defaults must be e
 | DOC-01 | Medium | examples and docs | Remove unused parameters such as `capacity_approx`, correct formula claims, and state mutation/timeline semantics. | Every documented example executes under the supported environment. |
 | TST-01 | High | `tests/` | Instantiate `Attack` and `Defense`, exercise direct utilities/graphs, arbitrary labels, large spectra, invalid inputs, and reproducibility. | Each audited failure has a focused regression. |
 
+## Trace estimation follow-up for MEA-01 and MEA-02
+
+Keep exact defaults and the original graph order. Check spectral tails, random probes,
+deflation, Hutch++ and Lanczos matrix functions against independent dense references.
+Exercise score replay and unit changes in `tests/integration/test_trace_measures.py`.
+
 ## Delivery phases
 
 ### Phase 0 - Baseline and contracts
