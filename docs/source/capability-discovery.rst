@@ -133,6 +133,19 @@ add or rewire links list ``edge_attributes`` as required so new links
 receive weights. See :doc:`graph-support` for conditions that depend
 on your data or settings.
 
+For a costly measure, check which :ref:`approximations <trace-estimators>`
+are available before choosing a method. Effective resistance on an
+undirected network supports all four trace estimators.
+
+.. code-block:: python
+
+   import graph_tiger as tiger
+
+   graph = tiger.load_graph("karate")
+   info = tiger.get_measures(graph, details=True)["effective_resistance"]
+   print(info["approximations"])
+   assert info["relative_error_bound"] and info["sampling_error"]
+
 For attacks and defenses, ``parameter_locations`` shows which functions
 accept each option. For example, ``budget_rule`` determines how a
 timeline attack counts blocked attempts. New link attributes belong

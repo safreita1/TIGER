@@ -951,12 +951,12 @@ def effective_resistance(graph, k=np.inf, source=None, target=None, **kwargs):
     """
     if source is not None or target is not None:
         kwargs.update(source=source, target=target)
+    paired = kwargs.pop('_paired_probes', False)
     graph = _measure_input(graph, 'effective_resistance', kwargs, k=k)
     if source is not None:
         value = _electrical(graph, 'effective_resistance', kwargs['edge_fields'].get('conductance'), source, target)
         return _value(value, kwargs) if value is not None else None
-    divisor = len(graph) * (len(graph) - 1) / 2 if kwargs.get('normalized') else 1
-    return estimate(graph, 'effective_resistance', k, kwargs, divisor)
+    return estimate(graph, 'effective_resistance', k, dict(kwargs, _paired_probes=paired))
 
 
 measures = {

@@ -13,6 +13,7 @@ from docutils import nodes
 from docutils.parsers.rst import Directive
 from sphinx import addnodes
 
+from graph_tiger._approximation import APPROXIMATIONS
 from graph_tiger.measures import measures
 
 
@@ -36,12 +37,12 @@ COMMON = {
     'excluded': 'Unavailable endpoint pairs to omit from candidate links.',
     'seed': 'Seed for local random draws. Reuse it with the same graph order to repeat a sample.',
     'rng': 'NumPy random stream for selection. None uses the global NumPy stream.',
-    'approximation': 'Select spectral, hutchinson, deflation or hutch++. Omit to infer the method from k and probes.',
+    'approximation': 'Omit to infer the method from k and probes.',
     'probes': 'Positive CPU probe budget. Hutch++ needs at least three and includes its sketch in this budget.',
     'rtol': 'Target relative error in the positive sum before any logarithm. Choose a value between zero and one.',
-    'confidence': 'Probability between zero and one for a sampling bound under exact matrix actions.',
+    'confidence': 'Sampling confidence under exact matrix actions. Defaults to 0.95 for random probes.',
     'diagnostics': 'Return a dictionary with value, work counts and uncertainty. Direct measure calls only.',
-    'lanczos_steps': 'Maximum Krylov dimension per probe. Increase it to check numerical accuracy.',
+    'lanczos_steps': 'Maximum Krylov dimension per probe. Defaults to 30 for random probes.',
     'source': 'Starting vertex of the route.',
     'target': 'Destination vertex of the route.',
     'step': 'Zero-based index of a stored observation.',
@@ -182,14 +183,11 @@ def keyword_defaults(module, name):
         options.update(seed=None)
     if name in ('algebraic_connectivity', 'effective_resistance', 'num_spanning_trees'):
         options.update(use_gpu=None)
-    if name in ('spectral_scaling', 'generalized_robustness_index'):
-        options.update(approximation='spectral')
-    if name in ('natural_connectivity', 'effective_resistance', 'num_spanning_trees'):
-        options.update(approximation=None, probes=None, seed=None, diagnostics=False)
-        if name != 'num_spanning_trees':
-            options.update(rtol=None, confidence=.95)
-        if name != 'effective_resistance':
-            options.update(lanczos_steps=30)
+    support = APPROXIMATIONS.get(MEASURE_KEYS.get(name))
+    if support:
+        options.update(support['defaults'])
+        if support['sampling_error']:
+            options.update(seed=None)
     if name == 'num_spanning_trees':
         options.update(root=None, direction=None)
     if name not in ('spectral_scaling', 'generalized_robustness_index'):
@@ -317,8 +315,12 @@ def parameters(module, name, signature, fields):
         text = fields.get('param ' + key) or COMMON[key]
         if key == 'kwargs' and name in SIMULATIONS:
             text = 'Optional simulation settings listed below. Pass each by name.'
-        if key == 'approximation' and name in ('spectral_scaling', 'generalized_robustness_index'):
-            text = 'Only spectral truncation with a finite k is supported when selecting a method explicitly.'
+        if key == 'approximation' and name in MEASURE_KEYS:
+            methods = APPROXIMATIONS[MEASURE_KEYS[name]]['methods']
+            if len(methods) == 1:
+                text = 'Only spectral truncation with a finite k is supported when selecting a method explicitly.'
+            else:
+                text = 'Choose ' + ', '.join(methods) + '. Omit to infer the method from k and probes.'
         if key == 'seed' and name in SIMULATIONS:
             text = 'Initial seed for independent, repeatable runs. Each reset advances the stream.'
         row = '<tr>' if default in ('required', '—') else '<tr class="has-default">'

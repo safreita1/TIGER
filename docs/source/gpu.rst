@@ -6,6 +6,10 @@ into one calculation on a large graph. On small graphs, copying the data
 to the GPU can take longer than the calculation. For many independent
 runs, try :ref:`CPU workers <worker-settings>` first.
 
+For :ref:`trace estimates <trace-estimators>`, spectral truncation can
+use the GPU. Hutchinson, deflation and Hutch++ run on the CPU. Leave
+``backend`` at its default or use ``"auto"`` for those methods.
+
 TIGER uses CuPy for spectral calculations, exact distance reductions,
 connected components, NetShield and models that update all nodes at once.
 The ``nx-cugraph`` NetworkX backend handles some centrality and clustering

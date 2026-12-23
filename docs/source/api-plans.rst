@@ -615,6 +615,17 @@ To optimize an estimated score directly, use the same
 A probe screen only chooses the shortlist for exact scoring. A sampled
 objective uses the estimator to compare the candidates themselves.
 
+With the default ``verify="direct"``, an exhaustive search can establish
+``estimated_optimal`` for the estimated objective. It leaves ``optimal``
+false. For a spectral or probe objective, set
+``numerics={"verify": "exact", "keep": 5}`` to :ref:`check finalists
+<verify-estimates>`. Five is the default shortlist size. The baseline,
+``after`` and replay use the full score. The original settings are in
+``metadata["estimate_options"]``. Counts of ``verified`` and ``screened_out``
+exclude the baseline. Each second evaluation counts toward
+``max_evaluations``. Use exact floors on other measures. Do not combine
+this option with another screen or a low-rank update.
+
 Using too few eigenvalues can underestimate effective resistance. On a
 connected graph with unit or positive conductances, use
 ``resistance_bounds(graph, k=16, rtol=0.01)`` from ``graph_tiger.indices``

@@ -55,6 +55,36 @@ On the 80-site graph, retaining five modes for resistance gave about
 forty sources on this draw. Repeat over several seeds before deciding
 how many sources are enough.
 
+.. _trace-comparison:
+
+Compare estimates across networks
+---------------------------------
+
+The same number of eigenvalues can capture different fractions of a
+network's effective resistance. A path, ring and rectangular grid each
+have 48 nodes here. For each graph, compare all four :ref:`trace
+estimators <trace-estimators>` with the full score. The bars show the
+mean absolute percentage error across 24 seeds.
+
+.. figure:: _static/lessons/trace-errors.png
+   :alt: At 12 modes spectral truncation misses 5 percent on the path and 32 percent on the grid. Deflation stays below 2 percent on all three.
+
+   Spectral truncation keeps 12 or 36 modes, including zero. Each
+   random method gets 12 or 36 matrix actions. Deflation also computes
+   five modes. The script reports elapsed time separately because a
+   mode and a probe have different costs.
+
+With 12 modes, truncation misses about 5% on the path and 32% on the
+grid. With 12 probes, deflation stays below 2% on all three. At 36
+probes Hutch++ has the smallest mean error on the path and ring.
+To compare timings on your machine, install the visualization
+dependencies and run ``python trace_study.py`` from the tutorial folder.
+
+:download:`Download trace_study.py <../../examples/trace_study.py>`
+
+.. literalinclude:: ../../examples/trace_study.py
+   :language: python
+
 .. _plan-12:
 
 .. _screen-a-large-candidate-pool:

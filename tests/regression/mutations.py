@@ -13,7 +13,16 @@ from tempfile import TemporaryDirectory
 DECISIONS = 'integration/test_decision_equivalence.py::test_'
 PRECISION = 'integration/test_decision_precision.py::test_'
 BOUNDARIES = 'integration/test_decision_boundaries.py::test_'
+APPROXIMATION = 'accuracy/test_approximation.py::test_'
 CHANGES = [
+    ('_approximation', 'while count and abs(values[count]', 'while False and abs(values[count]',
+     APPROXIMATION + 'tied_modes'),
+    ('_approximation', "if not result.get('step_limit_reached'):", 'if True:', APPROXIMATION + 'sampling_limits'),
+    ('_approximation', 'padding = 0', 'padding = graph.size()', APPROXIMATION + 'common_probes'),
+    ('_approximation', 'z = z - basis @ (basis.T @ z)', 'z = z',
+     'integration/test_trace_measures.py::test_dense_trace_references'),
+    ('optimization', "if verify == 'exact' and metadata['screened_out']:", 'if False:',
+     APPROXIMATION + 'verified_decisions'),
     ('_direction', 'sum(exact_number(w) for edges', 'sum(w for edges', BOUNDARIES + 'strength_ties'),
     ('_edge_fields', 'data[distance] = exact_number(data[distance])', 'data[distance] = data[distance]',
      BOUNDARIES + 'route_ties'),

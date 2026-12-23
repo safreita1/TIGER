@@ -106,7 +106,7 @@ for that technique. A dash marks combinations outside this comparison.
    * - `Resistance between two nodes <api-measures.html#api-measures-effective_resistance>`_
      -
      - *Book only*
-     - Score
+     - Pair helper only
      -
    * - `Number of spanning trees <laplacian.html#number-spanning-trees>`_
      -
@@ -496,20 +496,29 @@ for four of the five ohms. Deflation estimates the remaining one ohm.
 The older ``resistance_estimates`` helper counts positive modes directly,
 so its equivalent setting is ``modes=2``.
 
-Comparing methods at the same cost
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+If the requested rank would split a repeated eigenvalue, deflation
+leaves all the tied modes for the random probes. This keeps the result
+independent of which eigenvectors the solver happens to return. Check
+``report["k"]`` for the number actually retained.
+
+Comparing probe budgets
+~~~~~~~~~~~~~~~~~~~~~~~
 
 A probe budget counts matrix actions. Hutchinson uses the entire budget
-for samples. With 30 probes and at least ten nodes, Hutch++ spends ten
+for samples. With 30 probes and more than ten nodes, Hutch++ spends ten
 finding a subspace, ten measuring its contribution and ten on residual
 samples. In general the sketch uses the smaller of the node count and
 one third of the budget rounded down. The minimum budget is three.
 Each random method defaults to 30 probes when selected by name.
+If the Hutch++ sketch or the requested deflation rank spans all nodes,
+TIGER computes the full score directly. In this case ``exact`` is true
+and ``probes`` is zero.
 
 Deflation also needs eigenpairs. Hutch++ needs space to store and
 orthogonalize its sketch. Compare elapsed time as well as probe counts.
 Use a fixed graph and vary the seed to check how often an estimate
-changes a decision. Recheck close choices with the exact measure.
+changes a decision. The :ref:`resistance comparison <trace-comparison>`
+shows how accuracy varies across networks at two budgets.
 
 Accuracy and uncertainty
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -548,7 +557,9 @@ residual conditional on the captured subspace.
 
 Use either ``probes`` or ``rtol`` for a random method. Both ``rtol`` and
 ``confidence`` lie strictly between zero and one. Confidence defaults to
-0.95. With automatic budgeting, Hutch++ adds two matrix actions per
+0.95. If a fixed budget is too small for a bound below one, the
+estimate is still available and the bound is ``None``. With automatic
+budgeting, Hutch++ adds two matrix actions per
 sketch column to the required residual sample count. The sketch width
 is the square root of that count rounded up, capped at the graph order.
 
@@ -572,13 +583,36 @@ the same seed. Increasing the number of probes reduces sampling noise
 but cannot correct an inaccurate matrix action. Neither the standard
 error nor the probability bound includes numerical error.
 
+The :ref:`diagnostics <trace-fields>` separate these two sources of
+error. For example, with just one Lanczos step, a probe can give a
+poor estimate even if the sampling budget is large.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.complete_graph(10)
+   for steps in (1, 10):
+       report = tiger.measure(graph, "natural_connectivity", probes=100,
+                              lanczos_steps=steps, seed=7, diagnostics=True)
+       print(steps, report["step_limit_reached"], report["relative_error_bound"])
+
+With one step the solver stops early. TIGER keeps the conditional
+``sampling_error_bound`` but withholds ``relative_error_bound``.
+With ten steps the solver finishes and the bound applies to the
+exponential sum. A small sampling error alone cannot establish that
+the numerical calculation has converged.
+
 Using estimates in experiments
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Experiments need a scalar score, so use ``diagnostics=True`` only on a
 direct measure call. Set the seed on the experiment. With
 ``trial_seed=7``, a single observation uses the same random stream as
-a direct call with ``seed=7``.
+a direct call with ``seed=7``. For an attack, defense or cascade,
+pass the same settings under ``measure_options`` and select the score
+with ``robust_measure``. For a timeline, pass the mapping in ``metrics``.
 
 .. code-block:: python
 
@@ -594,17 +628,50 @@ a direct call with ``seed=7``.
    exact = tiger.evaluate(graph, plan, metrics={name: {}})
    print(plan["after"], exact.scores[name])
 
-For an attack, defense or cascade that records a graph score, pass
-``robust_measure=name`` and ``measure_options=options``. A timeline
-uses the same mapping in ``metrics``. Probes run on the CPU. Direct
-pair resistance and directed rooted trees use their existing exact
-solvers. For several candidate links, the following helper shares the
-work across all pairs.
+With fixed node order and seed, adding a link keeps the same random
+signs on the nodes. This helps isolate the effect of the edit. A change
+in node order can assign those signs to different nodes. The paired
+``resistance_estimates`` helper below and earlier saved plans retain
+their original random streams.
+
+.. _verify-estimates:
+
+Checking a shortlist with the full measure
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Recomputing the winning score only checks one decision. To let the full
+measure choose between several promising edits, set ``verify="exact"``.
+Here the path has 21 missing links. The search estimates the score of
+each addition and checks the best three with the full measure.
+
+.. code-block:: python
+
+   import networkx as nx
+   import graph_tiger as tiger
+
+   graph = nx.path_graph(8)
+   name = "effective_resistance"
+   plan = tiger.optimize(graph, "add_edge", 1, minimize={name: {"probes": 12}},
+                         method="joint", spend="exact", seed=7,
+                         numerics={"verify": "exact", "keep": 3})
+   info = plan["metadata"]
+   assert info["verified"] == 3 and info["screened_out"] == 18
+   assert not info["optimal"]
+   assert abs(tiger.evaluate(graph, plan).scores[name] - plan["after"]) < 1e-9
+
+Both the original and selected networks now have full scores. Any of
+the other 18 additions could still be better. Set ``keep=21`` to check
+all of them. See :doc:`search-methods` for how the shortlist changes
+with the search method.
 
 Estimating several link gains
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-On the same ring, ``modes=2`` keeps the two lowest **nonzero** modes.
+Direct pair resistance and directed rooted trees use exact solvers.
+To estimate resistance for many pairs on one undirected graph,
+``resistance_estimates`` shares the work across the candidate links.
+
+On the four-node ring, ``modes=2`` keeps the two lowest **nonzero** modes.
 That covers the same four ohms as ``k=3`` above. Use 32 probes for the
 remainder. Passing ``[(0, 2)]`` also estimates the effect of adding a
 diagonal between opposite nodes.

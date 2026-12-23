@@ -26,6 +26,10 @@ For example, a first-order screen predicts the gain from each link
 using the current eigenvectors. :ref:`Random probes <resistance-probes>`
 estimate resistance by testing the response to many random inputs.
 
+* To compare candidates with a :ref:`trace estimate <trace-estimators>`
+  and check the best five with the full measure, set
+  ``numerics={'verify': 'exact', 'keep': 5}``. This also works with
+  scenarios. See :ref:`the shortlist example <verify-estimates>`.
 * To check the five most promising first-order predictions directly,
   set ``numerics={'screen': {'method': 'first_order', 'keep': 5}}``.
 * To rank links with 32 probes and score five finalists with a
@@ -33,7 +37,7 @@ estimate resistance by testing the response to many random inputs.
   'probes': 32, 'keep': 5}, 'update': 'low_rank'}``.
 
 The :ref:`search table <search-combinations>` lists the supported
-objectives. These screens and updates require a search without
+objectives. The first-order and probe screens and low-rank updates require a search without
 scenarios. To test the selected plan under outages, pass it to
 ``evaluate`` with the outage scenarios.
 

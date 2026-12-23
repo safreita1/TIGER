@@ -8,14 +8,47 @@ import numpy as np
 from scipy.linalg import eigh_tridiagonal
 from scipy.special import logsumexp
 
-from graph_tiger._validation import check_seed
+from graph_tiger._validation import check_seed, native_number
 from graph_tiger.indices import _electrical, _grounded_solver, _low_modes
 from graph_tiger.utils import (_natural_connectivity, _sparse_matrix, get_adjacency_spectrum,
                                get_laplacian, get_laplacian_spectrum)
 
 
-TRACE_OPTIONS = {'approximation', 'probes', 'rtol', 'confidence', 'diagnostics', 'lanczos_steps'}
-TRACE_MEASURES = {'natural_connectivity', 'effective_resistance', 'number_spanning_trees'}
+_SPECTRAL = ('spectral',)
+_TRACE = _SPECTRAL + ('hutchinson', 'deflation', 'hutch++')
+
+
+def _support(methods, bound=False, lanczos=False):
+    defaults = dict(approximation=None)
+    if methods == _TRACE:
+        defaults.update(probes=None, diagnostics=False)
+        if bound:
+            defaults.update(rtol=None, confidence=None)
+        if lanczos:
+            defaults.update(lanczos_steps=None)
+    return dict(methods=methods, defaults=defaults, relative_error_bound=bound,
+                sampling_error=methods == _TRACE)
+
+
+APPROXIMATIONS = {
+    'natural_connectivity': _support(_TRACE, bound=True, lanczos=True),
+    'effective_resistance': _support(_TRACE, bound=True),
+    'number_spanning_trees': _support(_TRACE, lanczos=True),
+    'spectral_scaling': _support(_SPECTRAL),
+    'generalized_robustness_index': _support(_SPECTRAL),
+}
+TRACE_OPTIONS = set().union(*(entry['defaults'] for entry in APPROXIMATIONS.values()))
+
+
+def clean_options(name, options):
+    """Treat explicit optional defaults like omitted keywords before inferring a method."""
+    if name not in APPROXIMATIONS:
+        return options
+    defaults = APPROXIMATIONS[name]['defaults']
+    if name == 'number_spanning_trees':
+        defaults = dict(defaults, root=None, direction=None)
+    return {key: value for key, value in options.items()
+            if key not in defaults or native_number(value) is not defaults[key]}
 
 
 def _method(k, options):
@@ -33,9 +66,9 @@ def validate_approximation(name, options, directed, backend):
     trees = name == 'number_spanning_trees'
     if directed or 'source' in options or 'target' in options:
         raise ValueError('trace approximation requires an undirected graph score')
-    if 'approximation' in options and (not isinstance(selected, str) or selected not in (
-            'spectral', 'hutchinson', 'deflation', 'hutch++')):
-        raise ValueError('choose spectral, hutchinson, deflation or hutch++')
+    methods = APPROXIMATIONS[name]['methods']
+    if 'approximation' in options and (not isinstance(selected, str) or selected not in methods):
+        raise ValueError(f'choose one of {", ".join(methods)}')
     for key in ('rtol', 'confidence'):
         if key in options:
             value = options[key]
@@ -113,7 +146,7 @@ def _trace(apply, n, rng, probes, sketch=0, basis=None, known=0., padding=0):
     mean = squares = 0.
     for start in range(0, probes, batch):
         count = min(batch, probes - start)
-        # Keep the paired vertex/edge stream of resistance_estimates for the same seed.
+        # Only older saved resistance plans interleaved vertex and edge signs.
         z = rng.choice([-1., 1.], (count, n + padding))[:, :n].T
         if basis is not None:
             z = z - basis @ (basis.T @ z)
@@ -158,10 +191,13 @@ def _spectral(graph, name, k, options, result):
                 bound = math.exp(tail - np.logaddexp(tail, logsumexp(values[:k])))
             result['error_target'] = 'exponential_sum'
         elif name == 'effective_resistance':
-            value = n * np.sum(1 / values[1:k])
+            # Form ratios first. The sum can overflow even when its mean is representable.
+            scale = values[1] if len(values) > 1 else 1.
+            known = np.sum(scale / values[1:k])
+            value = known * _resistance_factor(n, options) / scale
             if remaining:
-                tail = n * remaining / values[k]
-                bound = tail / (value + tail)
+                tail = remaining * (scale / values[k])
+                bound = tail / (known + tail)
         else:
             if options.get('log'):
                 unit = options.get('weight_unit', 1.)
@@ -191,19 +227,39 @@ def _budget(selected, options, n):
     return samples, sketch
 
 
+def _resistance_factor(n, options):
+    return 2 / (n - 1) if options.get('normalized') else n
+
+
+def _deflate(graph, name, rank, options, seed, lap, result):
+    # A prefix that splits a repeated eigenvalue depends on the solver's
+    # arbitrary choice of basis. Leave that entire eigenspace to the probes.
+    adjacency = lap is None
+    count = rank if adjacency else rank - 1
+    if adjacency:
+        values, basis = _spectrum(graph, name, count + 1, options, vectors=True)
+        scale = abs(values[0])
+    else:
+        values, basis = _low_modes(lap, count + 1, seed)
+        scale = 2.  # Laplacian scaled by maximum degree
+    tolerance = 64 * np.finfo(float).eps * len(graph) * scale
+    while count and abs(values[count] - values[count - 1]) <= tolerance:
+        count -= 1
+    result['k'] = count + int(not adjacency)
+    return values[:count], basis[:, :count]
+
+
 def _probes(graph, name, k, options, result):
     n, selected = len(graph), result['approximation']
     samples, sketch = _budget(selected, options, n)
     result.update(probes=samples + 2 * sketch, samples=samples, sketch_rank=sketch)
     trees = name == 'number_spanning_trees'
     adjacency = name == 'natural_connectivity'
-    if not trees:
+    if APPROXIMATIONS[name]['relative_error_bound']:
         confidence = float(options.get('confidence', .95))
         bound = math.sqrt(6 * math.log(2 / (1 - confidence)) / samples)
         if bound < 1:
-            result.update(confidence=confidence, relative_error_bound=bound)
-        elif 'confidence' in options:
-            raise ValueError('too few probes for a relative error bound below one at this confidence')
+            result.update(sampling_confidence=confidence, sampling_error_bound=bound)
 
     # Scale before applying matrix functions. Reverse the scale in the reported units.
     offset = known = 0.
@@ -211,16 +267,13 @@ def _probes(graph, name, k, options, result):
     padding = 0
     basis = None
     seed = check_seed(options.get('seed'))
-    if selected == 'deflation':
-        rank = min(n, int(k))
-        result['k'] = rank
-        if adjacency:
-            values, basis = _spectrum(graph, name, rank, options, vectors=True)
     if adjacency:
+        if selected == 'deflation':
+            values, basis = _deflate(graph, name, int(k), options, seed, None, result)
         result['error_target'] = 'exponential_sum'
         matrix = _sparse_matrix(graph, options['edge_fields'].get('strength'))
         if np.max(matrix.sum(axis=1)) > 300:
-            offset = values[0] if basis is not None else _spectrum(graph, name, 1, options)[0][0]
+            offset = values[0] if result['k'] else _spectrum(graph, name, 1, options)[0][0]
         if basis is not None:
             known = np.exp(values - offset).sum()
     else:
@@ -228,15 +281,15 @@ def _probes(graph, name, k, options, result):
         scale = float(lap.diagonal().max())
         lap.data /= scale
         if selected == 'deflation':
-            values, basis = _low_modes(lap, rank - 1, seed)
+            values, basis = _deflate(graph, name, int(k), options, seed, lap, result)
         if trees:
             offset = (n - 1) * (math.log(scale) - math.log(options.get('weight_unit', 1.))) - math.log(n)
             if basis is not None:
                 known = np.log(values).sum()
         else:
-            factor = n / scale
+            factor = _resistance_factor(n, options)
             apply = _grounded_solver(lap)
-            if not sketch:
+            if options.get('_paired_probes') and not sketch:
                 padding = graph.size()
             if basis is not None:
                 known = np.sum(1 / values)
@@ -260,6 +313,12 @@ def _probes(graph, name, k, options, result):
         factor = 1 / trace
     else:
         value = factor * trace + offset
+        if not trees:
+            value /= scale
+            factor /= scale
+    if not result.get('step_limit_reached'):
+        result.update(relative_error_bound=result['sampling_error_bound'],
+                      confidence=result['sampling_confidence'])
     if sd is not None:
         result.update(standard_deviation=sd * factor, standard_error=sd * factor / math.sqrt(samples))
     return value
@@ -268,10 +327,19 @@ def _probes(graph, name, k, options, result):
 def estimate(graph, name, k, options, divisor=1.):
     """Apply the measure's units to both the score and its sampling uncertainty."""
     n = len(graph)
+    options = clean_options(name, options)
     selected = _method(k, options)
     result = dict(approximation=selected, k=0, probes=0, samples=0, sketch_rank=0,
                   standard_deviation=None, standard_error=None, confidence=None,
-                  relative_error_bound=None, error_target='value')
+                  relative_error_bound=None, sampling_error_bound=None, sampling_confidence=None,
+                  error_target='value')
+    # A full subspace leaves no residual to sample. Use the stable exact
+    # calculation, including its treatment of small weights and log counts.
+    if n and ((selected == 'deflation' and k >= n) or
+              (selected == 'hutch++' and _budget(selected, options, n)[1] == n)):
+        selected = 'exact'
+        k = n
+        result.update(k=n, standard_deviation=0., standard_error=0., relative_error_bound=0.)
     if name == 'effective_resistance' and n <= 1:
         value = None if options.get('normalized') else 0.
     elif name == 'number_spanning_trees' and n <= 1:
@@ -294,6 +362,9 @@ def estimate(graph, name, k, options, divisor=1.):
             value = round(value, 2)
     if not options.get('diagnostics'):
         return value
+    if value is None or not math.isfinite(value):
+        result.update(relative_error_bound=None, confidence=None)
+    result['exact'] = result['probes'] == 0 and result['k'] in (0, n)
     result['value'] = value
     for key in ('standard_deviation', 'standard_error'):
         if result[key] is not None:

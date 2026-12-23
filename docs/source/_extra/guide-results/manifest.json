@@ -48,6 +48,7 @@
     "examples/snapshots.py": "b7457b7ee0f881ec52a42f92dddf4f0d2d4b1db6430dbe6cc237b544d2bc4934",
     "examples/spectra.py": "f92fa206e49716de9c5beacff9674adadc226b4e903c22468a5229f1d484e981",
     "examples/sweep.py": "4e5b68269e9093a7257e8f308484434a3a34c052fbba1036ea2642475a822a88",
+    "examples/trace_study.py": "6c9aac61fc352df8771db28c83e28d632068bda7fd4bc3c8e3d1d95138a04d94",
     "examples/weighted_routes.py": "0e66cdbdc17f7c6cebd4cf795148dc2cf04712f0ac4f898375b385829a5724c8",
     "guide-results/run-cascade-guide-networks.py": "74faa4a9b5a27dc7e16352ca451f3a1566ddcf9566e362938408d84ac4e2ef30",
     "guide-results/run-extended-studies.py": "b1045dd5091e1d7352443064b5139518a0f9a115ddb1698b85ebccf373a38111",
@@ -57,7 +58,7 @@
     "guide-results/run-visualization-gallery.py": "9734c2554e427d2130134fa20f3f5b496cb7457eae78fa4d37665dcb33844331",
     "guide-results/run_guide_bootstrap.py": "0bc16e29a55b7dfb9ee84ea44cb5c5c72e77729f7bae4ca4eac0ee585c56b08f",
     "plan_figures.py": "ee5267d2e902b0e1add2b3f750e17a3b60efb5cd96277b53b1907c4464b0a676",
-    "reproduce.py": "e869adef851193f3ba0f245ddd335624de2b07dc593d4961159c8261338ee1a8",
+    "reproduce.py": "f63c3c48e1bd08a944c2959494fd3294fb7a7a48668144099ef014689d8f7901",
     "study-results/studies.py": "f3c5b410942bccceb1ea6b3c97944b960976788291202b09e58537a768873fc1"
   },
   "outputs": {
@@ -267,6 +268,7 @@
     "lessons/sweep.png": "d8b804d1c4dc45cf3055f3f017eca5736744cba181157ad3e5650fb139b18796",
     "lessons/team-links.svg": "7899275d593bb9d361516ba40ad86a4c71630d926d13d60771530f7deaf351ec",
     "lessons/through-trips.svg": "f81b19e924ac12730663ab46a104df6f96134cd137d758e0bae0ec3a82ff98a5",
+    "lessons/trace-errors.png": "4169191cf0c16b5a48921f61dee3b6c20cdb021ee587dd727baa5c88b1a1a154",
     "lessons/trains.svg": "445320efe91dd86bf9787321da37fa86dee33b412e73ccbc7ae92080dbb12841",
     "lessons/travel-times.png": "8530bb5145c7839d4dd632cc952107043ef245979287245bfe5f4da685c907ad"
   },

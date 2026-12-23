@@ -8,7 +8,7 @@ from numbers import Integral, Real
 import networkx as nx
 import numpy as np
 
-from graph_tiger._approximation import TRACE_MEASURES, TRACE_OPTIONS, validate_approximation
+from graph_tiger._approximation import APPROXIMATIONS, TRACE_OPTIONS, clean_options, validate_approximation
 from graph_tiger._direction import check_direction, components
 from graph_tiger._validation import _Ratio, check_bool, exact_number, native_number
 from graph_tiger._edge_fields import distance_scale, require_undirected
@@ -150,14 +150,8 @@ def _parameters(name, kind=None):
     allowed = {key.lstrip('*') for key in _OPTIONS.get(name, '').split()}
     if name in measures:
         allowed.update(_CORE)
-    if name in TRACE_MEASURES:
-        allowed.update(TRACE_OPTIONS)
-        if name == 'effective_resistance':
-            allowed.discard('lanczos_steps')
-        if name == 'number_spanning_trees':
-            allowed.difference_update(('rtol', 'confidence'))
-    if name in ('spectral_scaling', 'generalized_robustness_index'):
-        allowed.add('approximation')
+    if name in APPROXIMATIONS:
+        allowed.update(APPROXIMATIONS[name]['defaults'])
     if name == 'edge_score':
         if kind not in (None, 'degree', 'product', 'sum', 'min', 'max', 'betweenness'):
             raise ValueError('unknown edge score')
@@ -221,6 +215,10 @@ def measure_details(label, directed=False, fields=None, selected=None):
             parameters.difference_update(TRACE_OPTIONS)
         if not fields or 'conductance' not in fields:
             parameters.discard('weight_unit')
+    if name in APPROXIMATIONS and 'approximation' in parameters:
+        support = APPROXIMATIONS[name]
+        info.update(approximations=support['methods'], relative_error_bound=support['relative_error_bound'],
+                    sampling_error=support['sampling_error'])
     info['parameters'] = tuple(sorted(parameters))
     return info
 
@@ -324,6 +322,7 @@ def _arguments(name, options, label, target):
 def validate(graph, label, options, fields, backend, target=None):
     """Resolve and validate the requested measure without computing its score."""
     name, options = resolve(label, options)
+    options = clean_options(name, options)
     # Node identifiers can be numbers too. Only convert calculation settings.
     if any(key in _NUMERIC for key in options):
         options = {k: native_number(v) if k in _NUMERIC else v for k, v in options.items()}
@@ -394,11 +393,8 @@ def validate(graph, label, options, fields, backend, target=None):
     if pair and (options.get('source') is None or options.get('target') is None):
         raise ValueError('pair resistance requires both source and target')
     logged = options.get('log', False)
-    if name in TRACE_MEASURES and TRACE_OPTIONS.intersection(options):
+    if name in APPROXIMATIONS and TRACE_OPTIONS.intersection(options):
         validate_approximation(name, options, graph.is_directed(), backend)
-    if name in ('spectral_scaling', 'generalized_robustness_index') and 'approximation' in options:
-        if options['approximation'] != 'spectral' or options.get('k', math.inf) == math.inf:
-            raise ValueError('spectral scaling and robustness index support spectral truncation with k')
     if pair and options.get('k', math.inf) != math.inf:
         raise ValueError('pair resistance requires an exact calculation without k')
     if logged and options.get('k', math.inf) != math.inf and not {'approximation', 'probes'}.intersection(options):

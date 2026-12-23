@@ -236,6 +236,8 @@ measure option you supply. For example, omit ``k`` for ``reachable_pairs``
 because it never samples sources. The older ``run_measure`` interface
 still accepts its positional defaults for every measure.
 
+.. _trace-fields:
+
 Trace estimates
 ~~~~~~~~~~~~~~~
 
@@ -250,15 +252,19 @@ A direct call with ``diagnostics=True`` returns the following fields.
    * - Field
      - Meaning
    * - ``value``, ``approximation``
-     - Score in the requested units and method used. Use ``tiger.measure`` or ``raw=True`` to preserve precision.
+     - Score in the requested units and method selected. Use ``tiger.measure`` or ``raw=True`` to preserve precision.
+   * - ``exact``
+     - True for a full calculation, including when the requested subspace spans the graph.
    * - ``k``, ``probes``
      - Retained spectral modes and total probe budget used.
    * - ``samples``, ``sketch_rank``
      - Independent residual samples and Hutch++ sketch columns.
    * - ``standard_deviation``, ``standard_error``
-     - Sample spread and uncertainty of the mean in score units. Both are ``None`` with fewer than two samples.
+     - Sample spread and uncertainty of the mean in score units. One sample gives ``None``. A full-rank fallback has zero sampling error.
    * - ``relative_error_bound``, ``error_target``, ``confidence``
      - Bound on ``value`` or the ``exponential_sum`` before taking logs. A deterministic bound needs no confidence level. An unavailable bound is ``None``.
+   * - ``sampling_error_bound``, ``sampling_confidence``
+     - Sampling bound and confidence assuming exact matrix actions. If a Lanczos step limit interrupts the calculation, the main bound and confidence are withheld.
    * - ``lanczos_steps``, ``max_steps_used``, ``step_limit_reached``
      - For Lanczos calculations, the step cap, longest iteration and whether any probe reached the cap with a residual.
 

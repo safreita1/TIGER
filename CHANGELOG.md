@@ -9,6 +9,9 @@ below before comparing results with 0.8.0.
 
 ### Experiment API
 
+* Discover supported spectral and probe methods with `get_measures(details=True)`. Use `numerics={"verify": "exact", "keep": 5}` to rescore finalists. Searches distinguish estimated from exact optimality.
+* Keep vertex probes consistent across edge edits. Earlier plans and paired link estimates retain their streams. Deflation respects tied modes, full-rank requests use exact scores, and diagnostics separate sampling uncertainty from a Lanczos step limit.
+
 * Estimate natural connectivity, effective resistance and log spanning-tree counts with Hutchinson, spectral deflation or Hutch++. Inspect sampling uncertainty, spectral tail bounds and Lanczos work on direct calls. Existing exact defaults and partial spectra remain available.
 
 * Preserve ties in weighted degree rankings and route selection. Validate exact weight bounds before scaling and compare count-based floors before rounding.

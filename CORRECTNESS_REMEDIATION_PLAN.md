@@ -123,6 +123,10 @@ Keep exact defaults and the original graph order. Check spectral tails, random p
 deflation, Hutch++ and Lanczos matrix functions against independent dense references.
 Exercise score replay and unit changes in `tests/integration/test_trace_measures.py`.
 
+Check discovery, tied modes, full-rank scores, paired replay, calibrated sampling errors
+and exact finalist selection in `tests/accuracy/test_approximation.py`. Require both trace
+suites in the scientific report and test deliberate estimator defects in isolation.
+
 ## Delivery phases
 
 ### Phase 0 - Baseline and contracts

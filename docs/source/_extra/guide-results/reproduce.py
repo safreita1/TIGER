@@ -52,7 +52,7 @@ def record():
         for path in sorted(Path(folder).glob('*.*')):
             if folder == 'lessons':
                 if path.suffix != '.svg' and path.name not in {
-                        'ensembles.png', 'footprint.png', 'recovery.png', 'sweep.png', 'travel-times.png'}:
+                        'ensembles.png', 'footprint.png', 'recovery.png', 'sweep.png', 'trace-errors.png', 'travel-times.png'}:
                     continue
             elif path.suffix not in {'.svg', '.csv', '.pdf', '.gif', '.json'}:
                 continue

@@ -1195,6 +1195,9 @@ def _evaluate(graph, plan, metrics, scenarios, aggregate, at, connectivity, disc
         if metric in COMPONENT_SCORES and 'connectivity_kind' not in options:
             options = dict(options, connectivity_kind=connectivity_kind)
         key, settings = prepare(graph, metric, options, fields, backend, graph, timeout)
+        if (key == 'effective_resistance' and 'reference' in metadata and 'probe_stream' not in metadata
+                and name in (inherited or {}) and measure_options[name] == inherited[name]):
+            settings = dict(settings, _paired_probes=True)
         prepared[name] = key, settings, timeout
     if not metrics:
         raise ValueError('supply at least one metric')

@@ -202,6 +202,18 @@ comparisons that the weekly job checks at decision boundaries.
 
    python -m tests.regression.mutations
 
+Checking approximate scores and decisions
+------------------------------------------
+
+The trace tests compare scores to dense matrix calculations, check
+sampling error against repeated trials, and replay the chosen edits.
+They also cover repeated eigenvalues, changing edge sets and exhausted
+Lanczos budgets. Run them together from a checkout.
+
+.. code-block:: console
+
+   python -m pytest tests/accuracy/test_approximation.py tests/integration/test_trace_measures.py
+
 Checking the documentation
 --------------------------
 

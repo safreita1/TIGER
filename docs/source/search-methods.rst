@@ -103,6 +103,11 @@ objectives support each technique.
      - Up to 2,000 nodes. Set positive ``keep``. For the normalized gap,
        the estimate accounts for changes in both the gap and the leading
        eigenvalue. Ambiguous eigenspaces can lead to a full candidate scan.
+   * - ``verify="exact"``
+     - Recompute a :ref:`shortlist <verify-estimates>` with the full measure
+       after ranking by a spectral or probe estimate
+     - ``keep`` applies per greedy step, initial ranking or joint search
+       layer. A discarded candidate precludes a claim of exact optimality.
    * - ``probes`` screen
      - Greedy edge additions on a connected CPU graph for effective
        resistance, spanning trees or log spanning trees

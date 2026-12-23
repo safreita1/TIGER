@@ -71,7 +71,11 @@ def evidence(family, name):
     matrix = 'tests.accuracy.test_graph_support.test_capability_matrix'
     process = 'tests.integration.test_interface_consistency.test_process_metric'
     if family == 'metric':
-        return ['tests.accuracy.test_representation_matrix.test_discovered_measures', matrix]
+        checks = ['tests.accuracy.test_representation_matrix.test_discovered_measures', matrix]
+        if name in ('natural_connectivity', 'number_spanning_trees', 'effective_resistance'):
+            checks.extend(['tests.integration.test_trace_measures.test_dense_trace_references',
+                           'tests.accuracy.test_approximation.test_experiment_decisions'])
+        return checks
     if family in ('attack', 'defense'):
         return ['tests.accuracy.test_interactions.test_discovered_policies', matrix]
     if family == 'generator':
@@ -112,6 +116,12 @@ def report(filename, destination):
         'accuracy.test_properties': 'test_generated_properties test_state_sequences test_failure_replay test_invalid_sequences',
         'accuracy.test_search_matrix': 'test_search_and_replay_matrix',
         'accuracy.test_spectral_estimates': 'test_probe_formulas',
+        'accuracy.test_approximation': ('test_discovery test_tied_modes test_full_rank_and_units '
+                                        'test_common_probes test_sampling_limits test_verified_decisions '
+                                        'test_calibration test_experiment_decisions test_verification_options'),
+        'integration.test_trace_measures': ('test_resistance_trace test_triangle_example test_dense_trace_references '
+                                            'test_spectral_bounds test_approximation_replay test_trace_boundaries '
+                                            'test_trace_units_and_convergence test_approximate_search_uses_measured_scores'),
         'integration.test_decision_boundaries': ('test_strength_ties test_route_ties test_distinct_routes '
                                                  'test_fraction_boundaries test_degree_vectors test_exact_bounds '
                                                  'test_local_overload'),

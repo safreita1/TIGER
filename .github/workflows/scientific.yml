@@ -197,6 +197,7 @@ jobs:
           python -m pytest tests/accuracy tests/experiments tests/performance
           tests/integration/test_decision_boundaries.py
           tests/integration/test_decision_equivalence.py
+          tests/integration/test_trace_measures.py
           tests/integration/test_replay_properties.py
           tests/integration/test_interface_consistency.py::test_process_metric
           tests/integration/test_lateral_timelines.py::test_trials_and_standalone_agree

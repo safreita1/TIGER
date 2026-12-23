@@ -17,7 +17,12 @@ def test_resistance_trace():
         if modes:
             settings['k'] = modes + 1
         result = tiger.measure(graph, 'effective_resistance', diagnostics=True, **settings)
-        assert np.isclose(result['value'], reference['total'])
+        # Pre-registry plans used the paired vertex/edge stream, even for a total alone.
+        options = {key: value for key, value in settings.items() if key != 'seed'}
+        plan = tiger.optimize(graph, 'add_edge', 0, minimize={'score': dict(measure='effective_resistance',
+                                                                           **options)}, seed=7)
+        del plan['metadata']['probe_stream']
+        assert np.isclose(tiger.evaluate(graph, plan, trial_seed=7).scores['score'], reference['total'])
         assert result['approximation'] == ('deflation' if modes else 'hutchinson')
         if modes == 6:
             assert np.isclose(result['value'], 7 * np.trace(inverse))
@@ -89,8 +94,7 @@ def test_dense_trace_references():
                 sketch = matrix @ rng.choice([-1., 1.], (n, 4))
                 assert np.linalg.matrix_rank(sketch) == 4
                 projector -= sketch @ np.linalg.pinv(sketch)
-            width = n + graph.size() if name == 'effective_resistance' and method != 'hutch++' else n
-            signs = rng.choice([-1., 1.], (samples, width))[:, :n]
+            signs = rng.choice([-1., 1.], (samples, n))
             captured = np.trace(matrix @ (np.eye(n) - projector))
             values = captured + np.diag(signs @ projector @ matrix @ projector @ signs.T)
             mean, sd = values.mean(), values.std(ddof=1)
@@ -167,7 +171,7 @@ def test_trace_boundaries():
                     dict(approximation='hutchinson', k=2), dict(approximation='spectral'),
                     dict(approximation='spectral', probes=30, k=2), dict(probes=30, rtol=.1),
                     dict(confidence=.5), dict(rtol=np.nan), dict(confidence=1, probes=10),
-                    dict(probes=1, confidence=.95), dict(rtol=False), dict(k=1, probes=3),
+                    dict(probes=1, confidence=0), dict(rtol=False), dict(k=1, probes=3),
                     dict(lanczos_steps=3, probes=4), dict(probes=1, source=1, target=2)]:
         with np.testing.assert_raises((ValueError, TypeError)):
             tiger.measure(graph, name, **options)
@@ -194,7 +198,7 @@ def test_trace_boundaries():
             result = tiger.measure(empty, key, diagnostics=True, probes=8, seed=5, **options)
             assert result['value'] == expected
     assert tiger.measure(graph, name, probes=1, diagnostics=True)['standard_error'] is None
-    report = tiger.measure(graph, name, approximation='hutch++', rtol=.4, confidence=.9,
+    report = tiger.measure(nx.path_graph(40), name, approximation='hutch++', rtol=.4, confidence=.9,
                            seed=2, diagnostics=True)
     assert report['relative_error_bound'] <= .4 and report['confidence'] == .9
     assert report['probes'] == 2 * report['sketch_rank'] + report['samples']

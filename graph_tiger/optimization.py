@@ -10,6 +10,7 @@ from random import Random
 import networkx as nx
 import numpy as np
 
+from graph_tiger._approximation import APPROXIMATIONS, TRACE_OPTIONS, clean_options
 from graph_tiger._direction import COMPONENT_SCORES
 from graph_tiger._edge_fields import attribute_source, edge_changes, validate_data
 from graph_tiger._parallel import ordered, workers
@@ -29,12 +30,20 @@ class OptimizationWarning(UserWarning):
     """An optional budget cannot improve the requested objective."""
 
 
+def _estimated(name, options):
+    if name in APPROXIMATIONS:
+        return (options.get('k', math.inf) != math.inf or
+                bool({'probes', 'approximation', 'rtol'}.intersection(options)))
+    if name in ('average_vertex_betweenness', 'average_edge_betweenness') or options.get('kind') == 'betweenness':
+        return options.get('k', math.inf) != math.inf
+    return name == 'alternative_betweenness' and options.get('q') is not None
+
+
 def _monotonicity(action, name, direction, options):
     """Return an explanation only when the exact score has a known direction."""
     if action not in ('add_edge', 'remove_edge') or not isinstance(name, str):
         return
-    if (options.get('laplacian') == 'normalized' or options.get('k', math.inf) != math.inf
-            or {'probes', 'approximation', 'rtol'}.intersection(options)):
+    if options.get('laplacian') == 'normalized' or _estimated(name, options):
         return
     delta = EDGE_MONOTONICITY.get(name, 0) * (1 if action == 'add_edge' else -1)
     if delta == (1 if direction == 'minimize' else -1):
@@ -377,7 +386,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     :param seed: shared seed for evaluating every plan and the baseline
     :param backend: cpu, auto or gpu
     :param max_evaluations: cap on search evaluations and on candidate pool size
-    :param numerics: optional first_order or probes screen, low_rank update, or both with direct verification
+    :param numerics: optional screen or low_rank update. For spectral or probe objectives, verify='exact'
+        recomputes the best keep candidates in each batch with the full measure (default five).
     :param trials: matched trials per scenario
     :param n_jobs: CPU workers for independent candidate scores, 1 for serial or -1 for all available CPUs
     :return: plan dictionary with actions, spent, remaining, before, after, feasible, stop_reason and
@@ -477,6 +487,8 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     if isinstance(objective, str):
         metric, objective_options = labeled_measure(objective, objective_options, reducers)
         kernel, objective_options = resolve_measure(metric, objective_options)
+        objective_options = clean_options(kernel, objective_options)
+    estimated = isinstance(kernel, str) and _estimated(kernel, objective_options)
     log_trees = kernel == 'number_spanning_trees' and objective_options.get('log', False)
     custom_options = (len(measure_options or {}) > 1 or
                       set(objective_options) - {'normalized', 'weight_bound', 'weight_unit', 'log'})
@@ -490,7 +502,16 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 or scenarios is not None or screen is not None or custom_options or len(graph) > 2000):
             raise ValueError('miobi requires natural connectivity edge edits on at most 2000 nodes')
         screen = {'method': 'miobi', 'keep': 5}
-    if (set(numerics) - {'screen', 'verify', 'update'} or numerics.get('verify', 'direct') != 'direct'
+    verify = numerics.get('verify', 'direct')
+    keep = numerics.get('keep', 5)
+    if verify == 'exact':
+        if (not estimated or kernel not in APPROXIMATIONS or screen is not None or low_rank
+                or not integer(keep) or keep < 1 or objective in (floors or {})):
+            raise ValueError('exact verification requires a spectral or probe objective without an objective floor '
+                             'or a second screen, and a positive keep count')
+    elif verify != 'direct' or 'keep' in numerics:
+        raise ValueError('unsupported verification option')
+    if (set(numerics) - {'screen', 'verify', 'keep', 'update'}
             or numerics.get('update', 'auto') not in ['auto', 'rebuild', 'low_rank']):
         raise ValueError('unsupported update or verification option')
     if screen is not None and screen.get('method') == 'probes':
@@ -542,6 +563,28 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                     edge_fields=fields,
                     measure_options=measure_options or {}, backend=backend,
                     connectivity=connectivity, disconnected=disconnected, connectivity_kind=connectivity_kind)
+    if any(isinstance(settings, dict) and settings.get('measure', label) == 'effective_resistance'
+           for label, settings in (measure_options or {}).items()):
+        metadata['probe_stream'] = 'vertex'
+    estimated_floor = False
+    for label in floors or {}:
+        if isinstance(label, str):
+            settings = (measure_options or {}).get(label, {})
+            if not isinstance(settings, dict):
+                raise ValueError('each measure requires a dictionary of options')
+            metric, settings = labeled_measure(label, settings, reducers)
+            metric, settings = resolve_measure(metric, settings)
+            if _estimated(metric, clean_options(metric, settings)):
+                estimated_floor = True
+    if verify == 'exact':
+        if estimated_floor:
+            raise ValueError('exact verification requires exact floors')
+        # Replay the winning plan with the same full measure and units.
+        exact = {key: value for key, value in measure_options[name].items()
+                 if key not in TRACE_OPTIONS and key != 'k'}
+        exact_options = dict(options, measure_options={**measure_options, name: exact})
+        metadata.update(verified=0, screened_out=0, estimate_options=measure_options[name],
+                        measure_options=exact_options['measure_options'])
     if requested_process and objective != 'process':
         metadata['process_output'] = name
     if callable(objective):
@@ -552,12 +595,12 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
     if scenarios is not None and edge_attributes is not None:
         metadata['edge_attributes'] = _snapshot(edge_attributes, streams)
 
-    def assess(item):
+    def assess(item, settings=options):
         _, actions = item
         if actions is None:
             return None, False, False
         try:
-            report = _evaluate(graph, {'actions': actions}, **options)
+            report = _evaluate(graph, {'actions': actions}, **settings)
         except _Infeasible:
             return None, False, False
         feasible = True
@@ -587,9 +630,33 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 metadata['evaluations'] += 1
             yield key, actions
 
+    def finalists(results, count):
+        # Keep the original proposal order, including partial sets needed by beam search.
+        batch = list(results)
+        ranked = [(i, value) for i, ((_, actions), (value, _, _)) in enumerate(batch)
+                  if actions and value is not None]
+        chosen = {i for i, _ in islice(_rank(ranked, sign), int(keep))}
+        metadata['screened_out'] += len(ranked) - len(chosen)
+        selected = ((i, actions) for i, ((_, actions), _) in enumerate(batch) if i in chosen or actions == [])
+
+        def full(item):
+            return assess(item, exact_options)
+
+        for (i, actions), result in ordered(full, counted(selected), count):
+            if actions:
+                metadata['verified'] += 1
+            batch[i] = batch[i][0], result
+        for i, (item, result) in enumerate(batch):
+            if i not in chosen and item[1] and result[0] is not None:
+                result = None, False, False
+            yield item, result
+
     def scores(items, count=jobs):
         # Only the parent owns the search counters and breaks ties.
-        for (key, actions), (value, feasible, skipped) in ordered(assess, counted(items), count):
+        results = ordered(assess, counted(items), count)
+        if verify == 'exact':
+            results = finalists(results, count)
+        for (key, actions), (value, feasible, skipped) in results:
             if actions == []:
                 metadata['baseline_feasible'] = feasible
             if skipped:
@@ -966,6 +1033,15 @@ def optimize(graph, action, budget, objective=None, direction=None, method='gree
                 _apply(current, [chosen], 'allow', (set(), set()), {}, fields)
 
     best, feasible, reason = _feasibility(best, spent, budget, spend, reason, metadata)
+    if verify == 'exact' and metadata['screened_out']:
+        metadata['optimal'] = False
+        if feasible is False:
+            feasible, reason = None, 'incomplete'
+    elif verify != 'exact' and (estimated or estimated_floor):
+        metadata['estimated_optimal'] = metadata['optimal']
+        metadata['optimal'] = False
+        if estimated_floor and feasible is False:
+            feasible, reason = None, 'incomplete'
     for move in selected:
         move['cost'] = spent if method == 'joint' else move.get('cost', cost)
     plan = {'actions': _snapshot(selected, streams), 'before': reported_number(before), 'after': reported_number(best),

@@ -26,7 +26,10 @@ Networks and measures
   whether you can update the ranking after each removal. Pass the same
   ``edge_fields`` you will use in the calculation. For instance, with
   conductances mapped, ``relative_conductance`` requires a common
-  ``weight_bound`` for all links.
+  ``weight_bound`` for all links. For spectral measures,
+  ``approximations`` lists supported :ref:`methods <trace-estimators>`.
+  ``sampling_error`` and ``relative_error_bound`` indicate whether
+  the measure supports these diagnostics.
 * ``tiger.measure(graph, name, **options)`` returns a full-precision
   score. A node or edge measure returns a dictionary unless you specify
   a single ``node`` or ``edge``. By default, computation errors propagate.
